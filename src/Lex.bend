@@ -245,7 +245,7 @@ def bk.tld(b: Bk, +k: String) -> C.Tld:
 def bk.ctr.base(b: Bool, bct: Map<&2, U32>, k: String) -> U32:
   match b:
     case True{}:
-      C.mp.get(U32, C.NONE(), bct, k)
+      C.mp.num(C.NONE(), bct, k)
     case False{}:
       C.NONE()
 
@@ -264,7 +264,7 @@ def bk.ctr.or(+bon: Bool, bct: Map<&2, U32>, +k: String, +n: U32) -> U32:
 def bk.ctr(b: Bk, +k: String) -> U32:
   match b:
     case Bk{tl, ct, btl, bct, bon, hols}:
-      bk.ctr.or(bon, bct, k, C.mp.get(U32, C.NONE(), ct, k))
+      bk.ctr.or(bon, bct, k, C.mp.num(C.NONE(), ct, k))
 
 def tld.is_none(t: C.Tld) -> Bool:
   match t:
@@ -273,11 +273,38 @@ def tld.is_none(t: C.Tld) -> Bool:
     case _:
       False{}
 
-def bk.has_tld(b: Bk, k: String) -> Bool:
-  Bool.not(tld.is_none(bk.tld(b, k)))
+# the file's table, then Base's when it is on (no TlNone is ever set, so
+# a key in a table is a def: bk.tld's answer is not TlNone)
+# (one def a table's type: a type parameter here made every type hot in
+# comp.ts's facts, BLK_SHR on)
+def bk.has.tld.or(z: Bool, bon: Bool, m: Map<&2, C.Tld>, +k: String) -> Bool:
+  match z bon:
+    case True{} _:
+      True{}
+    case False{} True{}:
+      C.mp.mem(C.Tld, m, k)
+    case False{} False{}:
+      False{}
 
-def bk.has_ctr(b: Bk, k: String) -> Bool:
-  Bool.not(U32.is_eq(bk.ctr(b, k), C.NONE()))
+def bk.has.ctr.or(z: Bool, bon: Bool, m: Map<&2, U32>, +k: String) -> Bool:
+  match z bon:
+    case True{} _:
+      True{}
+    case False{} True{}:
+      C.mp.mem(U32, m, k)
+    case False{} False{}:
+      False{}
+
+def bk.has_tld(b: Bk, +k: String) -> Bool:
+  match b:
+    case Bk{tl, ct, btl, bct, bon, hols}:
+      bk.has.tld.or(C.mp.mem(C.Tld, tl, k), bon, btl, k)
+
+# (a ctr's field count is never NONE, so a key in a table is a ctr)
+def bk.has_ctr(b: Bk, +k: String) -> Bool:
+  match b:
+    case Bk{tl, ct, btl, bct, bon, hols}:
+      bk.has.ctr.or(C.mp.mem(U32, ct, k), bon, bct, k)
 
 def bk.set_tld(k: String, t: C.Tld, b: Bk) -> Bk:
   match b:

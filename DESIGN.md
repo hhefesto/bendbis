@@ -660,6 +660,29 @@ machine 1.8M, Wnf's 1.5M, the lexer's walk of the shared text (Text.prefix
 and of the frees, four drops at the ends of loading and checking (7.2M of
 the 20.8M cells freed: Load.ld.go's lines, Valid's book).
 
+R4's second step, the parser's table reads lent (2026-11-28, olimpo):
+the lexer asks the book's tables whether a name is a def or a
+constructor, and how many fields a constructor has, and both answers are
+small (a Bool, a U32), so the map need not be owned: Core's `mp.mem`
+(membership) and `mp.num` (a U32 value, NONE when absent) walk a lent map
+by `Map.bit` and compare the leaf's name with `nm.eq`, where `mp.get`
+owned the map to hand its value out. Lex's `bk.has_tld`/`bk.has_ctr` no
+longer read the value and test it for NONE; Valid's `last.of` takes
+`mp.num`. A trap, written in Core.bend at `mp.mem`: one generic helper
+(a type parameter on a lent map read through an owned one) made comp.ts
+mark `Array` hot, which turns `BLK_SHR` on for the whole program (every
+boxed read a `term_peek`, 690 functions grew queue parameters): Everything
+2.15 -> 2.45 s. So there is one def a table's type (`bk.has.tld.or`,
+`bk.has.ctr.or`) and the owned reads keep `mp.has`. Laws (LAWS.bend,
+under --verdict, ALL PROOFS CHECK): `mp.mem.*` and `mp.num.*`, seven each
+(the first character's both sides, the miss, a shorter and a longer key,
+the empty map) against Base's `Map.has` and `Map.get`. gate18 the same: F
+1,880/28/253, eta, G 7. Everything's parse 9.33G -> 8.82G instructions;
+check 2.26-2.28 -> 2.14-2.15 s (the same minutes; upstream 1.33-1.45 s).
+What parsing spends now (callgrind, 8.82G): term_drop 23.7%, Clo_apply
+11.9%, span_fade 10.0%, rfc_wrap 6.8%, the P monad's binds 9.6%; of the
+6.91M closures applied, ps.go's do blocks are 5.13M: R2's parser half.
+
 
 Where the time goes after gate9 (2026-11-28, olimpo, callgrind and
 counters patched into the emitted C under /tmp/bb-sp/dbg): ana's

@@ -178,7 +178,7 @@ def last.go(evs: List<&2, Ev>, +i: U32, m: Map<&2, U32>) -> Map<&2, U32>:
       last.go(t, (i + 1 : U32), m)
 
 def last.of(+m: Map<&2, U32>, +k: String) -> U32:
-  C.mp.get(U32, C.NONE(), m, k)
+  C.mp.num(C.NONE(), m, k)
 
 def lhs.at(+k: String, u: Bool) -> K.Lhs:
   K.Lhs{H.HRef{k, C.NoSp{}, False{}}, 0, k, Nil{}, u, 0}

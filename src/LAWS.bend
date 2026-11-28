@@ -866,6 +866,96 @@ law mp.go.spent_node:
 def mp.go.spent_node():
   {==}
 
+# The lent reads (Core's mp.mem and mp.num: the walk only matches the map,
+# so a caller's map is lent): Base's Map.has and Map.get answers, on the
+# instances above, hits and misses, and the empty map
+def mp.in(m: Map<&2, U32>, k: String) -> Bool:
+  Pair.snd(Map<&2, U32>, Bool, Map.has(&2, U32, m, k))
+
+law mp.mem.chr_lo:
+  {C.mp.mem(U32, mp.bc(), "b") == mp.in(mp.bc(), "b") : Bool}
+
+def mp.mem.chr_lo():
+  {==}
+
+law mp.mem.chr_hi:
+  {C.mp.mem(U32, mp.bc(), "c") == mp.in(mp.bc(), "c") : Bool}
+
+def mp.mem.chr_hi():
+  {==}
+
+law mp.mem.chr_miss:
+  {C.mp.mem(U32, mp.bc(), "d") == mp.in(mp.bc(), "d") : Bool}
+
+def mp.mem.chr_miss():
+  {==}
+
+law mp.mem.len_short:
+  {C.mp.mem(U32, mp.aab(), "a") == mp.in(mp.aab(), "a") : Bool}
+
+def mp.mem.len_short():
+  {==}
+
+law mp.mem.len_long:
+  {C.mp.mem(U32, mp.aab(), "ab") == mp.in(mp.aab(), "ab") : Bool}
+
+def mp.mem.len_long():
+  {==}
+
+law mp.mem.len_miss:
+  {C.mp.mem(U32, mp.aab(), "aa") == mp.in(mp.aab(), "aa") : Bool}
+
+def mp.mem.len_miss():
+  {==}
+
+law mp.mem.empty:
+  {C.mp.mem(U32, Map.new(&2, U32), "ab") == False{} : Bool}
+
+def mp.mem.empty():
+  {==}
+
+law mp.num.chr_lo:
+  {C.mp.num(0, mp.bc(), "b") == mp.of(mp.bc(), "b") : U32}
+
+def mp.num.chr_lo():
+  {==}
+
+law mp.num.chr_hi:
+  {C.mp.num(0, mp.bc(), "c") == mp.of(mp.bc(), "c") : U32}
+
+def mp.num.chr_hi():
+  {==}
+
+law mp.num.chr_miss:
+  {C.mp.num(7, mp.bc(), "d") == 7 : U32}
+
+def mp.num.chr_miss():
+  {==}
+
+law mp.num.len_short:
+  {C.mp.num(0, mp.aab(), "a") == mp.of(mp.aab(), "a") : U32}
+
+def mp.num.len_short():
+  {==}
+
+law mp.num.len_long:
+  {C.mp.num(0, mp.aab(), "ab") == mp.of(mp.aab(), "ab") : U32}
+
+def mp.num.len_long():
+  {==}
+
+law mp.num.len_miss:
+  {C.mp.num(7, mp.aab(), "aa") == 7 : U32}
+
+def mp.num.len_miss():
+  {==}
+
+law mp.num.empty:
+  {C.mp.num(7, Map.new(&2, U32), "ab") == 7 : U32}
+
+def mp.num.empty():
+  {==}
+
 # The lent compare (Core's nm.eq, a def whose strings are only matched, so
 # the compiler lends them: no count on a shared name's cells) is Base's
 # String.eq: the walk on the verdict so far is String.eq.go's at either

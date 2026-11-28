@@ -588,3 +588,75 @@ def mp.get(-V: Data, d: V, m: Map<&2, V>, +key: String) -> V:
 # Map.has(&2, V, m, key)'s answer
 def mp.has(-V: Data, m: Map<&2, V>, +key: String) -> Bool:
   Maybe.is_some(&2, V, mp.find(V, m, key))
+
+# Reading a map for a Bool or a U32
+# ---------------------------------
+
+# A lookup that answers a value owns the map (the value leaves it), and an
+# owned shared map bumps every field each step passes and drops the cell.
+# Asked only whether key is there, or for a number, the walk matches the
+# map and nothing of it leaves: the compiler lends it (term_peek, no count,
+# no field bumped). One def walks, its node and that node's bit for key
+# given (mp.kb reads the position): the node passed on is a field, so the
+# walk is structural, with no fuel and nothing rebuilt.
+
+# key's bit at m's position (at a leaf or a tip the bit is not read)
+def mp.kb(-V: Data, m: Map<&2, V>, key: String) -> String & Bool:
+  match m:
+    case MNode{p, lo, hi}:
+      Map.bit(key, p)
+    case _:
+      Tuple{key, False{}}
+
+def mp.mem.hit(b: Bool, key: String, k: String) -> Bool:
+  b
+
+# the leaf's compare; key and k ride past nm.eq so that its reads are lends
+def mp.mem.leaf(+key: String, +k: String) -> Bool:
+  mp.mem.hit(nm.eq(key, k), key, k)
+
+def mp.mem.go(-V: Data, n: Map<&2, V>, kb: String & Bool) -> Bool:
+  match n kb:
+    case MTip{} _:
+      False{}
+    case MLeaf{k, v} Tuple{key, b}:
+      mp.mem.leaf(key, k)
+    case MNode{p, +lo, hi} Tuple{key, False{}}:
+      mp.mem.go(V, lo, mp.kb(V, lo, key))
+    case MNode{p, lo, +hi} Tuple{key, True{}}:
+      mp.mem.go(V, hi, mp.kb(V, hi, key))
+
+# Map.has(&2, V, m, key)'s answer, for callers that lend the map (Lex's
+# book tables). Not for a map its caller owns: a def's parameter is owned
+# when any call owns it, and then the walk's own (the one def that walks,
+# reading m twice) would take kept copies, which makes the value type hot
+# (comp.ts's facts) and, for the book's Tld (its terms reach Array), turns
+# on BLK_SHR, the shared-block reads, for every box of the program: 2.1 ->
+# 2.45 s on Everything. Owned maps take mp.has
+def mp.mem(-V: Data, +m: Map<&2, V>, +key: String) -> Bool:
+  mp.mem.go(V, m, mp.kb(V, m, key))
+
+def mp.num.hit(b: Bool, v: U32, d: U32, key: String, k: String) -> U32:
+  match b:
+    case True{}:
+      v
+    case False{}:
+      d
+
+def mp.num.leaf(v: U32, d: U32, +key: String, +k: String) -> U32:
+  mp.num.hit(nm.eq(key, k), v, d, key, k)
+
+def mp.num.go(n: Map<&2, U32>, kb: String & Bool, d: U32) -> U32:
+  match n kb:
+    case MTip{} _:
+      d
+    case MLeaf{k, v} Tuple{key, b}:
+      mp.num.leaf(v, d, key, k)
+    case MNode{p, +lo, hi} Tuple{key, False{}}:
+      mp.num.go(lo, mp.kb(U32, lo, key), d)
+    case MNode{p, lo, +hi} Tuple{key, True{}}:
+      mp.num.go(hi, mp.kb(U32, hi, key), d)
+
+# Map.get(U32, d, m, key)'s value, the map lent
+def mp.num(d: U32, +m: Map<&2, U32>, +key: String) -> U32:
+  mp.num.go(m, mp.kb(U32, m, key), d)
