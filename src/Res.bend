@@ -148,13 +148,30 @@ def reso.alias.of(m: Maybe<&2, String>, +bk: L.Bk, +ns: String, +t: Bool, +k: St
       +q = ans ++ ":" ++ C.str.after_dot(k)
       reso.amb(Bool.and(Bool.not(C.nm.eq(q, k)), Bool.and(tab.has(bk, t, q), tab.has(bk, t, k))), q, k, reso.pick(bk, t, q, k))
 
+# reso.amb and reso.alias.of on the state given: no closure applied, so
+# the parser's hot reads stay fork-free (DESIGN.md, R3)
+def reso.amb.at(z: Bool, q: String, +k: String, r: String, st: L.St) -> L.R<String>:
+  match z:
+    case True{}:
+      L.fail.here(String, "an unambiguous name (the alias " ++ C.str.before_dot(k) ++ " shadows " ++ k ++ ")", st)
+    case False{}:
+      L.ROk{r, st}
+
+def reso.alias.at(m: Maybe<&2, String>, +bk: L.Bk, +ns: String, +t: Bool, +k: String, st: L.St) -> L.R<String>:
+  match m:
+    case None{}:
+      L.ROk{reso.pick(bk, t, qual(ns, k), k), st}
+    case Some{ans}:
+      +q = ans ++ ":" ++ C.str.after_dot(k)
+      reso.amb.at(Bool.and(Bool.not(C.nm.eq(q, k)), Bool.and(tab.has(bk, t, q), tab.has(bk, t, k))), q, k, reso.pick(bk, t, q, k), st)
+
 # parse_reso(p, k, t): an alias's name, the file's own, or Base's (the
 # state passed by hand: the aliases, the namespace and the tables read
 # from the state's own Env)
 def P.reso.go(+t: Bool, +k: String, st: L.St) -> L.R<String>:
   match st:
     case L.St{c, L.Env{txt, fid, +ns, +al, dir, frs, sc, dep, ann, +bk, ds}}:
-      reso.alias.of(reso.al(C.str.has_dot(k), al, k), bk, ns, t, k)(L.St{c, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds}})
+      reso.alias.at(reso.al(C.str.has_dot(k), al, k), bk, ns, t, k, L.St{c, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds}})
 
 def P.reso(+t: Bool, +k: String) -> L.P(String):
   st => P.reso.go(t, k, st)
@@ -264,12 +281,41 @@ def var.at(z: Bool, +i: U32, +k: String, +s: C.Sp) -> L.P(C.Tm):
         +q : String <- P.reso_t(k)
         var.ref(C.str.has_dot(k), k, s, q)
 
+# var.free, var.ref and var.at on the state given (no closure applied)
+def var.free.at(k: String, s: C.Sp, q: String, r: L.R<U32>) -> L.R<C.Tm>:
+  match r:
+    case L.ROk{i, st}:
+      L.ROk{C.TVr{k, i, s, q}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def var.ref.at(z: Bool, k: String, s: C.Sp, q: String, st: L.St) -> L.R<C.Tm>:
+  match z:
+    case True{}:
+      L.ROk{C.TRef{q, s, False{}}, st}
+    case False{}:
+      var.free.at(k, s, q, P.fresh_index.go(st))
+
+def var.at.q(+k: String, s: C.Sp, r: L.R<String>) -> L.R<C.Tm>:
+  match r:
+    case L.ROk{q, st}:
+      var.ref.at(C.str.has_dot(k), k, s, q, st)
+    case L.RErr{e}:
+      L.RErr{e}
+
+def var.at.at(z: Bool, +i: U32, +k: String, +s: C.Sp, st: L.St) -> L.R<C.Tm>:
+  match z:
+    case False{}:
+      L.ROk{C.TVar{k, i, s}, st}
+    case True{}:
+      var.at.q(k, s, P.reso.go(True{}, k, st))
+
 # the state passed by hand: the scope read from the state's own Env
 def P.var.go(+k: String, +s: C.Sp, st: L.St) -> L.R<C.Tm>:
   match st:
     case L.St{c, L.Env{txt, fid, ns, al, dir, frs, +sc, dep, ann, bk, ds}}:
       +i = L.sc.find(sc, k)
-      var.at(U32.is_eq(i, C.NONE()), i, k, s)(L.St{c, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds}})
+      var.at.at(U32.is_eq(i, C.NONE()), i, k, s, L.St{c, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds}})
 
 def P.var(+k: String, +s: C.Sp) -> L.P(C.Tm):
   st => P.var.go(k, s, st)

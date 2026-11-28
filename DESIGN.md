@@ -665,6 +665,24 @@ run on no idle thread): 52.1 s -> 54.8 s (53.3 s on `--threads 1`).
 So the parser's and the checker's cold rules without closures (R2's
 rest) are what is left to make the reading pay no tax.
 
+R2's rest, kept (2026-11-28, olimpo): the closures out of the parser's
+and the checker's cold paths. Parse.bend's `ps.go` threads its state by
+hand in the cold rules too (PJ job classes, `PjDrive` split, `ps.esc` for
+`!` and `~`, PHelp.bend's `ps.ret.on`, `ps.fail.on`, `ps.throw.on`,
+`pj.snoc`, `pj.cat`, `ps.wait`); Check.bend's cold rules run on a frame
+(`VCold`, `JDrive`, `ck.run`), `ci.ins` and `ci.lt` fork-free,
+`ierr`, `kadt` and `kind.fix` to `KR<KV>`, `iref3.fail` split out; Show's
+`chain` and `arr.of`, Wnf's `arm.find` and `cmp.or` and Res and Lex the
+same. Forky functions (any that applies a closure, or calls one that
+does): 2,187 -> 1,886. Same output: gate23, F 1,880 / 28 / 253, eta and
+G 7 the same; LAWS.bend and BendTT.bend `--verdict` ALL PROOFS CHECK.
+Everything `--check-only`, the same minutes: 1.42-1.46 -> 1.32-1.33 s on
+16 threads (upstream 1.30-1.42 s: even, not faster), 2.15-2.20 ->
+2.18-2.21 s on `--threads 1`. ana's 253 files, 12 at a time: 48.9-49.2 s,
+upstream 70.2 s (0.70 of its time; R2's step above measured upstream at
+115.1 s, why it differs is not known). What is left is the reading on one thread (parse about
+0.7 s of the 2.2 s) and the runtime's reference counting (R4).
+
 R4. The runtime's traffic (term_drop and span_fade, 55% of samples):
 fewer `+` (shared) values read many times, maps and stores updated where
 they are not shared, so a read does not bump and drop every field it

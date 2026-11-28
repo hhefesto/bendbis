@@ -37,6 +37,98 @@ type Op is Data:
   OpLam{}
   OpInfix{o: Nat, gl: Bool}
 
+# the parser's jobs (Parse's ps.go, the hot ones, and ps.run, the cold
+# ones): bend.ts's mutually recursive parse functions, and the hot ones'
+# frames
+type PJ is Data:
+  PjTerm{lvl: U32}
+  PjBase{beg: U32}
+  PjBaseC{cls: Nat, beg: U32}
+  PjName{cls: Nat, k: String, beg: U32}
+  PjCtr{k: String}
+  PjNum{beg: U32}
+  PjNumPlus{n: U32, beg: U32}
+  PjAll{exi: Bool}
+  PjPlus{beg: U32}
+  PjMat{beg: U32, arms: List<&2, Am>}
+  PjMatArm{beg: U32, arms: List<&2, Am>}
+  PjRwt{beg: U32}
+  PjRwt2{beg: U32, e0: C.Tm, k: String, e: C.Tm}
+  PjBrace{beg: U32}
+  PjBrace2{beg: U32, a: C.Tm, ne: Bool, ns: C.Sp}
+  PjTup{beg: U32}
+  PjList{beg: U32}
+  PjArr{beg: U32, x: C.Tm}
+  PjArgsList{beg: U32, xs: List<&2, C.Tm>}
+  PjDoHead{beg: U32}
+  PjDo{m: String, ts: List<&2, C.Tm>, col: U32}
+  PjDoStmt{m: String, ts: List<&2, C.Tm>, col: U32, beg: U32, t: C.Tm, typed: Bool, step: Bool}
+  PjDoBind{m: String, ts: List<&2, C.Tm>, col: U32, beg: U32, t: C.Tm, typed: Bool, step: Bool, A: C.Tm, asg: Bool}
+  PjOps{out: C.Tm, beg: U32, lvl: U32}
+  PjOpsGo{out: C.Tm, beg: U32, lvl: U32}
+  PjCall{out: C.Tm, beg: U32, lvl: U32}
+  PjTpl{out: C.Tm, beg: U32, lvl: U32, x: U32, ts: List<&2, C.Tm>}
+  PjIndex{out: C.Tm, beg: U32, lvl: U32}
+  PjLam{out: C.Tm, beg: U32, lvl: U32}
+  PjOp{o: Nat, gl: Bool, out: C.Tm, beg: U32, lvl: U32}
+  PjOpTy{out: C.Tm, b: C.Tm, s: C.Sp, beg: U32, lvl: U32}
+  PjArgs{close: U32, acc: List<&2, C.Tm>}
+  PjTerms{acc: List<&2, C.Tm>}
+  PjBlock{}
+  PjBody{col: U32}
+  PjMatch{col: U32, beg: U32}
+  PjRows{col: U32, ccol: U32, es: List<&2, C.Tm>, beg: U32, acc: List<&2, C.Row>}
+  PjRow{col: U32, ccol: U32, es: List<&2, C.Tm>, beg: U32, acc: List<&2, C.Row>}
+  PjLocal{col: U32, beg: U32, bcol: U32}
+  PjLocalTs{col: U32, beg: U32, bcol: U32, q: C.Q, ts: List<&2, C.Tm>}
+  PjLocalT{col: U32, beg: U32, bcol: U32, q: C.Q, ts: List<&2, C.Tm>}
+  PjLocalU{col: U32, beg: U32, bcol: U32, q: C.Q, ts: List<&2, C.Tm>, T: Maybe<&2, C.Tm>}
+  PjLocalW{col: U32, beg: U32, q: C.Q, t: C.Tm, w: Maybe<&2, C.Tm>, more: Bool}
+  PjLocalV{col: U32, beg: U32, q: C.Q, ts: List<&2, C.Tm>, T: Maybe<&2, C.Tm>, vs: List<&2, C.Tm>}
+  PjPats{ts: List<&2, C.Tm>, names: Bool, acc: List<&2, C.Pat>}
+  PjPat{t: C.Tm}
+  PjTele{close: U32, tk: U32, te: List<&2, Te>}
+  PjTeleCell{close: U32, tk: U32, te: List<&2, Te>, ct: Bool, q: C.Q}
+  PjDef{u: Bool}
+  PjDefTele{u: Bool, nm: String, k: String, islaw: Bool, lx: U32}
+  PjDefBody{k: String, islaw: Bool, te: List<&2, Te>, x: U32, u: Bool, T: C.Tm}
+  PjType{}
+  PjTypeCtrs{k: String, te: List<&2, Te>, T: C.Tm, cs: List<&2, C.Cn>}
+  PjLaw{}
+  PjLawCls{k: String, cl: List<&2, Cl>, tc: U32}
+  PjBook{}
+  # the hot jobs' frames, each reading the step before it off the value
+  # (R2's parser half): PjTerm's, PjBase's, PjName's, PjCtr's, PjOps',
+  # PjCall's, PjTpl's, PjArgs'
+  PjTerm1{lvl: U32}
+  PjTerm2{lvl: U32, beg: U32}
+  PjTermT{lvl: U32}
+  PjBaseV{beg: U32}
+  PjBaseK{beg: U32}
+  PjNameZ{k: String, beg: U32}
+  PjCtr2{k: String}
+  PjOpsT{beg: U32, lvl: U32}
+  PjCallZ{o: C.Tm, beg: U32, lvl: U32}
+  PjCallX{o: C.Tm, beg: U32, lvl: U32}
+  PjTplZ{out: C.Tm, beg: U32, lvl: U32, x: U32, ts: List<&2, C.Tm>}
+  PjTplA{out: C.Tm, beg: U32, lvl: U32, ts: List<&2, C.Tm>}
+  PjArgsZ{close: U32, acc: List<&2, C.Tm>}
+  PjArgsX{close: U32, acc: List<&2, C.Tm>}
+  # PjBaseC's and PjName's cold classes (ps.run's)
+  PjQua{}
+  PjMatB{beg: U32}
+  PjTupB{beg: U32}
+  PjChr{beg: U32}
+  PjStr{beg: U32}
+  PjHole{}
+  PjParen{}
+  # PjCallZ's bang call and PjTplZ's ~ argument (ps.run's)
+  PjBang{o: C.Tm, beg: U32, lvl: U32}
+  PjTilde{out: C.Tm, beg: U32, lvl: U32, x: U32, ts: List<&2, C.Tm>}
+  # ps.go's answer to finish (ps.run): a cold job it handed back, then the
+  # frames ks that wait on it
+  PjDrive{ks: List<&2, PJ>}
+
 # a parser job's answer; PvN to PvOp are a step's, read by the frame after
 # it (Parse's ps.go, the hot jobs without do blocks)
 type PV is Data:
@@ -52,6 +144,9 @@ type PV is Data:
   PvZ{z: Bool}
   PvS{s: String}
   PvOp{op: Op}
+  # a cold job ps.go handed back unrun (X.ps.esc): the job, the value
+  # before it, and the frames that wait on its answer (Parse's ps.run)
+  PvCold{j: PJ, v: PV, ks: List<&2, PJ>}
 
 def pv.t(v: PV) -> C.Tm:
   match v:
@@ -144,6 +239,65 @@ def ps.on(m: L.P(PV), r: L.R<PV>) -> L.R<PV>:
       m(st)
     case L.RErr{e}:
       L.RErr{e}
+
+# ps.on of a pure step, the closure not built: ps.go's own answers, so it
+# applies no closure (Parse's ps.run, DESIGN.md R3)
+def ps.ret.on(t: C.Tm, r: L.R<PV>) -> L.R<PV>:
+  match r:
+    case L.ROk{v, st}:
+      L.ROk{PvT{t}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def ps.fail.on(exp: String, r: L.R<PV>) -> L.R<PV>:
+  match r:
+    case L.ROk{v, st}:
+      L.fail.here(PV, exp, st)
+    case L.RErr{e}:
+      L.RErr{e}
+
+def ps.fail.from.on(exp: String, beg: U32, r: L.R<PV>) -> L.R<PV>:
+  match r:
+    case L.ROk{v, st}:
+      L.fail.from(PV, exp, beg, st)
+    case L.RErr{e}:
+      L.RErr{e}
+
+def ps.throw.on(e: C.Er, r: L.R<PV>) -> L.R<PV>:
+  match r:
+    case L.ROk{v, st}:
+      L.RErr{e}
+    case L.RErr{e0}:
+      L.RErr{e0}
+
+# a cold job handed back unrun, on the state the value before it holds
+# (Parse's ps.run runs it): an error passes it
+def ps.esc(j: PJ, r: L.R<PV>) -> L.R<PV>:
+  match r:
+    case L.ROk{v, st}:
+      L.ROk{PvCold{j, v, Nil{}}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+# the frames that wait on a cold job: ks, then f (innermost first)
+def pj.snoc(ks: List<&2, PJ>, f: PJ) -> List<&2, PJ>:
+  match ks:
+    case Nil{}:
+      f <> Nil{}
+    case Con{k, t}:
+      k <> pj.snoc(t, f)
+
+def pj.cat(ks: List<&2, PJ>, ls: List<&2, PJ>) -> List<&2, PJ>:
+  match ks:
+    case Nil{}:
+      ls
+    case Con{k, t}:
+      k <> pj.cat(t, ls)
+
+# a frame of ps.go's on its inner job's answer: a cold job handed back
+# takes the frame with it, to wait on its answer
+def ps.wait(f: PJ, cj: PJ, cv: PV, ks: List<&2, PJ>, st: L.St) -> L.R<PV>:
+  L.ROk{PvCold{cj, cv, pj.snoc(ks, f)}, st}
 
 # Decisions read off the cursor
 # -----------------------------

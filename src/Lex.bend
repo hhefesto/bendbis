@@ -771,15 +771,27 @@ def lexeme.go(z: Bool, +c: Cur) -> P(String):
         P.mod_cur(cur.adv(n))
         lexeme.fin(T.take(cur.rest(c), n), cur.pos(c))
 
+# lexeme.fin on the state given (no closure applied, so the parser's hot
+# reads stay fork-free: DESIGN.md, R3)
+def lexeme.check.at(z: Bool, +k: String, beg: U32, st: St) -> R<String>:
+  match z:
+    case True{}:
+      fail.from(String, "a name (words joined by dots, got " ++ quote(k) ++ ")", beg, st)
+    case False{}:
+      ROk{k, st}
+
+def lexeme.fin.at(+xs: List<&2, U32>, +beg: U32, st: St) -> R<String>:
+  lexeme.check.at(bad_dot(xs), T.str(xs), beg, st)
+
 # parse_lexeme (the state passed by hand: lexeme.go's reads of the cursor
 # after the skip, its advance, then lexeme.fin's check in that state)
 def lexeme.at(z: Bool, +rest: List<&2, U32>, +pos: U32, c: Cur, e: Env) -> R<String>:
   match z:
     case False{}:
-      P.fail(String, "a name")(St{c, e})
+      fail.here(String, "a name", St{c, e})
     case True{}:
       +n = name.run(rest)
-      lexeme.fin(T.take(rest, n), pos)(St{cur.adv(n, c), e})
+      lexeme.fin.at(T.take(rest, n), pos, St{cur.adv(n, c), e})
 
 def lexeme.st(c: Cur, e: Env) -> R<String>:
   match c:

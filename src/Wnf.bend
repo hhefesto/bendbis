@@ -568,23 +568,30 @@ type Arm is Data:
   ArmNone{}
   ArmDef{t: H.H}
 
-def arm.pick(z: Bool, h: H.H, rest: Unit -> Arm) -> Arm:
-  match z:
-    case True{}:
-      ArmHit{h}
-    case False{}:
-      rest(Unit{})
-
-def arm.find(t: H.H, +k: String) -> Arm:
+# whether t is a match on k (arm.go's choice, read before it: no closure
+# for the rest, so the reducer stays fork-free, DESIGN.md R3)
+def arm.hit(t: H.H, +k: String) -> Bool:
   match t:
-    case H.HAnn{x, A, s}:
-      arm.find(x, k)
     case H.HMat{+j, h, m, s}:
-      arm.pick(C.nm.eq(j, k), h, u => arm.find(m, k))
-    case H.HEfq{s}:
+      C.nm.eq(j, k)
+    case _:
+      False{}
+
+def arm.go(t: H.H, z: Bool, +k: String) -> Arm:
+  match t z:
+    case H.HAnn{+x, A, s} _:
+      arm.go(x, arm.hit(x, k), k)
+    case H.HMat{j, h, m, s} True{}:
+      ArmHit{h}
+    case H.HMat{j, h, +m, s} False{}:
+      arm.go(m, arm.hit(m, k), k)
+    case H.HEfq{s} _:
       ArmNone{}
-    case t:
+    case t _:
       ArmDef{t}
+
+def arm.find(+t: H.H, +k: String) -> Arm:
+  arm.go(t, arm.hit(t, k), k)
 
 def lh.t(fl: Lh, t: H.H) -> H.H:
   match fl:
@@ -1723,27 +1730,15 @@ def cb.z(r: Cb) -> Bool:
     case Cb{z, cm}:
       z
 
-def cmp.or2(r: Cb, rest: Cm -> Cb) -> Cb:
-  match r:
-    case Cb{z, cm}:
-      match z:
-        case True{}:
-          rest(cm)
-        case False{}:
-          Cb{False{}, cm}
-
-def cmp.or(r: Cb, alt: Cm -> Cb, rest: Cm -> Cb) -> Cb:
-  match r:
-    case Cb{z, cm}:
-      match z:
-        case True{}:
-          rest(cm)
-        case False{}:
-          cmp.or2(alt(cm), rest)
-
+# what cmp.go does next: the next comparison, one's answer, or bend.ts's
+# || (a's answer, then b's if a failed, before the rest), each answer a
+# field matched in the case (no closure, so the reducer stays fork-free,
+# DESIGN.md R3)
 type Cst is Type:
   CstNext{}
   CstGot{r: Cq}
+  CstOrA{r: Cb, b: List<&2, Cp>, rest: List<&2, Cp>}
+  CstOrB{r: Cb, rest: List<&2, Cp>}
 
 def cmp.go(+fuel: Nat, +w: W, cm: Cm, st: Cst, ps: List<&2, Cp>) -> Cb:
   match fuel st:
@@ -1764,8 +1759,15 @@ def cmp.go(+fuel: Nat, +w: W, cm: Cm, st: Cst, ps: List<&2, Cp>) -> Cb:
         case Cq{CsAll{qs}, c2}:
           cmp.go(p, w, c2, CstNext{}, List.append(&2, Cp, qs, ps))
         case Cq{CsOr{a, b}, c2}:
-          +rest = ps
-          cmp.or(cmp.go(p, w, c2, CstNext{}, a), y2 => cmp.go(p, w, y2, CstNext{}, b), y3 => cmp.go(p, w, y3, CstNext{}, rest))
+          cmp.go(p, w, cm.off(), CstOrA{cmp.go(p, w, c2, CstNext{}, a), b, ps}, Nil{})
+    case 1n+p CstOrA{Cb{True{}, c3}, b, rest}:
+      cmp.go(p, w, c3, CstNext{}, rest)
+    case 1n+p CstOrA{Cb{False{}, c3}, b, rest}:
+      cmp.go(p, w, cm.off(), CstOrB{cmp.go(p, w, c3, CstNext{}, b), rest}, Nil{})
+    case 1n+p CstOrB{Cb{True{}, c4}, rest}:
+      cmp.go(p, w, c4, CstNext{}, rest)
+    case 1n+p CstOrB{Cb{False{}, c4}, rest}:
+      Cb{False{}, c4}
 
 def cmp.first(r: Cb, +eq: Bool, +w: W, +a: H.H, +b: H.H, +d: U32) -> Bool:
   match r:

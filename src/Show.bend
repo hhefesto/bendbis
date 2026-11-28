@@ -208,21 +208,28 @@ def nat.of(t: C.Tm, +n: U32) -> Maybe<&2, U32>:
 # term_show_chain(t, k, n): the first fields of nested k{..}s, and the rest
 # term_show_chain(t, k, n): the first fields of nested k{..}s, and the rest
 # a chain step: on (k matches) go on with next, else stop at t
-def chain.at(z: Bool, t: C.Tm, acc: List<&2, C.Tm>, rest: Unit -> List<&2, C.Tm> & C.Tm) -> List<&2, C.Tm> & C.Tm:
-  match z:
-    case True{}:
-      rest(Unit{})
-    case False{}:
+# whether t goes on the chain: k with n fields (chain.go's choice, read
+# before it, no closure for the rest: DESIGN.md R3)
+def chain.z(+k: String, +n: U32, t: C.Tm) -> Bool:
+  match t:
+    case C.TCtr{+c, Con{h, Con{r, Nil{}}}, s}:
+      Bool.and(C.nm.eq(c, k), U32.is_eq(n, 2))
+    case C.TCtr{+c, Con{h, Nil{}}, s}:
+      Bool.and(C.nm.eq(c, k), U32.is_eq(n, 1))
+    case _:
+      False{}
+
+def chain.go(t: C.Tm, z: Bool, +k: String, +n: U32, +acc: List<&2, C.Tm>) -> List<&2, C.Tm> & C.Tm:
+  match t z:
+    case C.TCtr{c, Con{h, Con{+r, Nil{}}}, s} True{}:
+      chain.go(r, chain.z(k, n, r), k, n, h <> acc)
+    case C.TCtr{c, Con{+h, Nil{}}, s} True{}:
+      chain.go(h, chain.z(k, n, h), k, n, h <> acc)
+    case t _:
       (List.reverse(&2, C.Tm, acc), t)
 
-def chain(+k: String, +n: U32, t: C.Tm, +acc: List<&2, C.Tm>) -> List<&2, C.Tm> & C.Tm:
-  match t:
-    case C.TCtr{+c, Con{+h, Con{+r, Nil{}}}, +s}:
-      chain.at(Bool.and(C.nm.eq(c, k), U32.is_eq(n, 2)), C.TCtr{c, [h, r], s}, acc, u => chain(k, n, r, h <> acc))
-    case C.TCtr{+c, Con{+h, Nil{}}, +s}:
-      chain.at(Bool.and(C.nm.eq(c, k), U32.is_eq(n, 1)), C.TCtr{c, [h], s}, acc, u => chain(k, n, h, h <> acc))
-    case t:
-      (List.reverse(&2, C.Tm, acc), t)
+def chain(+k: String, +n: U32, +t: C.Tm, +acc: List<&2, C.Tm>) -> List<&2, C.Tm> & C.Tm:
+  chain.go(t, chain.z(k, n, t), k, n, acc)
 
 # the char of a Chr{word} (term_show_sugar_chr)
 def chr.of(t: C.Tm) -> Maybe<&2, U32>:
@@ -285,21 +292,25 @@ def arr.cat(a: Maybe<&2, List<&2, C.Tm>>, b: Maybe<&2, List<&2, C.Tm>>) -> Maybe
     case _ _:
       None{}
 
-def arr.node(z: Bool, rest: Unit -> Maybe<&2, List<&2, C.Tm>>) -> Maybe<&2, List<&2, C.Tm>>:
-  match z:
-    case True{}:
-      rest(Unit{})
-    case False{}:
+# whether t is an ANode (arr.go's choice, read before it)
+def arr.is_node(t: C.Tm) -> Bool:
+  match t:
+    case C.TCtr{+k, Con{l, Con{r, Nil{}}}, s}:
+      String.eq(k, "ANode")
+    case _:
+      False{}
+
+def arr.go(t: C.Tm, z: Bool) -> Maybe<&2, List<&2, C.Tm>>:
+  match t z:
+    case C.TCtr{k, Con{x, Nil{}}, s} _:
+      Bool.pick(Maybe<&2, List<&2, C.Tm>>, String.eq(k, "ALeaf"), Some{[x]}, None{})
+    case C.TCtr{k, Con{+l, Con{+r, Nil{}}}, s} True{}:
+      arr.cat(arr.go(l, arr.is_node(l)), arr.go(r, arr.is_node(r)))
+    case _ _:
       None{}
 
-def arr.of(t: C.Tm) -> Maybe<&2, List<&2, C.Tm>>:
-  match t:
-    case C.TCtr{k, Con{x, Nil{}}, s}:
-      Bool.pick(Maybe<&2, List<&2, C.Tm>>, String.eq(k, "ALeaf"), Some{[x]}, None{})
-    case C.TCtr{k, Con{l, Con{r, Nil{}}}, s}:
-      arr.node(String.eq(k, "ANode"), u => arr.cat(arr.of(l), arr.of(r)))
-    case _:
-      None{}
+def arr.of(+t: C.Tm) -> Maybe<&2, List<&2, C.Tm>>:
+  arr.go(t, arr.is_node(t))
 
 def is.lam(t: C.Tm) -> Bool:
   match t:
