@@ -64,7 +64,7 @@ def check.got(r: Ld.LR, +real: String, +bp: String, +bc: V.Bc) -> IO(V.Out):
 # `bend f --check-only`, f at real
 def check.entry(+f: String, +real: String, +bp: String, base: L.Bk, +lib: String, +bc: V.Bc) -> IO(V.Out):
   do IO<V.Out>:
-    r : Ld.LR <- Ld.load.entry(f, real, Ld.ld.entry(bp, base, lib))
+    r : Ld.LR <- Ld.load.par(f, real, Ld.ld.entry(bp, base, lib))
     check.got(r, real, bp, bc)
 
 # s less its last "\n" (IO.print_err adds one)
@@ -121,7 +121,7 @@ def check.main.r(z: Bool, r: Ld.LR, +f: String, +real: String, +bp: String, +lib
 def check.main(+f: String, +cwd: String, +bp: String, +lib: String) -> IO(Unit):
   +real = Pa.p.resolve(cwd, f)
   do IO<Unit>:
-    +r : Ld.LR <- Ld.load.entry(f, real, Ld.ld.entry("", L.bk.nil(), lib))
+    +r : Ld.LR <- Ld.load.par(f, real, Ld.ld.entry("", L.bk.nil(), lib))
     check.main.r(is.need(r), r, f, real, bp, lib)
 
 # The gate

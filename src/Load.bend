@@ -86,7 +86,7 @@ type Sn is Data:
   Sn{real: String, done: Bool}
 
 type Ld is Data:
-  Ld{bk: L.Bk, seen: List<&2, Sn>, files: List<&2, Fr>, fid: U32, base: String, lib: String}
+  Ld{bk: L.Bk, seen: List<&2, Sn>, files: List<&2, Fr>, fid: U32, base: String, lib: String, lazy: Bool}
 
 type LR is Data:
   LOk{ld: Ld}
@@ -108,37 +108,37 @@ def seen.done(ss: List<&2, Sn>, +r: String) -> List<&2, Sn>:
 
 def ld.seen(+r: String, +ld: Ld) -> Nat:
   match ld:
-    case Ld{bk, seen, files, fid, base, lib}:
+    case Ld{bk, seen, files, fid, base, lib, lazy}:
       seen.find(seen, r)
 
 def ld.mark(r: String, ld: Ld) -> Ld:
   match ld:
-    case Ld{bk, seen, files, fid, base, lib}:
-      Ld{bk, Sn{r, False{}} <> seen, files, fid, base, lib}
+    case Ld{bk, seen, files, fid, base, lib, lazy}:
+      Ld{bk, Sn{r, False{}} <> seen, files, fid, base, lib, lazy}
 
 def ld.finish(+r: String, ld: Ld) -> Ld:
   match ld:
-    case Ld{bk, seen, files, fid, base, lib}:
-      Ld{bk, seen.done(seen, r), files, fid, base, lib}
+    case Ld{bk, seen, files, fid, base, lib, lazy}:
+      Ld{bk, seen.done(seen, r), files, fid, base, lib, lazy}
 
 def ld.base(ld: Ld) -> String:
   match ld:
-    case Ld{bk, seen, files, fid, base, lib}:
+    case Ld{bk, seen, files, fid, base, lib, lazy}:
       base
 
 def ld.bk(ld: Ld) -> L.Bk:
   match ld:
-    case Ld{bk, seen, files, fid, base, lib}:
+    case Ld{bk, seen, files, fid, base, lib, lazy}:
       bk
 
 def ld.fid(ld: Ld) -> U32:
   match ld:
-    case Ld{bk, seen, files, fid, base, lib}:
+    case Ld{bk, seen, files, fid, base, lib, lazy}:
       fid
 
 def ld.lib(ld: Ld) -> String:
   match ld:
-    case Ld{bk, seen, files, fid, base, lib}:
+    case Ld{bk, seen, files, fid, base, lib, lazy}:
       lib
 
 # a mark where Base first joins the book
@@ -157,17 +157,17 @@ def bk.bon(b: L.Bk) -> Bool:
 # Base joins the book: its layer on, its path seen, its place marked
 def ld.base_on(ld: Ld) -> Ld:
   match ld:
-    case Ld{+bk, seen, files, fid, +base, lib}:
-      Ld{L.bk.base_on(bk), Sn{base, True{}} <> seen, base.place(bk.bon(bk), files), fid, base, lib}
+    case Ld{+bk, seen, files, fid, +base, lib, lazy}:
+      Ld{L.bk.base_on(bk), Sn{base, True{}} <> seen, base.place(bk.bon(bk), files), fid, base, lib, lazy}
 
 def ld.parsed(bk: L.Bk, f: Fr, ld: Ld) -> Ld:
   match ld:
-    case Ld{o, seen, files, fid, base, lib}:
-      Ld{bk, seen, f <> files, (fid + 1 : U32), base, lib}
+    case Ld{o, seen, files, fid, base, lib, lazy}:
+      Ld{bk, seen, f <> files, (fid + 1 : U32), base, lib, lazy}
 
 def ld.files(ld: Ld) -> List<&2, Fr>:
   match ld:
-    case Ld{bk, seen, files, fid, base, lib}:
+    case Ld{bk, seen, files, fid, base, lib, lazy}:
       files
 
 # Import lines
@@ -451,6 +451,27 @@ def parse.file(+fc: Fc, +body: List<&2, U32>, +ld: Ld) -> LR:
     case Fc{real, dir, top, +ns, txt, +al}:
       parse.fin(Ps.parse.book(L.St{L.cur.of(body), L.Env{body, ld.fid(ld), ns, al, dir, 0, Nil{}, 0, Nil{}, ld.bk(ld), Nil{}}}), Fc{real, dir, top, ns, txt, al}, ld)
 
+# the loader's two passes (load.par): the first reads every file and its
+# header as parse.file's caller does, and leaves the parse for later: the
+# file's Fr with no declarations and its body as txt, at the place and
+# with the id the parse would have given it
+def ld.lazy(ld: Ld) -> Bool:
+  match ld:
+    case Ld{bk, seen, files, fid, base, lib, lazy}:
+      lazy
+
+def parse.later(+fc: Fc, body: List<&2, U32>, +ld: Ld) -> LR:
+  match fc:
+    case Fc{+real, dir, top, ns, txt, al}:
+      LOk{ld.finish(real, ld.parsed(ld.bk(ld), Fr{real, ns, al, Nil{}, body, ld.fid(ld)}, ld))}
+
+def parse.or.later(z: Bool, +fc: Fc, +body: List<&2, U32>, +ld: Ld) -> LR:
+  match z:
+    case True{}:
+      parse.later(fc, body, ld)
+    case False{}:
+      parse.file(fc, body, ld)
+
 def fc.with_al(+a: String, +ns: String, f: Fc) -> Fc:
   match f:
     case Fc{real, dir, top, n, txt, al}:
@@ -595,7 +616,7 @@ def ld.go(+fuel: Nat, j: LJ, +ld: Ld) -> IO(LR):
     case 1n+p LjLines{+fc, ls, +at, +out}:
       match ls:
         case None{}:
-          IO.pure(LR, parse.file(fc, join.lines(List.reverse(&2, List<&2, U32>, out)), ld))
+          IO.pure(LR, parse.or.later(ld.lazy(ld), fc, join.lines(List.reverse(&2, List<&2, U32>, out)), ld))
         case Some{+xs}:
           ld.go(p, LjCut{line.next(xs, Nil{}), xs, fc, at, out}, ld)
     case 1n+p LjCut{ln, +from, +fc, +at, +out}:
@@ -610,7 +631,7 @@ def ld.go(+fuel: Nat, j: LJ, +ld: Ld) -> IO(LR):
         case 1n:
           ld.go(p, LjIm{im.base(im.match(trim(l))), fc, l, ls, at, out}, ld)
         case _:
-          IO.pure(LR, parse.file(fc, join.on(List.reverse(&2, List<&2, U32>, out), from), ld))
+          IO.pure(LR, parse.or.later(ld.lazy(ld), fc, join.on(List.reverse(&2, List<&2, U32>, out), from), ld))
 
     # import Base: its layer on, or, when the entry was read without one,
     # the call for it (NEED_BASE)
@@ -669,7 +690,7 @@ def base.layer(bk: L.Bk) -> L.Bk:
       L.Bk{Map.new(&2, C.Tld), Map.new(&2, U32), base.tl.go(tl), ct, False{}, 0}
 
 def ld.new(+base: String, bk: L.Bk, lib: String) -> Ld:
-  Ld{bk, Nil{}, Nil{}, 0, base, lib}
+  Ld{bk, Nil{}, Nil{}, 0, base, lib, False{}}
 
 # Base's file id: its spans point into it, not into an entry's files
 def BASE_FID() -> U32:
@@ -680,7 +701,7 @@ def base.load(+path: String, lib: String) -> IO(LR):
   do IO<LR>:
     mb : Maybe<&2, List<&2, U32>> <- slurp(path)
     mb.then(mb, C.ErRaw{"bendbis: cannot read Base at " ++ path}, bytes =>
-      ld.go(4294967295n, LjRead{bytes, path, "", None{}, None{}}, Ld{L.bk.nil(), Nil{}, Nil{}, BASE_FID(), path, lib}))
+      ld.go(4294967295n, LjRead{bytes, path, "", None{}, None{}}, Ld{L.bk.nil(), Nil{}, Nil{}, BASE_FID(), path, lib, False{}}))
 
 # the loader state for a new entry over the Base layer
 def ld.entry(+base: String, bk: L.Bk, lib: String) -> Ld:
@@ -697,3 +718,316 @@ def load.entry(+file: String, +real: String, ld: Ld) -> IO(LR):
 # the round trip parses the printer's output where the file was
 def load.text(+real: String, txt: List<&2, U32>, ld: Ld) -> IO(LR):
   ld.go(4294967295n, LjText{txt, real, "", None{}, None{}}, ld)
+
+# Loading in two passes
+# ---------------------
+#
+# bend.ts parses a book's files one after another, each over the tables
+# of every file before it (Lex's Bk: whether a name is a def or a
+# constructor, a constructor's field count). What a file can name is its
+# own, its imports' and Base's, so load.par reads every file first (the
+# first pass: ld.go with the parses left for later, parse.later), then
+# parses each file once its imports are: at its level, one more than its
+# imports' greatest (0 for a file with none), every file of a level at
+# once (parallel lets) over the tables of the levels below, with Base on
+# or off as the first pass found it at that file (a Base mark before it).
+# Each file's declarations then join the tables, in book order. Where two
+# files of one level set a name in common, or a parse or the first pass
+# fails, the load is done again one file after another (load.entry), so
+# that the answer, an error's too, is bend.ts's.
+
+# a parse to do: the file's level, Base on there, its Fr from the first pass
+type Jb is Data:
+  Jb{lv: U32, on: Bool, f: Fr}
+
+def lv.max(+d: U32, +n: U32) -> U32:
+  Bool.pick(U32, Bool.and(U32.is_ne(d, C.NONE()), U32.is_lt(n, (d + 1 : U32))), (d + 1 : U32), n)
+
+# a file's level from its imports' (an alias names an import's namespace)
+def lv.of(al: List<&2, L.Al>, +lv: Map<&2, U32>, +n: U32) -> U32:
+  match al:
+    case Nil{}:
+      n
+    case Con{L.Al{a, +ns}, t}:
+      lv.of(t, lv, lv.max(C.mp.num(C.NONE(), lv, ns), n))
+
+def fr.al(f: Fr) -> List<&2, L.Al>:
+  match f:
+    case Fr{p, ns, al, ds, txt, fid}:
+      al
+
+def fr.ns(f: Fr) -> String:
+  match f:
+    case Fr{p, ns, al, ds, txt, fid}:
+      ns
+
+def fr.path(f: Fr) -> String:
+  match f:
+    case Fr{p, ns, al, ds, txt, fid}:
+      p
+
+def jb.keep(z: Bool, j: Jb, rest: List<&2, Jb>) -> List<&2, Jb>:
+  match z:
+    case True{}:
+      j <> rest
+    case False{}:
+      rest
+
+# the first pass's files in book order (Base's mark among them, the path
+# ""): the parses, the last first
+def jb.go(frs: List<&2, Fr>, +on: Bool, +lv: Map<&2, U32>, acc: List<&2, Jb>) -> List<&2, Jb>:
+  match frs:
+    case Nil{}:
+      acc
+    case Con{Fr{+p, +ns, +al, ds, txt, fid}, t}:
+      +mark = String.is_empty(p)
+      +n = lv.of(al, lv, 0)
+      jb.go(t, Bool.or(on, mark), Bool.pick(Map<&2, U32>, mark, lv, Map.set(&2, U32, lv, ns, n)), jb.keep(Bool.not(mark), Jb{n, on, Fr{p, ns, al, ds, txt, fid}}, acc))
+
+def jb.top(js: List<&2, Jb>, +n: U32) -> U32:
+  match js:
+    case Nil{}:
+      n
+    case Con{Jb{+l, on, f}, t}:
+      jb.top(t, U32.max(l, n))
+
+# a level's parses, in book order
+def jb.level(js: List<&2, Jb>, +l: U32) -> List<&2, Jb>:
+  match js:
+    case Nil{}:
+      Nil{}
+    case Con{Jb{+n, on, f}, t}:
+      jb.keep(U32.is_eq(n, l), Jb{n, on, f}, jb.level(t, l))
+
+# a parse's tables: the levels' below, Base on or off, no TODO counted yet
+def bk.job(+on: Bool, b: L.Bk) -> L.Bk:
+  match b:
+    case L.Bk{tl, ct, btl, bct, bon, hols}:
+      L.Bk{tl, ct, btl, bct, on, 0}
+
+# parse.file's parse, of a file the first pass read
+def jb.parse(f: Fr, +on: Bool, +bk: L.Bk) -> L.R<X.PV>:
+  match f:
+    case Fr{p, ns, al, ds, +txt, fid}:
+      Ps.parse.book(L.St{L.cur.of(txt), L.Env{txt, fid, ns, al, Pa.p.dir(p), 0, Nil{}, 0, Nil{}, bk.job(on, bk), Nil{}}})
+
+# a level's parses as a balanced tree, run as parallel lets
+type Jt is Data:
+  JtNil{}
+  JtOne{j: Jb}
+  JtTwo{l: Jt, r: Jt}
+
+type Jo is Data:
+  JoOk{p: String, ds: List<&2, C.Dcl>, bk: L.Bk, f: Fr}
+  JoErr{}
+
+type Jr is Data:
+  JrNil{}
+  JrOne{o: Jo}
+  JrTwo{l: Jr, r: Jr}
+
+def jt.ones(xs: List<&2, Jb>) -> List<&2, Jt>:
+  match xs:
+    case Nil{}:
+      Nil{}
+    case Con{x, t}:
+      JtOne{x} <> jt.ones(t)
+
+def jt.pair(ts: List<&2, Jt>) -> List<&2, Jt>:
+  match ts:
+    case Con{a, Con{b, t}}:
+      JtTwo{a, b} <> jt.pair(t)
+    case ts:
+      ts
+
+def jt.chain(ts: List<&2, Jt>) -> Jt:
+  match ts:
+    case Nil{}:
+      JtNil{}
+    case Con{a, t}:
+      JtTwo{a, jt.chain(t)}
+
+def jt.up(fuel: Nat, ts: List<&2, Jt>) -> Jt:
+  match fuel ts:
+    case _ Nil{}:
+      JtNil{}
+    case _ Con{a, Nil{}}:
+      a
+    case 0n ts:
+      jt.chain(ts)
+    case 1n+f ts:
+      jt.up(f, jt.pair(ts))
+
+# a parse's answer as parse.fin.env takes it: the file's Fr, and its
+# declarations (the last first) and tables to join
+def jo.of(+p: String, r: L.R<X.PV>) -> Jo:
+  match r:
+    case L.RErr{e}:
+      JoErr{}
+    case L.ROk{v, L.St{c, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, +ds}}}:
+      JoOk{p, ds, bk, Fr{p, ns, al, List.reverse(&2, C.Dcl, ds), txt, fid}}
+
+def jt.run(t: Jt, +bk: L.Bk) -> Jr:
+  match t:
+    case JtNil{}:
+      JrNil{}
+    case JtOne{Jb{n, +on, +f}}:
+      JrOne{jo.of(fr.path(f), jb.parse(f, on, bk))}
+    case JtTwo{l, r}:
+      a b = jt.run(l, bk) jt.run(r, bk)
+      JrTwo{a, b}
+
+def jr.list(t: Jr, acc: List<&2, Jo>) -> List<&2, Jo>:
+  match t:
+    case JrNil{}:
+      acc
+    case JrOne{o}:
+      o <> acc
+    case JrTwo{l, r}:
+      jr.list(l, jr.list(r, acc))
+
+# the parses joined, in book order: ok (no parse failed, no name set by two
+# files of a level), the tables, the TODOs counted, the names set at this
+# level (t: a def's or type's, c: a constructor's), each file's Fr by path
+type Mg is Data:
+  Mg{ok: Bool, bk: L.Bk, hols: U32, tch: Map<&2, Bool>, out: Map<&2, Fr>}
+
+def mg.fail(m: Mg) -> Mg:
+  match m:
+    case Mg{ok, bk, hols, tch, out}:
+      Mg{False{}, bk, hols, tch, out}
+
+# does one of a file's names clash with another file's at this level?
+def mg.clash.cs(cs: List<&2, C.Cn>, +tch: Map<&2, Bool>) -> Bool:
+  match cs:
+    case Nil{}:
+      False{}
+    case Con{C.Cn{+c, n, T}, t}:
+      Bool.or(C.mp.mem(Bool, tch, "c " ++ c), mg.clash.cs(t, tch))
+
+def mg.clash(ds: List<&2, C.Dcl>, +tch: Map<&2, Bool>) -> Bool:
+  match ds:
+    case Nil{}:
+      False{}
+    case Con{C.DAdt{+k, n, g, T, cs}, t}:
+      Bool.or(Bool.or(C.mp.mem(Bool, tch, "t " ++ k), mg.clash.cs(cs, tch)), mg.clash(t, tch))
+    case Con{C.DDef{+k, n, x, T, v, u, ffi, l, fl}, t}:
+      Bool.or(C.mp.mem(Bool, tch, "t " ++ k), mg.clash(t, tch))
+
+# a file's names into the tables: each entry as its parse left it
+def mg.tld(+k: String, +jtl: Map<&2, C.Tld>, m: Mg) -> Mg:
+  match m:
+    case Mg{ok, bk, hols, tch, out}:
+      Mg{ok, L.bk.set_tld(k, C.mp.get(C.Tld, C.TlNone{}, jtl, k), bk), hols, Map.set(&2, Bool, tch, "t " ++ k, True{}), out}
+
+def mg.ctrs(cs: List<&2, C.Cn>, +jct: Map<&2, U32>, m: Mg) -> Mg:
+  match cs m:
+    case Nil{} m:
+      m
+    case Con{C.Cn{+c, n, T}, t} Mg{ok, bk, hols, tch, out}:
+      mg.ctrs(t, jct, Mg{ok, L.bk.set_ctr(c, C.mp.num(C.NONE(), jct, c), bk), hols, Map.set(&2, Bool, tch, "c " ++ c, True{}), out})
+
+def mg.add(ds: List<&2, C.Dcl>, +jtl: Map<&2, C.Tld>, +jct: Map<&2, U32>, m: Mg) -> Mg:
+  match ds:
+    case Nil{}:
+      m
+    case Con{C.DAdt{+k, n, g, T, cs}, t}:
+      mg.add(t, jtl, jct, mg.ctrs(cs, jct, mg.tld(k, jtl, m)))
+    case Con{C.DDef{+k, n, x, T, v, u, ffi, l, fl}, t}:
+      mg.add(t, jtl, jct, mg.tld(k, jtl, m))
+
+def mg.tch(m: Mg) -> Map<&2, Bool>:
+  match m:
+    case Mg{ok, bk, hols, tch, out}:
+      tch
+
+def mg.file.at(z: Bool, +p: String, +ds: List<&2, C.Dcl>, +tl: Map<&2, C.Tld>, +ct: Map<&2, U32>, +h: U32, f: Fr, m: Mg) -> Mg:
+  match z m:
+    case True{} m:
+      mg.fail(m)
+    case False{} Mg{ok, bk, hols, tch, out}:
+      mg.add(ds, tl, ct, Mg{ok, bk, (hols + h : U32), tch, Map.set(&2, Fr, out, p, f)})
+
+def mg.file(+p: String, +ds: List<&2, C.Dcl>, jb: L.Bk, f: Fr, +m: Mg) -> Mg:
+  match jb:
+    case L.Bk{+tl, +ct, btl, bct, bon, +h}:
+      mg.file.at(mg.clash(ds, mg.tch(m)), p, ds, tl, ct, h, f, m)
+
+def mg.one(o: Jo, m: Mg) -> Mg:
+  match o:
+    case JoErr{}:
+      mg.fail(m)
+    case JoOk{+p, +ds, bk, f}:
+      mg.file(p, ds, bk, f, m)
+
+def mg.go(os: List<&2, Jo>, m: Mg) -> Mg:
+  match os:
+    case Nil{}:
+      m
+    case Con{o, t}:
+      mg.go(t, mg.one(o, m))
+
+# a level: its parses at once over the tables so far, then joined
+def mg.level(js: List<&2, Jb>, m: Mg) -> Mg:
+  match m:
+    case Mg{True{}, +bk, hols, tch, out}:
+      mg.go(jr.list(jt.run(jt.up(64n, jt.ones(js)), bk), Nil{}), Mg{True{}, bk, hols, Map.new(&2, Bool), out})
+    case m:
+      m
+
+def mg.levels(fuel: Nat, +l: U32, +js: List<&2, Jb>, m: Mg) -> Mg:
+  match fuel:
+    case 0n:
+      m
+    case 1n+f:
+      mg.levels(f, (l + 1 : U32), js, mg.level(jb.level(js, l), m))
+
+# the first pass's files, the last first, each parsed one in its place
+def fr.out(fs: List<&2, Fr>, +out: Map<&2, Fr>) -> List<&2, Fr>:
+  match fs:
+    case Nil{}:
+      Nil{}
+    case Con{+f, t}:
+      C.mp.get(Fr, f, out, fr.path(f)) <> fr.out(t, out)
+
+def bk.hols.add(+n: U32, b: L.Bk) -> L.Bk:
+  match b:
+    case L.Bk{tl, ct, btl, bct, bon, hols}:
+      L.Bk{tl, ct, btl, bct, bon, (hols + n : U32)}
+
+def par.fin(m: Mg, files: List<&2, Fr>, ld: Ld) -> Maybe<&2, Ld>:
+  match m ld:
+    case Mg{True{}, bk, hols, tch, +out} Ld{o, seen, fs, fid, base, lib, lazy}:
+      Some{Ld{bk.hols.add(hols, bk), seen, fr.out(files, out), fid, base, lib, False{}}}
+    case _ _:
+      None{}
+
+# the second pass over the first's loader state: None if it falls back
+def par.parse(+ld: Ld) -> Maybe<&2, Ld>:
+  +js = List.reverse(&2, Jb, jb.go(List.reverse(&2, Fr, ld.files(ld)), False{}, Map.new(&2, U32), Nil{}))
+  par.fin(mg.levels(U32.to_nat((jb.top(js, 0) + 1 : U32)), 0, js, Mg{True{}, ld.bk(ld), 0, Map.new(&2, Bool), Map.new(&2, Fr)}), ld.files(ld), ld)
+
+def ld.lazy.on(ld: Ld) -> Ld:
+  match ld:
+    case Ld{bk, seen, files, fid, base, lib, lazy}:
+      Ld{bk, seen, files, fid, base, lib, True{}}
+
+def par.or(m: Maybe<&2, Ld>, +file: String, +real: String, +ld: Ld) -> IO(LR):
+  match m:
+    case Some{l}:
+      lok(l)
+    case None{}:
+      load.entry(file, real, ld)
+
+def par.then(r: LR, +file: String, +real: String, +ld: Ld) -> IO(LR):
+  match r:
+    case LOk{l}:
+      par.or(par.parse(l), file, real, ld)
+    case LErr{e}:
+      load.entry(file, real, ld)
+
+# load.entry's answer, in two passes
+def load.par(+file: String, +real: String, +ld: Ld) -> IO(LR):
+  do IO<LR>:
+    r : LR <- load.entry(file, real, ld.lazy.on(ld))
+    par.then(r, file, real, ld)

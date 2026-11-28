@@ -705,6 +705,36 @@ upstream 70.2 s (0.70 of its time; R2's step above measured upstream at
 115.1 s, why it differs is not known). What is left is the reading on one thread (parse about
 0.7 s of the 2.2 s) and the runtime's reference counting (R4).
 
+The files parsed in parallel, kept (2026-11-28, olimpo): Load's
+`load.par`, which Gate2's check and build call, loads in two passes. The
+first is load.entry with the loader's `lazy` on: every file is read and
+its header cut (imports, aliases, namespace), its body not parsed
+(`parse.later`: the file's Fr with no declarations yet). The second
+(`par.parse`) gives each file a level, one more than its imports'
+greatest (`jb.go`, `lv.of`; Base's mark at its place, the files after it
+with Base on), and parses a level's files at once over the tables the
+levels below left (`mg.level`: `jt.run` over a balanced tree of parallel
+lets, `jt.up` of `jt.ones`), then joins their answers in book order
+(`mg.go`): each file's TODOs counted, its names set as its parse left
+them. A file imports only files of lower levels, and Res resolves a name
+to its file's own namespace, an alias's (an import's) or Base's
+(`reso.pick`), so a file's parse reads the same entries it read one file
+after another. When anything does not fit, a parse failing or a name set
+by two files of one level (`mg.clash`), the second pass answers None and
+the load runs again one file after another (load.entry), so errors are
+bend.ts's. Laws (src/LAWS.bend, under --verdict, ALL PROOFS CHECK):
+`jt.ones.flat`, `jt.pair.flat`, `jt.chain.flat`, `jt.up.flat` (the
+tree's leaves, left to right, are the level's files in book order),
+`jt.run.list` and `jt.level.order` (jr.list of jt.run is each file's
+parse in that order, `jbs.run`); a mutant that reads the tree's halves
+right to left fails jt.run.list. gate24 the same: F 1,880 / 28 / 253,
+eta and G 7. Everything `--check-only`, the same minutes: 1.31-1.34 ->
+0.91-0.99 s on 16 threads (upstream 1.29-1.36 s: 0.70 of its time, the
+first change that makes it clearly faster), `--threads 1` 2.17-2.20 s
+(no change); its output byte for byte p9's. ana's 253 files, 12 at a
+time (the machine full, so no idle thread for a level's parses):
+48.8 -> 47.6-48.8 s, upstream 71.5 s (0.67 of its time).
+
 R4. The runtime's traffic (term_drop and span_fade, 55% of samples):
 fewer `+` (shared) values read many times, maps and stores updated where
 they are not shared, so a read does not bump and drop every field it

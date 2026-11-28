@@ -2,6 +2,7 @@ import Base
 import ./Core.bend as C
 import ./Flat.bend as F
 import ./High.bend as H
+import ./Lex.bend as L
 import ./Load.bend as Ld
 import ./Text.bend as T
 
@@ -1075,3 +1076,136 @@ law ld.next.last:
 
 def ld.next.last():
   {==}
+
+# Load's parallel parse (load.par): a level's parses run over a balanced
+# tree of parallel lets (jt.up of jt.ones), and jr.list reads the answers
+# back. The tree's leaves, left to right (jt.flat), are the level's jobs
+# in book order (jt.ones, jt.pair, jt.chain and jt.up keep them), and
+# jr.list of jt.run is each job's parse in that order (jbs.run): so the
+# answers merge (mg.go) in the order the jobs had, whatever runs first
+def jt.flat(t: Ld.Jt, acc: List<&2, Ld.Jb>) -> List<&2, Ld.Jb>:
+  match t:
+    case Ld.JtNil{}:
+      acc
+    case Ld.JtOne{j}:
+      j <> acc
+    case Ld.JtTwo{l, r}:
+      jt.flat(l, jt.flat(r, acc))
+
+def jts.flat(ts: List<&2, Ld.Jt>, acc: List<&2, Ld.Jb>) -> List<&2, Ld.Jb>:
+  match ts:
+    case Nil{}:
+      acc
+    case Con{t, u}:
+      jt.flat(t, jts.flat(u, acc))
+
+# each job's parse, as jt.run's leaf runs it, in the jobs' order
+def jbs.run(js: List<&2, Ld.Jb>, +bk: L.Bk, acc: List<&2, Ld.Jo>) -> List<&2, Ld.Jo>:
+  match js:
+    case Nil{}:
+      acc
+    case Con{Ld.Jb{n, +on, +f}, t}:
+      Ld.jo.of(Ld.fr.path(f), Ld.jb.parse(f, on, bk)) <> jbs.run(t, bk, acc)
+
+law jt.append.nil:
+  for xs: List<&2, Ld.Jb>
+  {List.append(&2, Ld.Jb, xs, Nil{}) == xs : List<&2, Ld.Jb>}
+
+def jt.append.nil(xs):
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{x, t}:
+      %jt.append.nil(t) : {x <> List.append(&2, Ld.Jb, t, Nil{}) == x <> _ : List<&2, Ld.Jb>}
+      {==}
+
+law jt.ones.flat:
+  for xs: List<&2, Ld.Jb>
+  for acc: List<&2, Ld.Jb>
+  {jts.flat(Ld.jt.ones(xs), acc) == List.append(&2, Ld.Jb, xs, acc) : List<&2, Ld.Jb>}
+
+def jt.ones.flat(xs, acc):
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{x, t}:
+      %jt.ones.flat(t, acc) : {x <> jts.flat(Ld.jt.ones(t), acc) == x <> _ : List<&2, Ld.Jb>}
+      {==}
+
+law jt.pair.flat:
+  for ts: List<&2, Ld.Jt>
+  for acc: List<&2, Ld.Jb>
+  {jts.flat(Ld.jt.pair(ts), acc) == jts.flat(ts, acc) : List<&2, Ld.Jb>}
+
+def jt.pair.flat(ts, acc):
+  match ts:
+    case Nil{}:
+      {==}
+    case Con{a, Nil{}}:
+      {==}
+    case Con{a, Con{b, t}}:
+      %jt.pair.flat(t, acc) : {jt.flat(a, jt.flat(b, jts.flat(Ld.jt.pair(t), acc))) == jt.flat(a, jt.flat(b, _)) : List<&2, Ld.Jb>}
+      {==}
+
+law jt.chain.flat:
+  for ts: List<&2, Ld.Jt>
+  for acc: List<&2, Ld.Jb>
+  {jt.flat(Ld.jt.chain(ts), acc) == jts.flat(ts, acc) : List<&2, Ld.Jb>}
+
+def jt.chain.flat(ts, acc):
+  match ts:
+    case Nil{}:
+      {==}
+    case Con{a, t}:
+      %jt.chain.flat(t, acc) : {jt.flat(a, jt.flat(Ld.jt.chain(t), acc)) == jt.flat(a, _) : List<&2, Ld.Jb>}
+      {==}
+
+law jt.up.flat:
+  for +fuel: Nat
+  for ts: List<&2, Ld.Jt>
+  for +acc: List<&2, Ld.Jb>
+  {jt.flat(Ld.jt.up(fuel, ts), acc) == jts.flat(ts, acc) : List<&2, Ld.Jb>}
+
+def jt.up.flat(fuel, ts, acc):
+  match fuel ts:
+    case _ Nil{}:
+      {==}
+    case _ Con{a, Nil{}}:
+      {==}
+    case 0n Con{a, Con{b, t}}:
+      jt.chain.flat(Con{a, Con{b, t}}, acc)
+    case 1n+f Con{+a, Con{+b, +t}}:
+      %jt.pair.flat(Con{a, Con{b, t}}, acc) : {jt.flat(Ld.jt.up(f, Ld.jt.pair(Con{a, Con{b, t}})), acc) == _ : List<&2, Ld.Jb>}
+      jt.up.flat(f, Ld.jt.pair(Con{a, Con{b, t}}), acc)
+
+law jt.run.list:
+  for t: Ld.Jt
+  for +bk: L.Bk
+  for +js: List<&2, Ld.Jb>
+  for +acc: List<&2, Ld.Jo>
+  {jbs.run(jt.flat(t, js), bk, acc) == Ld.jr.list(Ld.jt.run(t, bk), jbs.run(js, bk, acc)) : List<&2, Ld.Jo>}
+
+def jt.run.list(t, bk, js, acc):
+  match t:
+    case Ld.JtNil{}:
+      {==}
+    case Ld.JtOne{j}:
+      match j:
+        case Ld.Jb{n, on, f}:
+          {==}
+    case Ld.JtTwo{+l, +r}:
+      %jt.run.list(r, bk, js, acc) : {jbs.run(jt.flat(l, jt.flat(r, js)), bk, acc) == Ld.jr.list(Ld.jt.run(l, bk), _) : List<&2, Ld.Jo>}
+      jt.run.list(l, bk, jt.flat(r, js), acc)
+
+# a level as mg.level runs it: the parses in the level's order
+law jt.level.order:
+  for +fuel: Nat
+  for +js: List<&2, Ld.Jb>
+  for +bk: L.Bk
+  {jbs.run(js, bk, Nil{}) == Ld.jr.list(Ld.jt.run(Ld.jt.up(fuel, Ld.jt.ones(js)), bk), Nil{}) : List<&2, Ld.Jo>}
+
+def jt.level.order(fuel, js, bk):
+  %jt.append.nil(js) : {jbs.run(_, bk, Nil{}) == Ld.jr.list(Ld.jt.run(Ld.jt.up(fuel, Ld.jt.ones(js)), bk), Nil{}) : List<&2, Ld.Jo>}
+  %jt.ones.flat(js, Nil{}) : {jbs.run(_, bk, Nil{}) == Ld.jr.list(Ld.jt.run(Ld.jt.up(fuel, Ld.jt.ones(js)), bk), Nil{}) : List<&2, Ld.Jo>}
+  %jt.up.flat(fuel, Ld.jt.ones(js), Nil{}) : {jbs.run(_, bk, Nil{}) == Ld.jr.list(Ld.jt.run(Ld.jt.up(fuel, Ld.jt.ones(js)), bk), Nil{}) : List<&2, Ld.Jo>}
+  jt.run.list(Ld.jt.up(fuel, Ld.jt.ones(js)), bk, Nil{}, Nil{})
