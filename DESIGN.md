@@ -721,6 +721,26 @@ on CorpusV2.bend and Json.bend) checks Everything in 1.90-1.95 s against
 2.02-2.04 s. Upstream on olimpo, the same minutes: Everything 1.34-1.35
 s, base.bend 0.26-0.29 s (bendbis 0.13-0.15 s).
 
+The loader's header a line at a time (2026-11-28, olimpo): Load cut the
+whole text into lines (`line.split`) to read the import lines at its
+head, then joined every line back (`join.lines`); now `line.next` cuts
+one line at a time, and the text the parser reads is the header's lines
+(blanked or kept) joined onto the text from the first line past the
+header (`join.on`), which is the rest of the file's own cells. Laws
+(src/LAWS.bend, under --verdict, ALL PROOFS CHECK): `ld.join.on` (for
+every ls and rest, join.on(ls, rest) is join.lines with rest one more
+line, by induction), `ld.cut.*` (on texts: the body is what line.split
+and join.lines made), `ld.next.*`. gate20 the same: F 1,880/28/253, eta,
+G 7. Everything's parse 7.74G -> 7.24G instructions, check 20.62G ->
+20.11G (2.02-2.04 -> 1.98-2.01 s).
+
+Tried, not kept yet: a book-read cache in Wnf's store (the last Td read,
+by name: 77% of the unfold's 390k reads hit it, 88k walks left). As a
+fourth field of `Cm` holding the Td it cost more than it saved (20.83G:
+the Td rides unboxed in every step's arguments); as a one-element list,
+19.80G against 20.11G, but no wall time to measure (2.01-2.03 s both);
+the patch is kept out of the tree.
+
 
 Where the time goes after gate9 (2026-11-28, olimpo, callgrind and
 counters patched into the emitted C under /tmp/bb-sp/dbg): ana's

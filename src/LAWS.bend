@@ -2,6 +2,8 @@ import Base
 import ./Core.bend as C
 import ./Flat.bend as F
 import ./High.bend as H
+import ./Load.bend as Ld
+import ./Text.bend as T
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -1018,3 +1020,58 @@ law mp.leaf.base:
 def mp.leaf.base(v, key, k):
   %nm.eq.base(key, k) : {C.mp.leaf(U32, v, key, k) == Bool.pick(Maybe<&2, U32>, _, Some{v}, None{}) : Maybe<&2, U32>}
   mp.hit.pick(C.nm.eq(key, k), v, key, k)
+
+# Load's header, a line at a time (line.next, join.on): join.on(ls, rest)
+# is join.lines with rest one more line, so the text the parser reads (the
+# header's lines, blanked or kept, joined onto the text from the line that
+# ends the header) is what join.lines made of line.split's lines; the
+# ld.cut.* instances state that on texts, line.split and join.lines being
+# inverse there
+law ld.join.on:
+  for ls: List<&2, List<&2, U32>>
+  for rest: List<&2, U32>
+  {Ld.join.on(ls, rest) == Ld.join.lines(List.append(&2, List<&2, U32>, ls, [rest])) : List<&2, U32>}
+
+def ld.join.on(ls, rest):
+  match ls:
+    case Nil{}:
+      {==}
+    case Con{l, Nil{}}:
+      {==}
+    case Con{l, Con{a, u}}:
+      %ld.join.on(Con{a, u}, rest) : {List.append(&2, U32, l, 10 <> Ld.join.on(Con{a, u}, rest)) == List.append(&2, U32, l, 10 <> _) : List<&2, U32>}
+      {==}
+
+def ld.from() -> List<&2, U32>:
+  T.units("def x() -> U32:\n  1\n\n# end\n")
+
+law ld.cut.none:
+  {Ld.join.on(Nil{}, ld.from()) == Ld.join.lines(Ld.line.split(ld.from(), Nil{}, Nil{})) : List<&2, U32>}
+
+def ld.cut.none():
+  {==}
+
+law ld.cut.two:
+  {Ld.join.on([Nil{}, T.units("# a")], ld.from()) == Ld.join.lines(List.append(&2, List<&2, U32>, [Nil{}, T.units("# a")], Ld.line.split(ld.from(), Nil{}, Nil{}))) : List<&2, U32>}
+
+def ld.cut.two():
+  {==}
+
+law ld.cut.empty:
+  {Ld.join.on(Nil{}, Nil{}) == Ld.join.lines(Ld.line.split(Nil{}, Nil{}, Nil{})) : List<&2, U32>}
+
+def ld.cut.empty():
+  {==}
+
+# line.next cuts the first of line.split's lines, the rest after its \n
+law ld.next.first:
+  {Ld.line.next(ld.from(), Nil{}) == Ld.Ln{T.units("def x() -> U32:"), Some{T.units("  1\n\n# end\n")}} : Ld.Ln}
+
+def ld.next.first():
+  {==}
+
+law ld.next.last:
+  {Ld.line.next(T.units("# end"), Nil{}) == Ld.Ln{T.units("# end"), None{}} : Ld.Ln}
+
+def ld.next.last():
+  {==}

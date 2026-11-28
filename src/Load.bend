@@ -173,6 +173,20 @@ def ld.files(ld: Ld) -> List<&2, Fr>:
 # Import lines
 # ------------
 
+# a text's first line, and the text after its \n (None when it has none):
+# line.split one line at a time, so that only the header's lines are cut
+type Ln is Data:
+  Ln{l: List<&2, U32>, rest: Maybe<&2, List<&2, U32>>}
+
+def line.next(xs: List<&2, U32>, cur: List<&2, U32>) -> Ln:
+  match xs:
+    case Nil{}:
+      Ln{List.reverse(&2, U32, cur), None{}}
+    case Con{10, t}:
+      Ln{List.reverse(&2, U32, cur), Some{t}}
+    case Con{c, t}:
+      line.next(t, c <> cur)
+
 def line.split(xs: List<&2, U32>, cur: List<&2, U32>, acc: List<&2, List<&2, U32>>) -> List<&2, List<&2, U32>>:
   match xs:
     case Nil{}:
@@ -382,6 +396,16 @@ def join.lines(ls: List<&2, List<&2, U32>>) -> List<&2, U32>:
     case Con{l, t}:
       List.append(&2, U32, l, 10 <> join.lines(t))
 
+# join.lines(ls ++ line.split(rest)), which is ls's lines and then rest
+# itself: the header's lines (blanked or kept) joined onto the text from
+# the first line that ends it
+def join.on(ls: List<&2, List<&2, U32>>, rest: List<&2, U32>) -> List<&2, U32>:
+  match ls:
+    case Nil{}:
+      rest
+    case Con{l, t}:
+      List.append(&2, U32, l, 10 <> join.on(t, rest))
+
 def lerr(e: C.Er) -> IO(LR):
   IO.pure(LR, LErr{e})
 
@@ -535,10 +559,11 @@ type LJ is Data:
   LjSeen{n: Nat, bytes: List<&2, U32>, file: String, ns: String, top: Maybe<&2, String>, sp: Maybe<&2, C.Er>}
   LjText{txt: List<&2, U32>, file: String, ns: String, top: Maybe<&2, String>, sp: Maybe<&2, C.Er>}
   LjLow{txt: List<&2, U32>, file: String, ns: String, top: Maybe<&2, String>}
-  LjLines{fc: Fc, ls: List<&2, List<&2, U32>>, at: U32, out: List<&2, List<&2, U32>>}
-  LjLine{role: Nat, fc: Fc, l: List<&2, U32>, ls: List<&2, List<&2, U32>>, at: U32, out: List<&2, List<&2, U32>>}
-  LjIm{im: Im, fc: Fc, l: List<&2, U32>, ls: List<&2, List<&2, U32>>, at: U32, out: List<&2, List<&2, U32>>}
-  LjBase{none: Bool, fc: Fc, l: List<&2, U32>, ls: List<&2, List<&2, U32>>, at: U32, out: List<&2, List<&2, U32>>}
+  LjLines{fc: Fc, ls: Maybe<&2, List<&2, U32>>, at: U32, out: List<&2, List<&2, U32>>}
+  LjCut{ln: Ln, from: List<&2, U32>, fc: Fc, at: U32, out: List<&2, List<&2, U32>>}
+  LjLine{role: Nat, fc: Fc, l: List<&2, U32>, ls: Maybe<&2, List<&2, U32>>, from: List<&2, U32>, at: U32, out: List<&2, List<&2, U32>>}
+  LjIm{im: Im, fc: Fc, l: List<&2, U32>, ls: Maybe<&2, List<&2, U32>>, at: U32, out: List<&2, List<&2, U32>>}
+  LjBase{none: Bool, fc: Fc, l: List<&2, U32>, ls: Maybe<&2, List<&2, U32>>, at: U32, out: List<&2, List<&2, U32>>}
 
 def ld.go(+fuel: Nat, j: LJ, +ld: Ld) -> IO(LR):
   match fuel j:
@@ -564,23 +589,28 @@ def ld.go(+fuel: Nat, j: LJ, +ld: Ld) -> IO(LR):
         ld.go(p, LjLow{Lw.lower(txt, T.units(Pa.p.relative(Pa.p.dir(file), lib))), file, ns, top}, ld)
     case 1n+p LjLow{+txt, +file, ns, top}:
       +dir = Pa.p.dir(file)
-      ld.go(p, LjLines{Fc{file, dir, Maybe.default(&2, String, top, dir), ns, txt, Nil{}}, line.split(txt, Nil{}, Nil{}), 0, Nil{}}, ld.mark(file, ld))
+      ld.go(p, LjLines{Fc{file, dir, Maybe.default(&2, String, top, dir), ns, txt, Nil{}}, Some{txt}, 0, Nil{}}, ld.mark(file, ld))
 
+    # the header's lines, one at a time: ls the text from the next line on
     case 1n+p LjLines{+fc, ls, +at, +out}:
       match ls:
-        case Nil{}:
+        case None{}:
           IO.pure(LR, parse.file(fc, join.lines(List.reverse(&2, List<&2, U32>, out)), ld))
-        case Con{+l, t}:
-          ld.go(p, LjLine{line.role(trim(l)), fc, l, t, at, out}, ld)
+        case Some{+xs}:
+          ld.go(p, LjCut{line.next(xs, Nil{}), xs, fc, at, out}, ld)
+    case 1n+p LjCut{ln, +from, +fc, +at, +out}:
+      match ln:
+        case Ln{+l, rest}:
+          ld.go(p, LjLine{line.role(trim(l)), fc, l, rest, from, at, out}, ld)
 
-    case 1n+p LjLine{role, +fc, +l, +ls, +at, +out}:
+    case 1n+p LjLine{role, +fc, +l, +ls, +from, +at, +out}:
       match role:
         case 0n:
           ld.go(p, LjLines{fc, ls, ((at + line.len(l) : U32) + 1 : U32), l <> out}, ld)
         case 1n:
           ld.go(p, LjIm{im.base(im.match(trim(l))), fc, l, ls, at, out}, ld)
         case _:
-          IO.pure(LR, parse.file(fc, join.lines(List.append(&2, List<&2, U32>, List.reverse(&2, List<&2, U32>, out), l <> ls)), ld))
+          IO.pure(LR, parse.file(fc, join.on(List.reverse(&2, List<&2, U32>, out), from), ld))
 
     # import Base: its layer on, or, when the entry was read without one,
     # the call for it (NEED_BASE)
