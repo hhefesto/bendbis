@@ -499,8 +499,32 @@ def tm.has(t: Tm, +i: U32) -> Bool:
 # key's cells in place: no cursor into the key is matched or dropped, and
 # a shared key's cells are not touched); the leaf's compare is the one
 # read of the key that matches it
-def mp.leaf(-V: Data, v: V, key: String, k: String) -> Maybe<&2, V>:
-  Bool.pick(Maybe<&2, V>, String.eq(key, k), Some{v}, None{})
+# the leaf's answer; key and k ride past nm.eq so that its reads are lends
+def mp.hit(-V: Data, b: Bool, v: V, key: String, k: String) -> Maybe<&2, V>:
+  match b:
+    case True{}:
+      Some{v}
+    case False{}:
+      None{}
+
+# String.eq's answer, as one def over the last pair's verdict (a False
+# ends the walk), its strings only matched: lent, never counted
+def nm.eq.go(a: String, b: String, same: Bool) -> Bool:
+  match a b same:
+    case _ _ False{}:
+      False{}
+    case SNil{} SNil{} True{}:
+      True{}
+    case SCon{h1, t1} SCon{h2, t2} True{}:
+      nm.eq.go(t1, t2, Char.is_eq(h1, h2))
+    case _ _ _:
+      False{}
+
+def nm.eq(a: String, b: String) -> Bool:
+  nm.eq.go(a, b, True{})
+
+def mp.leaf(-V: Data, v: V, +key: String, +k: String) -> Maybe<&2, V>:
+  mp.hit(V, nm.eq(key, k), v, key, k)
 
 # the walk with no fuel: node's side for the bit in kb, taken again as a
 # node (rebuilt, as Base's Map.get.go takes it: the trie shrinks)

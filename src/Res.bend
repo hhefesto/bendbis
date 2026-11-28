@@ -68,7 +68,7 @@ def al.get.go(al: List<&2, L.Al>, +a: String, hit: Bool, ns: String) -> Maybe<&2
     case Nil{} False{}:
       None{}
     case Con{L.Al{x, ns2}, t} False{}:
-      al.get.go(t, a, String.eq(x, a), ns2)
+      al.get.go(t, a, C.nm.eq(x, a), ns2)
 
 def al.get(al: List<&2, L.Al>, +a: String) -> Maybe<&2, String>:
   al.get.go(al, a, False{}, "")
@@ -129,7 +129,7 @@ def reso.alias(m: Maybe<&2, String>, +e: L.Env, +t: Bool, +k: String) -> L.P(Str
     case Some{ns}:
       +q = ns ++ ":" ++ C.str.after_dot(k)
       +bk = L.env.bk(e)
-      reso.amb(Bool.and(Bool.not(String.eq(q, k)), Bool.and(tab.has(bk, t, q), tab.has(bk, t, k))), q, k, reso.pick(bk, t, q, k))
+      reso.amb(Bool.and(Bool.not(C.nm.eq(q, k)), Bool.and(tab.has(bk, t, q), tab.has(bk, t, k))), q, k, reso.pick(bk, t, q, k))
 
 # the alias of k's prefix, asked only of a dotted k
 def reso.al(z: Bool, al: List<&2, L.Al>, +k: String) -> Maybe<&2, String>:
@@ -146,7 +146,7 @@ def reso.alias.of(m: Maybe<&2, String>, +bk: L.Bk, +ns: String, +t: Bool, +k: St
       L.P.pure(String, reso.pick(bk, t, qual(ns, k), k))
     case Some{ans}:
       +q = ans ++ ":" ++ C.str.after_dot(k)
-      reso.amb(Bool.and(Bool.not(String.eq(q, k)), Bool.and(tab.has(bk, t, q), tab.has(bk, t, k))), q, k, reso.pick(bk, t, q, k))
+      reso.amb(Bool.and(Bool.not(C.nm.eq(q, k)), Bool.and(tab.has(bk, t, q), tab.has(bk, t, k))), q, k, reso.pick(bk, t, q, k))
 
 # parse_reso(p, k, t): an alias's name, the file's own, or Base's (the
 # state passed by hand: the aliases, the namespace and the tables read

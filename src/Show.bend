@@ -74,7 +74,7 @@ def al.find(al: List<&2, Al2>, +ns: String) -> Maybe<&2, String>:
     case Nil{}:
       None{}
     case Con{Al2{a, n}, t}:
-      Maybe.or(&2, String, Bool.pick(Maybe<&2, String>, String.eq(n, ns), Some{a}, None{}), al.find(t, ns))
+      Maybe.or(&2, String, Bool.pick(Maybe<&2, String>, C.nm.eq(n, ns), Some{a}, None{}), al.find(t, ns))
 
 def name.show.fin(own: Bool, nm: String, a: Maybe<&2, String>, k: String) -> String:
   match own a:
@@ -88,7 +88,7 @@ def name.show.fin(own: Bool, nm: String, a: Maybe<&2, String>, k: String) -> Str
 def name.show.at(+fns: String, al: List<&2, Al2>, +k: String) -> String:
   +ns = Bool.pick(String, colon.has(k), colon.before(k), "")
   +nm = Bool.pick(String, colon.has(k), colon.after(k), k)
-  name.show.fin(String.eq(ns, fns), nm, al.find(al, ns), k)
+  name.show.fin(C.nm.eq(ns, fns), nm, al.find(al, ns), k)
 
 # name_show: a file's own names bare, an imported file's through its alias
 def name.show(f: Fl, +k: String) -> String:
@@ -108,7 +108,7 @@ def bnd.depth(xs: List<&2, String>, +k: String, +d: U32) -> U32:
     case Nil{}:
       C.NONE()
     case Con{h, t}:
-      Bool.pick(U32, String.eq(h, k), d, bnd.depth(t, k, (d + 1 : U32)))
+      Bool.pick(U32, C.nm.eq(h, k), d, bnd.depth(t, k, (d + 1 : U32)))
 
 def bnd.last(+xs: List<&2, String>, +k: String) -> U32:
   +d = bnd.depth(xs, k, 0)
@@ -187,7 +187,7 @@ def u32.of(+k: String, t: C.Tm) -> Maybe<&2, U32>:
     case C.TF32{v, s}:
       Bool.pick(Maybe<&2, U32>, String.eq(k, "F32"), Some{v}, None{})
     case C.TCtr{c, Con{w, Nil{}}, s}:
-      Bool.pick(Maybe<&2, U32>, String.eq(c, k), word.go(w, 0n, 0), None{})
+      Bool.pick(Maybe<&2, U32>, C.nm.eq(c, k), word.go(w, 0n, 0), None{})
     case C.TAnn{x, A, s}:
       u32.of(k, x)
     case _:
@@ -218,9 +218,9 @@ def chain.at(z: Bool, t: C.Tm, acc: List<&2, C.Tm>, rest: Unit -> List<&2, C.Tm>
 def chain(+k: String, +n: U32, t: C.Tm, +acc: List<&2, C.Tm>) -> List<&2, C.Tm> & C.Tm:
   match t:
     case C.TCtr{+c, Con{+h, Con{+r, Nil{}}}, +s}:
-      chain.at(Bool.and(String.eq(c, k), U32.is_eq(n, 2)), C.TCtr{c, [h, r], s}, acc, u => chain(k, n, r, h <> acc))
+      chain.at(Bool.and(C.nm.eq(c, k), U32.is_eq(n, 2)), C.TCtr{c, [h, r], s}, acc, u => chain(k, n, r, h <> acc))
     case C.TCtr{+c, Con{+h, Nil{}}, +s}:
-      chain.at(Bool.and(String.eq(c, k), U32.is_eq(n, 1)), C.TCtr{c, [h], s}, acc, u => chain(k, n, h, h <> acc))
+      chain.at(Bool.and(C.nm.eq(c, k), U32.is_eq(n, 1)), C.TCtr{c, [h], s}, acc, u => chain(k, n, h, h <> acc))
     case t:
       (List.reverse(&2, C.Tm, acc), t)
 

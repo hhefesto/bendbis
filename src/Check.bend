@@ -853,7 +853,7 @@ def ref.gen(z: Bool, bk: Map<&2, W.Td>, dn: String) -> Bool:
 def ref.bad.k(z: Bool, k: String, dn: String) -> Bool:
   match z:
     case True{}:
-      Bool.not(String.eq(k, dn))
+      Bool.not(C.nm.eq(k, dn))
     case False{}:
       False{}
 
@@ -872,7 +872,7 @@ def cr.has.go(cs: List<&2, W.Cr>, +k: String, hit: Bool) -> Bool:
     case Nil{} False{}:
       False{}
     case Con{W.Cr{j, n, T, f}, t} False{}:
-      cr.has.go(t, k, String.eq(j, k))
+      cr.has.go(t, k, C.nm.eq(j, k))
 
 def cr.has(cs: List<&2, W.Cr>, +k: String) -> Bool:
   cr.has.go(cs, k, False{})
@@ -884,7 +884,7 @@ def cr.get.go(cs: List<&2, W.Cr>, +k: String, hit: Bool, c: W.Cr) -> W.Cr:
     case Nil{} False{}:
       W.Cr{"", 0, H.HEfq{C.NoSp{}}, ""}
     case Con{W.Cr{+j, n, T, f}, t} False{}:
-      cr.get.go(t, k, String.eq(j, k), W.Cr{j, n, T, f})
+      cr.get.go(t, k, C.nm.eq(j, k), W.Cr{j, n, T, f})
 
 def cr.get(cs: List<&2, W.Cr>, +k: String) -> W.Cr:
   cr.get.go(cs, k, False{}, W.Cr{"", 0, H.HEfq{C.NoSp{}}, ""})
@@ -1136,7 +1136,7 @@ type Dj is Data:
 def ctr.same(a: H.H, p: H.H) -> Bool:
   match a p:
     case H.HCtr{+k1, +x1, s1} H.HCtr{+k2, +x2, s2}:
-      Bool.and(String.eq(k1, k2), U32.is_eq(hs.len(x1), hs.len(x2)))
+      Bool.and(C.nm.eq(k1, k2), U32.is_eq(hs.len(x1), hs.len(x2)))
     case _ _:
       False{}
 
@@ -1537,7 +1537,7 @@ def cr.find.go(cs: List<&2, W.Cr>, +k: String, hit: Maybe<&2, W.Cr>) -> Maybe<&2
     case Nil{} None{}:
       None{}
     case Con{W.Cr{+j, n, T, f}, t} None{}:
-      cr.find.go(t, k, cr.hit(String.eq(j, k), W.Cr{j, n, T, f}))
+      cr.find.go(t, k, cr.hit(C.nm.eq(j, k), W.Cr{j, n, T, f}))
 
 def ctr.find.n(z: Bool, xs: List<&2, H.H>, T: H.H) -> CF:
   match z:

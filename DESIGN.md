@@ -632,6 +632,35 @@ fewer `+` (shared) values read many times, maps and stores updated where
 they are not shared, so a read does not bump and drop every field it
 passes.
 
+R4's first step, names compared lent (2026-11-28, olimpo): Core's `nm.eq`,
+String.eq as one def over the verdict so far (`nm.eq.go(a, b, same)`), its
+strings only matched, so the compiler lends them: each read is
+`term_peek`, no count. comp.ts lends a parameter only when no call owns
+it, and a call owns one when it passes a computed value (a literal, a
+call's answer) or, as a jump, a dead one it owns; so nm.eq is called only
+where both arguments are variables and the call is not the arm's answer
+(Check, Flat, Gate, Lex, Load, Parse, PHelp, Print, Res, Show, Valid, Wnf:
+47 calls; the rest stay String.eq), and the book's leaf read hands the key
+and the leaf's name past it (`mp.leaf` -> `mp.hit(V, nm.eq(key, k), v,
+key, k)`, the lend asked). Before, Base's String.eq owned both: each
+character of a shared name was a match that bumped the rest and dropped
+the cell (21.7M of the run's 54.8M shared matches on Everything). Laws
+(LAWS.bend, under --verdict): `nm.eq.go.base` (nm.eq.go is String.eq.go
+at either verdict, by induction), `nm.eq.base`, `mp.hit.pick`,
+`mp.leaf.base` (mp.leaf answers what Bool.pick on String.eq did). gate17
+the same: F 1,880/28/253, eta, G 7. Everything 23.30G -> 20.80G
+instructions (2.36-2.42 -> 2.09-2.23 s; upstream 1.33-1.45 s, the same
+minutes), shared matches 47.4M -> 26.1M; SimDrive 144.9G -> 138.5G
+(13.66 -> 13.05 s), Box/Act 11.91G -> 11.24G (1.18 -> 1.12 s). What is
+left of the shared reads (by the counters of /tmp/bb-sp/dbg/rcsite.awk):
+the book's walk (`mp.go`, 7.7M matches, 22.4M fields bumped: a lookup
+that answers a value owns the map, since the value leaves it), High's
+machine 1.8M, Wnf's 1.5M, the lexer's walk of the shared text (Text.prefix
+1.4M, line.split 0.8M, Text.at 0.7M, cur.skip 0.5M), List.length 0.9M;
+and of the frees, four drops at the ends of loading and checking (7.2M of
+the 20.8M cells freed: Load.ld.go's lines, Valid's book).
+
+
 Where the time goes after gate9 (2026-11-28, olimpo, callgrind and
 counters patched into the emitted C under /tmp/bb-sp/dbg): ana's
 `tests/SimDrive.bend` spends it on one def, `sdf.part`, a match on two

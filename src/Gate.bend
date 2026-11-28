@@ -105,7 +105,7 @@ def strs.eq(xs: List<&2, String>, ys: List<&2, String>) -> Bool:
     case Nil{} Nil{}:
       True{}
     case Con{a, s} Con{b, t}:
-      Bool.and(String.eq(a, b), strs.eq(s, t))
+      Bool.and(C.nm.eq(a, b), strs.eq(s, t))
     case _ _:
       False{}
 
@@ -152,11 +152,11 @@ def let.eq(xs: List<&2, C.Bnd>, ys: List<&2, C.Bnd>, acc: List<&2, Pr2>) -> Mayb
 def node.eq(a: C.Tm, b: C.Tm, rest: List<&2, Pr2>) -> Maybe<&2, List<&2, Pr2>>:
   match a b:
     case C.TVar{k1, +i1, s1} C.TVar{k2, +i2, s2}:
-      guard(Bool.and(U32.is_eq(i1, i2), Bool.or(Bool.not(U32.is_eq(i1, C.MINUS())), String.eq(k1, k2))), rest)
+      guard(Bool.and(U32.is_eq(i1, i2), Bool.or(Bool.not(U32.is_eq(i1, C.MINUS())), C.nm.eq(k1, k2))), rest)
     case C.TAdt{+k1, Nil{}, Nil{}, s1} C.TRef{+k2, s2, False{}}:
-      guard(String.eq(k1, k2), rest)
+      guard(C.nm.eq(k1, k2), rest)
     case C.TRef{+k1, s1, b1} C.TRef{+k2, s2, b2}:
-      guard(Bool.and(String.eq(k1, k2), Bool.not(Bool.xor(b1, b2))), rest)
+      guard(Bool.and(C.nm.eq(k1, k2), Bool.not(Bool.xor(b1, b2))), rest)
     case C.TTyp{g1, s1} C.TTyp{g2, s2}:
       Some{Pr2{g1, g2} <> rest}
     case C.TQnt{s1} C.TQnt{s2}:
@@ -172,9 +172,9 @@ def node.eq(a: C.Tm, b: C.Tm, rest: List<&2, Pr2>) -> Maybe<&2, List<&2, Pr2>>:
     case C.TApp{f1, x1, s1} C.TApp{f2, x2, s2}:
       Some{Pr2{f1, f2} <> Pr2{x1, x2} <> rest}
     case C.TAdt{+k1, xs1, r1, s1} C.TAdt{+k2, xs2, r2, s2}:
-      guard.then(Bool.and(String.eq(k1, k2), strs.eq(r1, r2)), pairs(xs1, xs2, rest))
+      guard.then(Bool.and(C.nm.eq(k1, k2), strs.eq(r1, r2)), pairs(xs1, xs2, rest))
     case C.TCtr{+k1, xs1, s1} C.TCtr{+k2, xs2, s2}:
-      guard.then(String.eq(k1, k2), pairs(xs1, xs2, rest))
+      guard.then(C.nm.eq(k1, k2), pairs(xs1, xs2, rest))
     case C.TNat{+v1, s1} C.TNat{+v2, s2}:
       guard(U32.is_eq(v1, v2), rest)
     case C.TU32{+v1, s1} C.TU32{+v2, s2}:
@@ -184,7 +184,7 @@ def node.eq(a: C.Tm, b: C.Tm, rest: List<&2, Pr2>) -> Maybe<&2, List<&2, Pr2>>:
     case C.TStr{v1, s1} C.TStr{v2, s2}:
       guard(u32s.eq(v1, v2), rest)
     case C.TMat{+k1, h1, m1, s1} C.TMat{+k2, h2, m2, s2}:
-      guard(String.eq(k1, k2), Pr2{h1, h2} <> Pr2{m1, m2} <> rest)
+      guard(C.nm.eq(k1, k2), Pr2{h1, h2} <> Pr2{m1, m2} <> rest)
     case C.TEfq{s1} C.TEfq{s2}:
       Some{rest}
     case C.TEql{a1, b1, A1, s1} C.TEql{a2, b2, A2, s2}:
@@ -194,7 +194,7 @@ def node.eq(a: C.Tm, b: C.Tm, rest: List<&2, Pr2>) -> Maybe<&2, List<&2, Pr2>>:
     case C.TRwt{e1, p1, f1, s1} C.TRwt{e2, p2, f2, s2}:
       Some{Pr2{e1, e2} <> Pr2{p1, p2} <> Pr2{f1, f2} <> rest}
     case C.THol{+k1, s1} C.THol{+k2, s2}:
-      guard(String.eq(k1, k2), rest)
+      guard(C.nm.eq(k1, k2), rest)
     case C.TAnn{x1, A1, s1} C.TAnn{x2, A2, s2}:
       Some{Pr2{x1, x2} <> Pr2{A1, A2} <> rest}
     case C.TLet{bs1, f1, s1} C.TLet{bs2, f2, s2}:

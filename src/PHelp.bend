@@ -523,7 +523,7 @@ def write.var(xs: List<&2, C.Tm>, +beg: U32) -> Maybe<&2, C.Tm>:
 def write.head(h: C.Tm, xs: List<&2, C.Tm>, +set: String, +beg: U32) -> Maybe<&2, C.Tm>:
   match h:
     case C.TRef{k, s, b}:
-      Bool.pick(Maybe<&2, C.Tm>, String.eq(k, set), write.var(xs, beg), None{})
+      Bool.pick(Maybe<&2, C.Tm>, C.nm.eq(k, set), write.var(xs, beg), None{})
     case _:
       None{}
 
@@ -652,7 +652,7 @@ def tele.has(te: List<&2, Te>, +k: String) -> Bool:
     case Nil{}:
       False{}
     case Con{Te{q, j, i, A, s}, t}:
-      Bool.or(String.eq(j, k), tele.has(t, k))
+      Bool.or(C.nm.eq(j, k), tele.has(t, k))
 
 # a law's type: All for a for, Exists(A, c => T) for an exs
 def law.clause(all: Bool, q: C.Q, c: String, i: U32, A: C.Tm, +s: C.Sp, ex: String, out: C.Tm) -> C.Tm:

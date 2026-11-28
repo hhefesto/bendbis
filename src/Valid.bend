@@ -151,7 +151,7 @@ def bb.fr(z: Bool, f: Ld.Fr, +base: String, bb: Bb) -> Bb:
     case True{} f:
       bb.base(bb)
     case False{} Ld.Fr{+p, ns, +al, ds, +txt, +fid}:
-      bb.dcls(txt, String.eq(p, base), ds, bb.file(K.Fi{fid, txt, S.Fl{ns, al2.of(al)}}, bb))
+      bb.dcls(txt, C.nm.eq(p, base), ds, bb.file(K.Fi{fid, txt, S.Fl{ns, al2.of(al)}}, bb))
 
 # the files in load order (Base's place a mark), into the book
 def bb.frs(frs: List<&2, Ld.Fr>, +base: String, bb: Bb) -> Bb:

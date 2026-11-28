@@ -865,3 +865,66 @@ law mp.go.spent_node:
 
 def mp.go.spent_node():
   {==}
+
+# The lent compare (Core's nm.eq, a def whose strings are only matched, so
+# the compiler lends them: no count on a shared name's cells) is Base's
+# String.eq: the walk on the verdict so far is String.eq.go's at either
+# verdict, and the walk from True is String.eq
+law nm.eq.go.base:
+  for a: String
+  for b: String
+  for s: Bool
+  {C.nm.eq.go(a, b, s) == String.eq.go(a, b, s) : Bool}
+
+def nm.eq.go.base(a, b, s):
+  match a b s:
+    case SNil{} SNil{} False{}:
+      {==}
+    case SNil{} SNil{} True{}:
+      {==}
+    case SNil{} SCon{h, t} False{}:
+      {==}
+    case SNil{} SCon{h, t} True{}:
+      {==}
+    case SCon{h, t} SNil{} False{}:
+      {==}
+    case SCon{h, t} SNil{} True{}:
+      {==}
+    case SCon{h1, t1} SCon{h2, t2} False{}:
+      {==}
+    case SCon{h1, t1} SCon{h2, t2} True{}:
+      nm.eq.go.base(t1, t2, Char.is_eq(h1, h2))
+
+law nm.eq.base:
+  for a: String
+  for b: String
+  {C.nm.eq(a, b) == String.eq(a, b) : Bool}
+
+def nm.eq.base(a, b):
+  nm.eq.go.base(a, b, True{})
+
+# the book's leaf read: mp.hit on a verdict is the Bool.pick it replaced,
+# so mp.leaf answers what it answered with String.eq
+law mp.hit.pick:
+  for b: Bool
+  for v: U32
+  for key: String
+  for k: String
+  {C.mp.hit(U32, b, v, key, k) == Bool.pick(Maybe<&2, U32>, b, Some{v}, None{}) : Maybe<&2, U32>}
+
+def mp.hit.pick(b, v, key, k):
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+law mp.leaf.base:
+  for v: U32
+  for +key: String
+  for +k: String
+  {C.mp.leaf(U32, v, key, k) == Bool.pick(Maybe<&2, U32>, String.eq(key, k), Some{v}, None{}) : Maybe<&2, U32>}
+
+def mp.leaf.base(v, key, k):
+  %nm.eq.base(key, k) : {C.mp.leaf(U32, v, key, k) == Bool.pick(Maybe<&2, U32>, _, Some{v}, None{}) : Maybe<&2, U32>}
+  mp.hit.pick(C.nm.eq(key, k), v, key, k)

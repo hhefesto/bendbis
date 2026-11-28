@@ -214,7 +214,7 @@ def sc.find.go(sc: List<&2, Sc>, +k: String, hit: Bool, +i: U32) -> U32:
     case Nil{} False{}:
       C.NONE()
     case Con{Sc{j, +i2}, t} False{}:
-      sc.find.go(t, k, String.eq(j, k), i2)
+      sc.find.go(t, k, C.nm.eq(j, k), i2)
 
 def sc.find(sc: List<&2, Sc>, +k: String) -> U32:
   sc.find.go(sc, k, False{}, 0)
@@ -635,7 +635,7 @@ def is_keyword.go(ks: List<&2, String>, +k: String) -> Bool:
     case Nil{}:
       False{}
     case Con{h, t}:
-      Bool.or(String.eq(h, k), is_keyword.go(t, k))
+      Bool.or(C.nm.eq(h, k), is_keyword.go(t, k))
 
 # A name's keyword class: 0-7 the keywords that head a form or a refusal
 # (Type Data Quant Kind do match case return), 8 another keyword (def type

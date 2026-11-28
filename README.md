@@ -69,7 +69,8 @@ read in one walk and check-ctr's success path in one read (gate10,
 gate11), and the parser's hot readers pass its state by hand (gate12 to
 gate14), and the checker runs with no closure: a rule's rest after a
 premise is a frame, data (`DESIGN.md`, "R2, the checker's half";
-gate16). The adjunction's gates pass (1,880 + 28 + 253 files byte for
+gate16), and names are compared lent, never counted (`nm.eq`, gate17).
+The adjunction's gates pass (1,880 + 28 + 253 files byte for
 byte upstream's).
 
 | input | upstream | bendbis | bendbis / upstream |
@@ -78,16 +79,16 @@ byte upstream's).
 | ana's 253 files (12 at a time; gate16's day, one run each) | 115.1 s | 50.5 s | 0.44 |
 | ana's `CorpusV2/ExlawText.bend` | 2.7 s | 1.3 s | 0.47 |
 | ana's `Walk.bend` | 2.4 s | 1.9 s | 0.78 |
-| ana's `tests/SimDrive.bend` | 9.4 s | 13.5 s | 1.4 |
-| ana's `Everything.bend` | 1.3 s | 2.3 s | 1.8 |
+| ana's `tests/SimDrive.bend` | 9.4 s | 13.1 s | 1.4 |
+| ana's `Everything.bend` | 1.3 s | 2.1 s | 1.6 |
 | a law summing 8,000 U32s | 4.7 s | 0.30 s | 0.06 |
 
 Still slower: parsing, most of all where a match on strings over two
 columns flattens to millions of term nodes (ana's `tests/SimDrive.bend`:
-3.7M nodes, 13.5 s against upstream's 9.4 s, 19.7 s before gate10;
+3.7M nodes, 13.1 s against upstream's 9.4 s, 19.7 s before gate10;
 `tests/Sim.bend` 1.09 of upstream's time in the gate, which imports it),
 ana's `Everything.bend` (its parse alone 0.97 s, 1.37 s before gate12),
-and `Box/Act.bend` (1.18 s against 1.05 s). A 16-case match on string
+and `Box/Act.bend` (1.12 s against 1.05 s). A 16-case match on string
 literals now checks in 0.40 s against upstream's 0.50 s (1.72 s before).
 
 **Not done yet.** bendbis has no `--verdict` of its own: its checker,

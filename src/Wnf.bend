@@ -580,7 +580,7 @@ def arm.find(t: H.H, +k: String) -> Arm:
     case H.HAnn{x, A, s}:
       arm.find(x, k)
     case H.HMat{+j, h, m, s}:
-      arm.pick(String.eq(j, k), h, u => arm.find(m, k))
+      arm.pick(C.nm.eq(j, k), h, u => arm.find(m, k))
     case H.HEfq{s}:
       ArmNone{}
     case t:
@@ -761,7 +761,7 @@ def nx.if(z: Bool, o: Nx) -> Nx:
 def nx.hit(e: Ne, +r: String) -> Nx:
   match e:
     case Ne{k, o}:
-      nx.if(String.eq(k, r), o)
+      nx.if(C.nm.eq(k, r), o)
 
 def nx.find(t: List<&2, Ne>, got: Nx, +r: String) -> Nx:
   match t got:
@@ -1387,7 +1387,7 @@ def strs.has.go(xs: List<&2, String>, hit: Bool, +k: String) -> Bool:
     case Nil{} False{}:
       False{}
     case Con{x, t} False{}:
-      strs.has.go(t, String.eq(x, k), k)
+      strs.has.go(t, C.nm.eq(x, k), k)
 
 def strs.has(xs: List<&2, String>, +k: String) -> Bool:
   strs.has.go(xs, False{}, k)
@@ -1499,7 +1499,7 @@ def cmp.typ(eq: Bool, +w: W, +g: H.H, +h: H.H, s1: C.Sp, s2: C.Sp, +d: U32) -> C
 def cmp.app(f1: H.H, f2: H.H, x1: H.H, x2: H.H, +d: U32) -> Cs:
   match f1 f2:
     case H.HRef{k1, u1, b1} H.HRef{k2, u2, b2}:
-      cs.if(String.eq(k1, k2), CsAll{[CpT{True{}, x1, x2, d}]})
+      cs.if(C.nm.eq(k1, k2), CsAll{[CpT{True{}, x1, x2, d}]})
     case f1 f2:
       CsAll{[CpT{True{}, f1, f2, d}, CpT{True{}, x1, x2, d}]}
 
@@ -1519,7 +1519,7 @@ def cmp.cases(+eq: Bool, +w: W, a: H.H, b: H.H, +d: U32) -> Cs:
     case H.HVar{k1, +i, s1} H.HVar{k2, +j, s2}:
       cs.bool(U32.is_eq(i, j))
     case H.HRef{+k1, s1, b1} H.HRef{+k2, s2, b2}:
-      cmp.ref(String.eq(k1, k2), eq, w, H.HRef{k1, s1, b1}, H.HRef{k2, s2, b2}, d)
+      cmp.ref(C.nm.eq(k1, k2), eq, w, H.HRef{k1, s1, b1}, H.HRef{k2, s2, b2}, d)
     case H.HTyp{g, s1} H.HTyp{h, s2}:
       cmp.typ(eq, w, g, h, s1, s2, d)
     case H.HQnt{s1} H.HQnt{s2}:
@@ -1537,11 +1537,11 @@ def cmp.cases(+eq: Bool, +w: W, a: H.H, b: H.H, +d: U32) -> Cs:
     case H.HApp{f1, x1, s1} H.HApp{f2, x2, s2}:
       cmp.app(f1, f2, x1, x2, d)
     case H.HAdt{+k1, +xs1, +r1, s1} H.HAdt{+k2, +xs2, +r2, s2}:
-      +ln = Bool.and(String.eq(k1, k2), U32.is_eq(hs.len(xs1), hs.len(xs2)))
+      +ln = Bool.and(C.nm.eq(k1, k2), U32.is_eq(hs.len(xs1), hs.len(xs2)))
       +rn = Bool.not(Bool.and(eq, Bool.not(Nat.is_eq(List.length(&2, String, r1), List.length(&2, String, r2)))))
       cs.pairs.if(Bool.and(Bool.and(ln, rn), strs.sub(r2, r1)), xs1, xs2, d)
     case H.HCtr{+k1, +xs1, s1} H.HCtr{+k2, +xs2, s2}:
-      cs.pairs.if(Bool.and(String.eq(k1, k2), U32.is_eq(hs.len(xs1), hs.len(xs2))), xs1, xs2, d)
+      cs.pairs.if(Bool.and(C.nm.eq(k1, k2), U32.is_eq(hs.len(xs1), hs.len(xs2))), xs1, xs2, d)
     case H.HNat{+v1, s1} H.HNat{+v2, s2}:
       cs.bool(U32.is_eq(v1, v2))
     case H.HU32{+v1, s1} H.HU32{+v2, s2}:
@@ -1551,11 +1551,11 @@ def cmp.cases(+eq: Bool, +w: W, a: H.H, b: H.H, +d: U32) -> Cs:
     case H.HStr{v1, s1} H.HStr{v2, s2}:
       cs.bool(u32s.eq(v1, v2))
     case H.HMat{+k1, h1, m1, s1} H.HMat{+k2, h2, m2, s2}:
-      cs.if(String.eq(k1, k2), CsAll{[CpT{True{}, h1, h2, d}, CpT{True{}, m1, m2, d}]})
+      cs.if(C.nm.eq(k1, k2), CsAll{[CpT{True{}, h1, h2, d}, CpT{True{}, m1, m2, d}]})
     case H.HEql{a1, b1, A1, s1} H.HEql{a2, b2, A2, s2}:
       CsAll{[CpT{True{}, a1, a2, d}, CpT{True{}, b1, b2, d}, CpT{True{}, A1, A2, d}]}
     case H.HHol{+k1, s1} H.HHol{+k2, s2}:
-      cs.bool(String.eq(k1, k2))
+      cs.bool(C.nm.eq(k1, k2))
     case H.HRwt{e1, p1, f1, s1} H.HRwt{e2, p2, f2, s2}:
       CsAll{[CpT{True{}, e1, e2, d}, CpT{True{}, p1, p2, d}, CpT{True{}, f1, f2, d}]}
     case _ _:

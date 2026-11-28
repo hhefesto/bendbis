@@ -97,14 +97,14 @@ def seen.find(ss: List<&2, Sn>, +r: String) -> Nat:
     case Nil{}:
       0n
     case Con{Sn{x, d}, t}:
-      Bool.pick(Nat, String.eq(x, r), Bool.pick(Nat, d, 2n, 1n), seen.find(t, r))
+      Bool.pick(Nat, C.nm.eq(x, r), Bool.pick(Nat, d, 2n, 1n), seen.find(t, r))
 
 def seen.done(ss: List<&2, Sn>, +r: String) -> List<&2, Sn>:
   match ss:
     case Nil{}:
       Nil{}
     case Con{Sn{+x, d}, t}:
-      Bool.pick(Sn, String.eq(x, r), Sn{x, True{}}, Sn{x, d}) <> seen.done(t, r)
+      Bool.pick(Sn, C.nm.eq(x, r), Sn{x, True{}}, Sn{x, d}) <> seen.done(t, r)
 
 def ld.seen(+r: String, +ld: Ld) -> Nat:
   match ld:
@@ -371,7 +371,7 @@ def al.has(al: List<&2, L.Al>, +a: String) -> Bool:
     case Nil{}:
       False{}
     case Con{L.Al{x, n}, t}:
-      Bool.or(String.eq(x, a), al.has(t, a))
+      Bool.or(C.nm.eq(x, a), al.has(t, a))
 
 def join.lines(ls: List<&2, List<&2, U32>>) -> List<&2, U32>:
   match ls:

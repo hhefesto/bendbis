@@ -150,7 +150,7 @@ def al2.has(al: List<&2, S.Al2>, +a: String) -> Bool:
     case Nil{}:
       False{}
     case Con{S.Al2{x, n}, t}:
-      Bool.or(String.eq(x, a), al2.has(t, a))
+      Bool.or(C.nm.eq(x, a), al2.has(t, a))
 
 def shadowed(fl: S.Fl, +k: String) -> Bool:
   match fl:

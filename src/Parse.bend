@@ -432,7 +432,7 @@ def ns.pass(+k: String) -> L.P(Nk):
     a : String <- R.P.own_t("Bool.and")
     o : String <- R.P.own_t("Bool.or")
     s : String <- R.P.own_t("String.append")
-    return Bool.pick(Nk, Bool.or(Bool.or(String.eq(a, k), String.eq(o, k)), String.eq(s, k)), NkGo{None{}}, NkSkip{})
+    return Bool.pick(Nk, Bool.or(Bool.or(C.nm.eq(a, k), C.nm.eq(o, k)), C.nm.eq(s, k)), NkGo{None{}}, NkSkip{})
 
 def ns.mode.ref(z: Bool, +k: String, h: C.Tm) -> L.P(Nk):
   match z:

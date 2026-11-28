@@ -232,7 +232,7 @@ def rows.other(rs: List<&2, C.Row>, +k: String) -> List<&2, C.Row>:
     case Nil{}:
       Nil{}
     case Con{C.Row{Con{C.PCtr{+j, xs, s}, ps}, f}, t}:
-      rows.keep(String.eq(j, k), C.Row{Con{C.PCtr{j, xs, s}, ps}, f}, rows.other(t, k))
+      rows.keep(C.nm.eq(j, k), C.Row{Con{C.PCtr{j, xs, s}, ps}, f}, rows.other(t, k))
     case Con{r, t}:
       r <> rows.other(t, k)
 
@@ -451,7 +451,7 @@ def fl.go(+fuel: Nat, j: FJ) -> L.P(FV):
         case Nil{}:
           L.P.pure(FV, FvR{Nil{}})
         case Con{C.Row{Con{C.PCtr{k, ys, u}, ps}, f}, +t}:
-          fl.if(FV, String.eq(k, ck),
+          fl.if(FV, C.nm.eq(k, ck),
             st => fl.go(p, FjRowHit{f, ys, ps, t, ck, x, kx, xs}, st),
             st => fl.go(p, FjRows{t, ck, x, kx, xs}, st))
         case Con{C.Row{Con{C.PVar{k, i, q, u}, ps}, f}, t}:
