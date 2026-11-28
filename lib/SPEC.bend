@@ -339,3 +339,130 @@ def s.lt(+a: F.F64, +b: F.F64) -> Bool:
 
 def s.eq(+a: F.F64, +b: F.F64) -> Bool:
   Bool.and(Bool.not(Bool.or(cls.nan(a), cls.nan(b))), Bool.and(Bool.not(s.lt(a, b)), Bool.not(s.lt(b, a))))
+
+# F32's operations
+# ----------------
+#
+# The same rules at F32's format, on an F32's bits (a U32: the sign in bit
+# 31, 8 bits of exponent, 23 of fraction): the exact real rounded by `near`
+# at F32's format. Base's F32.add, sub, mul, div and sqrt are natives (laws
+# with a type and nothing else: the checker cannot compute them); its
+# executors compute these, C's float arithmetic and JS's double rounded
+# by Math.fround (correctly rounded: 53 >= 2 * 24 + 2). NATIVE32.bend
+# states that they are these; tests/f32.bend holds them on inputs, on both.
+
+def c32.nan(+u: U32) -> Bool:
+  Bool.and(U32.is_eq(((u >> 23n : U32) .&. 255 : U32), 255), U32.is_ne((u .&. 8388607 : U32), 0))
+
+def c32.inf(+u: U32) -> Bool:
+  U32.is_eq((u .&. 2147483647 : U32), 2139095040)
+
+def c32.zero(+u: U32) -> Bool:
+  U32.is_eq((u .&. 2147483647 : U32), 0)
+
+def sg32(+u: U32) -> U32:
+  (u .&. 2147483648 : U32)
+
+def mag32(+u: U32) -> Dy:
+  mag.go(True{}, 0, u)
+
+# F32's quiet NaN (its payload and sign are the executor's: only c32.nan
+# of a NaN is stated), an infinity, a zero
+def nan32() -> U32:
+  2143289344
+
+def inf32(+s: U32) -> U32:
+  (s .|. 2139095040 : U32)
+
+def near32(+s: U32, r: R) -> U32:
+  (s .|. F.big.lo32(near(True{}, r)) : U32)
+
+def s32.sum.d(c: Cmp, +s: U32, +t: U32, +a: List<&2, U32>, +b: List<&2, U32>, +e: U32) -> U32:
+  match c:
+    case EQ{}:
+      0
+    case GT{}:
+      near32(s, RDy{Dy{F.big.sub(a, b), e}})
+    case LT{}:
+      near32(t, RDy{Dy{F.big.sub(b, a), e}})
+
+def s32.sum.al(+s: U32, +t: U32, +a: List<&2, U32>, +b: List<&2, U32>, +e: U32) -> U32:
+  Bool.pick(U32, U32.is_eq(s, t), near32(s, RDy{Dy{F.big.add(a, b), e}}), s32.sum.d(F.big.cmp(a, b), s, t, a, b, e))
+
+def s32.sum.go(c: Bool, +s: U32, m: List<&2, U32>, +e: U32, +t: U32, n: List<&2, U32>, +f: U32) -> U32:
+  match c:
+    case True{}:
+      s32.sum.al(s, t, F.big.shl((e - f : U32), m), n, f)
+    case False{}:
+      s32.sum.al(s, t, m, F.big.shl((f - e : U32), n), e)
+
+def s32.sum(+s: U32, x: Dy, +t: U32, y: Dy) -> U32:
+  match x y:
+    case Dy{m, +e} Dy{n, +f}:
+      s32.sum.go(U32.is_ge(e, f), s, m, e, t, n, f)
+
+# a + b, as s.add: NaN if either is, or inf + -inf; an infinity wins; two
+# zeros sum to -0 only if both are -0; a zero adds nothing; x + -x is +0
+def s32.add(+a: U32, +b: U32) -> U32:
+  Bool.pick(U32, Bool.or(c32.nan(a), c32.nan(b)), nan32(),
+  Bool.pick(U32, Bool.and(c32.inf(a), c32.inf(b)), Bool.pick(U32, U32.is_eq(sg32(a), sg32(b)), a, nan32()),
+  Bool.pick(U32, c32.inf(a), a,
+  Bool.pick(U32, c32.inf(b), b,
+  Bool.pick(U32, Bool.and(c32.zero(a), c32.zero(b)), (sg32(a) .&. sg32(b) : U32),
+  Bool.pick(U32, c32.zero(a), b,
+  Bool.pick(U32, c32.zero(b), a,
+  s32.sum(sg32(a), mag32(a), sg32(b), mag32(b)))))))))
+
+def s32.neg(+a: U32) -> U32:
+  (a .^. 2147483648 : U32)
+
+def s32.sub(+a: U32, +b: U32) -> U32:
+  s32.add(a, s32.neg(b))
+
+def s32.mul.fin(+s: U32, x: Dy, y: Dy) -> U32:
+  match x y:
+    case Dy{m, e} Dy{n, f}:
+      near32(s, RDy{Dy{F.big.mul(m, n), ((e + f : U32) - F.OFF() : U32)}})
+
+def s32.mul(+a: U32, +b: U32) -> U32:
+  +s = (sg32(a) .^. sg32(b) : U32)
+  Bool.pick(U32, Bool.or(c32.nan(a), c32.nan(b)), nan32(),
+  Bool.pick(U32, Bool.or(Bool.and(c32.inf(a), c32.zero(b)), Bool.and(c32.zero(a), c32.inf(b))), nan32(),
+  Bool.pick(U32, Bool.or(c32.inf(a), c32.inf(b)), inf32(s),
+  Bool.pick(U32, Bool.or(c32.zero(a), c32.zero(b)), s,
+  s32.mul.fin(s, mag32(a), mag32(b))))))
+
+def s32.div(+a: U32, +b: U32) -> U32:
+  +s = (sg32(a) .^. sg32(b) : U32)
+  Bool.pick(U32, Bool.or(c32.nan(a), c32.nan(b)), nan32(),
+  Bool.pick(U32, Bool.or(Bool.and(c32.inf(a), c32.inf(b)), Bool.and(c32.zero(a), c32.zero(b))), nan32(),
+  Bool.pick(U32, Bool.or(c32.inf(a), c32.zero(b)), inf32(s),
+  Bool.pick(U32, Bool.or(c32.zero(a), c32.inf(b)), s,
+  near32(s, RQ{mag32(a), mag32(b)})))))
+
+def s32.sqrt(+a: U32) -> U32:
+  Bool.pick(U32, c32.nan(a), nan32(),
+  Bool.pick(U32, c32.zero(a), a,
+  Bool.pick(U32, U32.is_ne(sg32(a), 0), nan32(),
+  Bool.pick(U32, c32.inf(a), a,
+  near32(0, RSqrt{mag32(a)})))))
+
+def s32.lt.fin(+a: U32, +b: U32) -> Bool:
+  Bool.pick(Bool, Bool.and(c32.zero(a), c32.zero(b)), False{},
+  Bool.pick(Bool, U32.is_ne(sg32(a), sg32(b)), U32.is_ne(sg32(a), 0),
+  s.lt.mag(sg32(a), mag32(a), mag32(b))))
+
+def s32.lt(+a: U32, +b: U32) -> Bool:
+  Bool.pick(Bool, Bool.or(c32.nan(a), c32.nan(b)), False{},
+  Bool.pick(Bool, Bool.and(c32.inf(a), c32.inf(b)), Bool.and(U32.is_ne(sg32(a), 0), U32.is_eq(sg32(b), 0)),
+  Bool.pick(Bool, c32.inf(a), U32.is_ne(sg32(a), 0),
+  Bool.pick(Bool, c32.inf(b), U32.is_eq(sg32(b), 0),
+  s32.lt.fin(a, b)))))
+
+def s32.eq(+a: U32, +b: U32) -> Bool:
+  Bool.and(Bool.not(Bool.or(c32.nan(a), c32.nan(b))), Bool.and(Bool.not(s32.lt(a, b)), Bool.not(s32.lt(b, a))))
+
+# two results the same: the same bits, or both NaN (IEEE 754 leaves a
+# NaN's payload and sign to the executor)
+def s32.same(+x: U32, +y: U32) -> Bool:
+  Bool.or(U32.is_eq(x, y), Bool.and(c32.nan(x), c32.nan(y)))

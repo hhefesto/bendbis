@@ -121,6 +121,25 @@ Measured 2026-11-27 (olimpo, upstream bend 0e2f38f7):
 | mutant: the quotient one bit short | 62,360 lines | 4,993 |
 | mutant law: add.tie_down claims 1 + 2^-52 | `--check-only` | refused |
 
+F32 (2026-11-28, olimpo, upstream bend 0e2f38f7): `lib/tests/f32.zsh
+BEND N OUT` holds Base's F32 natives (add, sub, mul, div, sqrt, neg,
+is_lt, is_eq) against SPEC.bend's s32 operations (`lib/NATIVE32.bend`'s
+laws), on the C and the JS upstream builds from `lib/tests/f32.bend`:
+F32's 28 specials (every pair) and N pseudo-random pairs in three
+sections (random bits; exponents near each other; at the range's ends,
+for overflow, underflow and subnormals). A result is the spec's when its
+bits are, or both are NaN.
+
+| gate | checks | differ |
+|---|---|---|
+| C, N = 20,000 | 486,272 | 0 |
+| JS (node), N = 20,000 | 486,272 | 0 |
+| mutant: ties away from zero, not to even (SPEC's near.mid), C, N = 2,000 | 54,272 | 212 |
+| mutant: a product's exponent one too big, C, N = 200 | 11,072 | 843 |
+| mutant: x + -x is -0, C, N = 200 | 11,072 | 27 |
+| mutant: sqrt(-0) is +0, C, N = 200 | 11,072 | 28 |
+| mutant: -0 < +0, C, N = 200 | 11,072 | 5 |
+
 **What ana needs that upstream Bend has but does not delimit** (11-27,
 ana d4cafc4, bend 2.0.39):
 
@@ -135,7 +154,8 @@ ana d4cafc4, bend 2.0.39):
    correctly rounded F32 result (53 >= 2 * 24 + 2), and sqrt as the
    double's sqrt rounded to F32, correctly rounded too; so SPEC.bend's
    rounding at F32's format (already there for to_f32) states those five
-   exactly. exp, log, pow, sin, cos, tanh and the rest are the double libm
+   exactly (done 11-28: SPEC.bend's s32 operations, NATIVE32.bend's
+   laws, tests/f32.zsh, the F32 table above). exp, log, pow, sin, cos, tanh and the rest are the double libm
    of the executor (C's, the JS engine's, CUDA's on the GPU, where ana's
    gate already saw expf differ) rounded to F32: no law holds for them
    today; delimiting them needs a definition (correctly rounded, through
@@ -244,8 +264,10 @@ R4 below.
 
 **Next, in order.** (b) F32 delimited: SPEC's F32 operations, and laws stating
 Base's natives equal them: axioms to upstream (its natives are opaque),
-held by running its C and JS targets against SPEC on inputs, and theorems
-in bendbis once its F32 natives are F64.bend's code. (c) The proofs of
+held by running its C and JS targets against SPEC on inputs (done
+11-28 for add, sub, mul, div, sqrt, neg, is_lt, is_eq: NATIVE32.bend, 8
+axioms, and tests/f32.zsh), and theorems in bendbis once its F32 natives
+are F64.bend's code (to come). (c) The proofs of
 OPEN.bend, through the exact value: big naturals' arithmetic against
 Nat's, then rounding. (d) Speed: DESIGN's
 R1-R4 and the per-file cache that F's compositionality allows.
