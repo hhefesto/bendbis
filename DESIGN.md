@@ -1429,3 +1429,51 @@ golden written by hand):
 peak, which is the hardest part. 2x needs BF16, which is the user's call
 on numerics. Every GPU gate needs rented time, rented only on the
 user's OK.
+
+### K0, done (2026-11-28)
+
+In ana, since `Op` is ana's: `bend/Dense/Kern.bend`, its test
+`bend/tests/kern.bend`, the count `bend/KernPerf.bend` (`kern-perf`), the
+flake check `bend-kern` (ana 55d87eb).
+
+- **Kern.** A launch is `LOne{op}` (one op, by its definition) or
+  `LMap{ops}` (a group of pointwise maps run point by point). G is `low`, a
+  kernel program's ops in order; `run = P.run ∘ low` is the reference. C is
+  foldr of `push`, which fuses an op into the launch after it when `fuse`
+  allows; ⊗ is `join k l = C(low k ++ low l)`.
+- **Proven by `--verdict`** (no floats needed): `run.app` (⟦·⟧ is a monoid
+  homomorphism), `low.app` (G is one), `low.C` (G ∘ C = id: compiling keeps
+  every op, in order), `C.hom` (C(p ++ q) = C p ⊗ C q), `join.low`, `run.C`
+  (run ∘ C = ⟦·⟧). Four mutants of the compiler fail the laws.
+- **Tested bit for bit** (what `fuse` must guarantee, on the CPU): a group
+  run point by point leaves the store its ops leave. Rule 1: the group's
+  ops share one loop with no reduced index, each writes a lane (row-major
+  strides), and every written cell is outside every region the group
+  touches or in a lane at the very same offset. Checked on maps that fuse,
+  maps that must not (a lane one cell off, a fixed cell inside a written
+  lane, an op reading its own lane one back), and a small4 step (zero,
+  forward, backward, update; Muon and AdamW), all 8,388,608 cells. Three
+  mutants (no hazard check, no accumulate, no self check) fail it.
+- **What rule 1 buys on run 9's step: little.** Launches 9,747 → 9,319
+  (−4.4%): forward 443 → 434, backward 1,262 → 1,253 (each 4 times a
+  step), update 2,926 → 2,570. The forward's maps mostly sit between a
+  row reduction and a product (RMSnorm's sum of squares then its scale,
+  the per-head norms, the activation after a product, the residual add
+  after one), so they have nothing pointwise to join.
+
+**What that changes.** Run 9's own numbers say the step is bound by
+launches more than by arithmetic: the GPU is busy only 51-80% of a step,
+and `BEND_GEMM_NUMERICS=bf16` on the second box took the step from 1,040
+to 1,025 ms, 1.5%, so faster products alone do little until the host's
+9,700 launches are gone. The next rules, by the launches they remove:
+1. **Same-shape products batched** (the update: 1,395 products, 750 of
+   them 768×768×768; Muon's Newton-Schulz runs the same 5 steps on 57
+   same-shape matrices one after another). Needs the commutation law
+   (ops with apart footprints commute) and Muon's scratch per matrix.
+   Expected: the update's ~2,570 launches to ~200.
+2. **Row kernels**: a row's reduction with the maps before and after it
+   (RMSnorm, the head norms, softmax), the rule-1 argument one level up
+   (rows instead of cells).
+3. **Product epilogues**: the map after a product, the residual add.
+4. Then one replayable launch a program (K3), where the rest of the host
+   time goes.
