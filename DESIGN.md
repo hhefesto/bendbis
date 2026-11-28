@@ -627,6 +627,44 @@ the state it would see if no earlier event minted an instance, then
 replays in order. Its tries took 1.05 s
 against 2.7 s on one thread; it pays once R2 has removed the closures.
 
+R3, kept (2026-11-28, olimpo): Valid's `book.valid` is now the parallel
+pass, `book.valid.seq` the old one (bv.go). `pj.go` lists each event with
+the state it would see if no event before it had minted an instance (the
+book with each def's entry set at its last event, Base's entries and
+instances at Base's place); `pt.run` tries them all over a balanced tree of
+parallel lets; `bv.par.go` then goes in book order on the real state and
+keeps a try (`K.took`: its entry at its last event, its kind tags, its
+TODOs, the instances it minted and their entries) when each key it minted
+is new to the real state or was minted there before with the same body,
+and it found no TODO; any other event is checked again as bv.go checks
+it. The instances the parallel pass mints are named by their keys
+(Check's `inst.name`: `k~~key` where the instances hold the mark `~`,
+bend.ts's `k~N` otherwise), so their names do not depend on the order
+the events ran in. A book that fails is checked again one event after
+another (`book.valid.seq`), so its error, and its instances' names in
+it, are bend.ts's; Base too is checked that way (`base.check`). Two
+earlier shapes were slower: keeping only the tries that minted nothing
+(1.97-2.12 s, 26.9G instructions) and keeping
+those whose instances no earlier event had minted (1.69-1.75 s). Same
+output: gate21, F 1,880 / 28 / 253, eta and G 7 the same. Everything
+`--check-only` 2.01-2.05 -> 1.44-1.49 s wall (3.1-3.2 s CPU) on 16
+threads; on `--threads 1` 2.17-2.19 s (the tries' cost when nothing runs
+at once); by threads 2: 1.83-1.89, 4: 1.56-1.58, 6: 1.48-1.52, 8:
+1.47-1.51, 12: 1.44-1.47, 16: 1.44 s. Upstream: 1.34-1.35 s. What is
+left is mostly reading: `parse` is 0.73-0.78 s on one thread (r6) but
+0.93-0.98 s once the runtime has 2 or more (the same for any thread
+count): 7.24G -> 9.26G instructions, nearly all of it `WL_FID_EXIT`,
+`FID_ENTER` and `task_node`. With a fork in the program, every function
+that applies a closure, and every caller of one, is forky (main's IO
+blocks reach the check, so
+`Clo~apply` is), 2,187 of p4's 6,070 functions (Parse 1,126, Check 232,
+Valid 120, Flat 103, Load 73, Wnf 71, Res 35, PHelp 35, Lex 28), and on
+2 or more threads each call a forky function makes to a fork-free one
+is a task. ana's 253 files, 12 at a time (the machine full, so the tries
+run on no idle thread): 52.1 s -> 54.8 s (53.3 s on `--threads 1`).
+So the parser's and the checker's cold rules without closures (R2's
+rest) are what is left to make the reading pay no tax.
+
 R4. The runtime's traffic (term_drop and span_fade, 55% of samples):
 fewer `+` (shared) values read many times, maps and stores updated where
 they are not shared, so a read does not bump and drop every field it

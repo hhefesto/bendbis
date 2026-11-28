@@ -1438,6 +1438,17 @@ def tkey.go(xs: List<&2, H.H>) -> String:
 def tkey(xs: List<&2, H.H>) -> String:
   tkey.go(xs)
 
+# a new instance's name: bend.ts's, k~ and the template's count of
+# instances; or, where the instances hold the mark "~" (Valid's parallel
+# book_valid), k~~ and its key, so that any order of the events that mint
+# it names it the same (a name no def, ~ binder or bend.ts instance has)
+def inst.name(seq: Bool, +k: String, +key: String, +tp: Map<&2, String>) -> String:
+  match seq:
+    case True{}:
+      k ++ "~" ++ U32.show(U32.from_nat(Map.size(&2, String, tp)))
+    case False{}:
+      k ++ "~~" ++ key
+
 # Rules read as helpers (no premise to check)
 # -------------------------------------------
 
@@ -2465,7 +2476,8 @@ def ck.go(+fuel: Nat, j: KJ, kr: KR<KV>) -> KR<KV>:
                     K.err(KV, ctx, ExS{"a template that stops instantiating itself (64 levels at most)"}, Some{ExH{H.HRef{k, s, b}}}, s, Some{lhs.dn(lhs)}, None{}, 0),
                     sd => (do K<KV>:
                       K.nop()
-                      +o2 : String = k ++ "~" ++ U32.show(U32.from_nat(Map.size(&2, String, tp)))
+                      +md : Map<&2, String> <- K.tp("~")
+                      +o2 : String = inst.name(String.is_empty(C.mp.get(String, "", md, "~")), k, key, tp)
                       K.set_tp(k, Map.set(&2, String, tp, key, o2))
                       +n : U32 = (W.td.n(td) - x : U32)
                       +T : H.H = kv.ret(tv)

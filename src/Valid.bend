@@ -423,9 +423,358 @@ def bv.go(evs: List<&2, Ev>, +i: U32, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +
         bv.ev(k, U32.is_eq(last.of(last, k), i), W.td.get(tl, k))
         bv.go(t, (i + 1 : U32), last, tl, bc)
 
-# book_valid over the events evs of a book whose entries are tl
-def book.valid(+evs: List<&2, Ev>, tl: Map<&2, W.Td>, bc: Bc) -> K.K(Unit):
+# book_valid over the events evs of a book whose entries are tl, one event
+# after another (bv.go), or in parallel then in order (bv.par)
+def book.valid.seq(+evs: List<&2, Ev>, tl: Map<&2, W.Td>, bc: Bc) -> K.K(Unit):
   bv.go(evs, 0, last.go(evs, 0, Map.new(&2, U32)), tl, bc)
+
+# Parallel book_valid
+# -------------------
+# An event's check reads the state the events before it left: the book with
+# each def's entry set at its last event (bv.def), Base's entries and
+# instances at Base's place (bv.base), and the template instances they
+# minted (def_inst); it adds kind tags (g) and TODOs (hols). So each event
+# is first tried, all at once over a balanced tree of parallel lets, on the
+# state it would see if no event before it had minted an instance (pj.go).
+# Then the events go in book order on the real state (bv.par.go), and a try
+# that succeeded is kept (took) when the event would have done on the real
+# state what it did on the try's. Its instances are the try's and more
+# (instances are only added), and each instance the parallel pass mints is
+# named by its key (the mark "~" among the instances: def_inst's
+# inst.name), so in any order of the events that mint it it has one name.
+# So a try is kept when each key it minted is new to the real state, or was
+# minted there before with its entry's body (def_inst then reuses it) and
+# the try found no TODO (a TODO of an instance's check counts once, at the
+# event that mints it first); then what it changed is copied: its entry at
+# its last event, the instances it minted and their entries, its kind tags
+# and its TODOs. Every other event is checked again on the real state, as
+# bv.go checks it. A book that fails is checked again, one event after
+# another (book.valid.seq), so that its error and its instances' names are
+# bend.ts's; Base too is checked that way (base.check), its instances'
+# names being shown in an entry's errors.
+
+# an event as the parallel pass tries it: Base's place, or a name, whether
+# this is its last event, its entry, the instances before it (n0 of them)
+# and the state it is tried on
+type Pj is Data:
+  PjBase{}
+  PjK{k: String, fin: Bool, t: W.Td, n0: U32, sp: Map<&2, Map<&2, String>>, st: K.Ks}
+
+# an instance a try minted: its key and its name
+type Pn is Data:
+  Pn{key: String, o: String}
+
+# a template a try minted into: its name and the instances it minted
+type Pm is Data:
+  Pm{k: String, ns: List<&2, Pn>}
+
+# an instance's entry a try left
+type Pe is Data:
+  Pe{k: String, t: W.Td}
+
+# a try's answer: none to keep, or the entry it left, its kind tags, its
+# TODOs, the templates it minted into and its instances' entries
+type Pq is Data:
+  PqNo{}
+  PqOk{t: W.Td, dg: U32, dh: U32, ms: List<&2, Pm>, es: List<&2, Pe>}
+
+# the mark: the parallel pass's instances are named by their keys
+def tp.mark() -> Map<&2, String>:
+  Map.set(&2, String, Map.new(&2, String), "~", "~")
+
+# how many instances the templates have
+def tp.count(m: Map<&2, Map<&2, String>>, acc: U32) -> U32:
+  match m:
+    case MTip{}:
+      acc
+    case MLeaf{k, v}:
+      (acc + U32.from_nat(Map.size(&2, String, v)) : U32)
+    case MNode{pos, lo, hi}:
+      tp.count(hi, tp.count(lo, acc))
+
+# template k's instances
+def tp.of(+tp: Map<&2, Map<&2, String>>, +k: String) -> Map<&2, String>:
+  C.mp.get(Map<&2, String>, Map.new(&2, String), tp, k)
+
+# what an event's last event sets, if no instance is minted (bv.def sets a
+# def's entry; a datatype's stays)
+def pj.set(fin: Bool, +k: String, t: W.Td, sl: Map<&2, W.Td>) -> Map<&2, W.Td>:
+  match fin t:
+    case True{} W.TdDef{n, x, T, v, b, u, ffi, l, rs}:
+      Map.set(&2, W.Td, sl, k, W.TdDef{n, x, T, v, b, u, ffi, l, rs})
+    case _ _:
+      sl
+
+# each event and the state it is tried on: sl and sp, the book and the
+# instances so far (n0 of them)
+def pj.go(evs: List<&2, Ev>, +i: U32, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc, +ct: Map<&2, W.Cr>, +fs: List<&2, K.Fi>, +sl: Map<&2, W.Td>, +sp: Map<&2, Map<&2, String>>, +n0: U32) -> List<&2, Pj>:
+  match evs:
+    case Nil{}:
+      Nil{}
+    case Con{EvBase{}, t}:
+      +sp2 = tp.into(bc.tp(bc), sp)
+      PjBase{} <> pj.go(t, (i + 1 : U32), last, tl, bc, ct, fs, tl.into(bc.fin(bc), sl), sp2, tp.count(sp2, 0))
+    case Con{EvK{+k}, t}:
+      +fin = U32.is_eq(last.of(last, k), i)
+      +td = W.td.get(tl, k)
+      PjK{k, fin, td, n0, sp, K.Ks{sl, ct, sp, Map.new(&2, Bool), 0, fs, 0}} <> pj.go(t, (i + 1 : U32), last, tl, bc, ct, fs, pj.set(fin, k, td, sl), sp, n0)
+
+def pn.put(z: Bool, key: String, o: String, acc: List<&2, Pn>) -> List<&2, Pn>:
+  match z:
+    case True{}:
+      Pn{key, o} <> acc
+    case False{}:
+      acc
+
+# the instances of m (a template's, the try's) that s (the template's
+# before the try) lacks
+def pn.go(m: Map<&2, String>, +s: Map<&2, String>, acc: List<&2, Pn>) -> List<&2, Pn>:
+  match m:
+    case MTip{}:
+      acc
+    case MLeaf{+key, o}:
+      pn.put(String.is_empty(C.mp.get(String, "", s, key)), key, o, acc)
+    case MNode{pos, lo, hi}:
+      pn.go(hi, s, pn.go(lo, s, acc))
+
+def pm.put(z: Bool, k: String, v: Map<&2, String>, +s: Map<&2, String>, acc: List<&2, Pm>) -> List<&2, Pm>:
+  match z:
+    case True{}:
+      acc
+    case False{}:
+      Pm{k, pn.go(v, s, Nil{})} <> acc
+
+# the templates a try minted into: those whose count in tm (the try's
+# instances) is over sp's (the instances before it)
+def pm.go(tm: Map<&2, Map<&2, String>>, +sp: Map<&2, Map<&2, String>>, acc: List<&2, Pm>) -> List<&2, Pm>:
+  match tm:
+    case MTip{}:
+      acc
+    case MLeaf{+k, +v}:
+      +s = tp.of(sp, k)
+      pm.put(U32.is_eq(U32.from_nat(Map.size(&2, String, v)), U32.from_nat(Map.size(&2, String, s))), k, v, s, acc)
+    case MNode{pos, lo, hi}:
+      pm.go(hi, sp, pm.go(lo, sp, acc))
+
+# an instance's entry, unless the try left none (a template's check puts
+# its book back: FSetTl)
+def pe.put(t: W.Td, k: String, acc: List<&2, Pe>) -> List<&2, Pe>:
+  match t:
+    case W.TdNo{}:
+      acc
+    case t:
+      Pe{k, t} <> acc
+
+def pe.ns(+ns: List<&2, Pn>, +tl: Map<&2, W.Td>, acc: List<&2, Pe>) -> List<&2, Pe>:
+  match ns:
+    case Nil{}:
+      acc
+    case Con{Pn{key, +o}, t}:
+      pe.ns(t, tl, pe.put(W.td.get(tl, o), o, acc))
+
+# the entries of the instances a try minted, as it left them
+def pe.ms(+ms: List<&2, Pm>, +tl: Map<&2, W.Td>, acc: List<&2, Pe>) -> List<&2, Pe>:
+  match ms:
+    case Nil{}:
+      acc
+    case Con{Pm{k, ns}, t}:
+      pe.ms(t, tl, pe.ns(ns, tl, acc))
+
+def pq.ok(z: Bool, +tl: Map<&2, W.Td>, tp: Map<&2, Map<&2, String>>, +sp: Map<&2, Map<&2, String>>, +k: String, +dg: U32, +dh: U32) -> Pq:
+  match z:
+    case True{}:
+      PqOk{W.td.get(tl, k), dg, dh, Nil{}, Nil{}}
+    case False{}:
+      +ms = pm.go(tp, sp, Nil{})
+      PqOk{W.td.get(tl, k), dg, dh, ms, pe.ms(ms, tl, Nil{})}
+
+def pq.got(r: K.KR<Unit>, +k: String, +n0: U32, +sp: Map<&2, Map<&2, String>>) -> Pq:
+  match r:
+    case K.KOk{v, K.Ks{tl, ct, +tp, rs, g, fs, hols}}:
+      pq.ok(U32.is_eq(tp.count(tp, 0), n0), tl, tp, sp, k, g, hols)
+    case K.KErr{e}:
+      PqNo{}
+
+# one event's try
+def pj.try(j: Pj) -> Pq:
+  match j:
+    case PjBase{}:
+      PqNo{}
+    case PjK{+k, fin, t, +n0, +sp, st}:
+      pq.got(bv.ev(k, fin, t)(st), k, n0, sp)
+
+# the tries as a balanced tree, run as parallel lets
+type Pt is Data:
+  PtNil{}
+  PtOne{j: Pj}
+  PtTwo{l: Pt, r: Pt}
+
+type Qt is Data:
+  QtNil{}
+  QtOne{q: Pq}
+  QtTwo{l: Qt, r: Qt}
+
+def pt.ones(xs: List<&2, Pj>) -> List<&2, Pt>:
+  match xs:
+    case Nil{}:
+      Nil{}
+    case Con{x, t}:
+      PtOne{x} <> pt.ones(t)
+
+# neighbours paired, in order
+def pt.pair(ts: List<&2, Pt>) -> List<&2, Pt>:
+  match ts:
+    case Con{a, Con{b, t}}:
+      PtTwo{a, b} <> pt.pair(t)
+    case ts:
+      ts
+
+# a chain, in order (only if the fuel ran out)
+def pt.chain(ts: List<&2, Pt>) -> Pt:
+  match ts:
+    case Nil{}:
+      PtNil{}
+    case Con{a, t}:
+      PtTwo{a, pt.chain(t)}
+
+# trees paired until one is left: balanced, its leaves in order
+def pt.up(fuel: Nat, ts: List<&2, Pt>) -> Pt:
+  match fuel ts:
+    case _ Nil{}:
+      PtNil{}
+    case _ Con{a, Nil{}}:
+      a
+    case 0n ts:
+      pt.chain(ts)
+    case 1n+f ts:
+      pt.up(f, pt.pair(ts))
+
+def pt.run(t: Pt) -> Qt:
+  match t:
+    case PtNil{}:
+      QtNil{}
+    case PtOne{j}:
+      QtOne{pj.try(j)}
+    case PtTwo{l, r}:
+      a b = pt.run(l) pt.run(r)
+      QtTwo{a, b}
+
+def qt.list(t: Qt, acc: List<&2, Pq>) -> List<&2, Pq>:
+  match t:
+    case QtNil{}:
+      acc
+    case QtOne{q}:
+      q <> acc
+    case QtTwo{l, r}:
+      qt.list(l, qt.list(r, acc))
+
+# a key the try minted, as the real state has it (r, "" if not): new to
+# it, or minted before with the same name and its entry's body, the try
+# having found no TODO (dz)
+def pn.fit(+r: String, +o: String, +tl: Map<&2, W.Td>, dz: Bool) -> Bool:
+  Bool.or(String.is_empty(r), Bool.and(Bool.and(dz, String.eq(r, o)), K.td.has_v(W.td.get(tl, r))))
+
+def pn.fits(+ns: List<&2, Pn>, +m: Map<&2, String>, +tl: Map<&2, W.Td>, +dz: Bool) -> Bool:
+  match ns:
+    case Nil{}:
+      True{}
+    case Con{Pn{+key, +o}, t}:
+      Bool.and(pn.fit(C.mp.get(String, "", m, key), o, tl, dz), pn.fits(t, m, tl, dz))
+
+# each key the try minted fits the real state (its instances tp, its book
+# tl)
+def pm.fits(+ms: List<&2, Pm>, +tp: Map<&2, Map<&2, String>>, +tl: Map<&2, W.Td>, +dz: Bool) -> Bool:
+  match ms:
+    case Nil{}:
+      True{}
+    case Con{Pm{+k, +ns}, t}:
+      Bool.and(pn.fits(ns, tp.of(tp, k), tl, dz), pm.fits(t, tp, tl, dz))
+
+def took.set(fin: Bool, +k: String, t: W.Td, tl: Map<&2, W.Td>) -> Map<&2, W.Td>:
+  match fin:
+    case True{}:
+      Map.set(&2, W.Td, tl, k, t)
+    case False{}:
+      tl
+
+def took.es(es: List<&2, Pe>, tl: Map<&2, W.Td>) -> Map<&2, W.Td>:
+  match es:
+    case Nil{}:
+      tl
+    case Con{Pe{k, t}, r}:
+      took.es(r, Map.set(&2, W.Td, tl, k, t))
+
+def pn.into(ns: List<&2, Pn>, m: Map<&2, String>) -> Map<&2, String>:
+  match ns:
+    case Nil{}:
+      m
+    case Con{Pn{key, o}, t}:
+      pn.into(t, Map.set(&2, String, m, key, o))
+
+def took.ms(ms: List<&2, Pm>, +tp: Map<&2, Map<&2, String>>) -> Map<&2, Map<&2, String>>:
+  match ms:
+    case Nil{}:
+      tp
+    case Con{Pm{+k, ns}, r}:
+      took.ms(r, Map.set(&2, Map<&2, String>, tp, k, pn.into(ns, tp.of(tp, k))))
+
+def took.at(z: Bool, fin: Bool, +k: String, t: W.Td, +dg: U32, +dh: U32, ms: List<&2, Pm>, es: List<&2, Pe>, st: K.Ks) -> K.KR<Bool>:
+  match z st:
+    case True{} K.Ks{tl, ct, tp, rs, g, fs, hols}:
+      K.KOk{True{}, K.Ks{took.es(es, took.set(fin, k, t, tl)), ct, took.ms(ms, tp), rs, (g + dg : U32), fs, (hols + dh : U32)}}
+    case False{} st:
+      K.KOk{False{}, st}
+
+def took.go(fin: Bool, +k: String, t: W.Td, +dg: U32, +dh: U32, +ms: List<&2, Pm>, es: List<&2, Pe>, st: K.Ks) -> K.KR<Bool>:
+  match st:
+    case K.Ks{+tl, ct, +tp, rs, g, fs, hols}:
+      took.at(pm.fits(ms, tp, tl, U32.is_eq(dh, 0)), fin, k, t, dg, dh, ms, es, K.Ks{tl, ct, tp, rs, g, fs, hols})
+
+# a try kept, if it fits the real state: whether it was
+def took(fin: Bool, k: String, t: W.Td, +dg: U32, +dh: U32, ms: List<&2, Pm>, es: List<&2, Pe>) -> K.K(Bool):
+  st => took.go(fin, k, t, dg, dh, ms, es, st)
+
+# the events in order on the real state, each try kept or the event checked
+# again
+def bv.par.go(evs: List<&2, Ev>, qs: List<&2, Pq>, +i: U32, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc) -> K.K(Unit):
+  match evs qs:
+    case Nil{} _:
+      k.nop()
+    case Con{EvBase{}, t} Con{q, qt}:
+      do K.K<Unit>:
+        bv.base(bc.fin(bc), bc.tp(bc))
+        bv.par.go(t, qt, (i + 1 : U32), last, tl, bc)
+    case Con{EvK{+k}, t} Con{PqOk{td, +dg, +dh, ms, es}, qt}:
+      +fin = U32.is_eq(last.of(last, k), i)
+      do K.K<Unit>:
+        z : Bool <- took(fin, k, td, dg, dh, ms, es)
+        K.K.if(Unit, z, k.nop(), bv.ev(k, fin, W.td.get(tl, k)))
+        bv.par.go(t, qt, (i + 1 : U32), last, tl, bc)
+    case Con{EvK{+k}, t} Con{PqNo{}, qt}:
+      do K.K<Unit>:
+        bv.ev(k, U32.is_eq(last.of(last, k), i), W.td.get(tl, k))
+        bv.par.go(t, qt, (i + 1 : U32), last, tl, bc)
+    case evs Nil{}:
+      bv.go(evs, i, last, tl, bc)
+
+# a book the parallel pass failed, checked again one event after another
+def bv.par.or(r: K.KR<Unit>, +evs: List<&2, Ev>, tl: Map<&2, W.Td>, bc: Bc, st: K.Ks) -> K.KR<Unit>:
+  match r:
+    case K.KOk{v, s}:
+      K.KOk{v, s}
+    case K.KErr{e}:
+      book.valid.seq(evs, tl, bc)(st)
+
+def bv.par(+evs: List<&2, Ev>, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc, st: K.Ks) -> K.KR<Unit>:
+  match st:
+    case K.Ks{+tl0, +ct, +tp0, +rs, +g, +fs, +hols}:
+      +tpm = Map.set(&2, Map<&2, String>, tp0, "~", tp.mark())
+      +js = pj.go(evs, 0, last, tl, bc, ct, fs, tl0, tpm, tp.count(tpm, 0))
+      +qs = qt.list(pt.run(pt.up(64n, pt.ones(js))), Nil{})
+      bv.par.or(bv.par.go(evs, qs, 0, last, tl, bc)(K.Ks{tl0, ct, tpm, rs, g, fs, hols}), evs, tl, bc, K.Ks{tl0, ct, tp0, rs, g, fs, hols})
+
+def book.valid(+evs: List<&2, Ev>, tl: Map<&2, W.Td>, bc: Bc) -> K.K(Unit):
+  st => bv.par(evs, last.go(evs, 0, Map.new(&2, U32)), tl, bc, st)
 
 def bc.nil() -> Bc:
   Bc{Map.new(&2, W.Td), Map.new(&2, W.Cr), Map.new(&2, W.Td), Map.new(&2, Map<&2, String>), Nil{}}
@@ -448,7 +797,7 @@ def base.got(r: K.KR<Unit>, +bb: Bb) -> Br:
 # Base's book, checked once
 def base.check(frs: List<&2, Ld.Fr>, +base: String) -> Br:
   +bb = bb.frs(List.reverse(&2, Ld.Fr, frs), base, bb.nil())
-  base.got(book.valid(bb.evs(bb), bb.tl(bb), bc.nil(), ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb))), bb)
+  base.got(book.valid.seq(bb.evs(bb), bb.tl(bb), bc.nil(), ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb))), bb)
 
 # book_promises
 # -------------
