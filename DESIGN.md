@@ -1325,3 +1325,107 @@ host's double `exp` on the CPU but `expf` on the GPU.
 The direction among these is the user's: the checker first (1), then
 training fast all in Bend with no `bulk.c` (2-5). Milestones 3-6 are their
 gates.
+
+## ana's training twice as fast: the design (the user's goal, 2026-11-28)
+
+The user, 11-28: "/goal ana's training with bendbis should be twice as
+fast as training with vanilla bend. Use the functor adjunction approach
+for insight and denotational design."
+
+**The target.** Run 9's trainer (fp100m, batch 16, micro-batch 4, ctx
+2048, Muon, tf32; ana d4cafc4) built by vanilla bend takes 858 ms a step
+on a 400 W RTX 5090 (1,040 ms on another box). Twice as fast is 429 ms
+or less a step, on the same box with the same settings, steady state
+over steps 12-18, both builds timed in one session.
+
+**The budget, from run 9's profile (ana docs/r9/PLAN.md §5).** A step
+does 33.9 TFLOP of matrix products and 93 G einsum terms in 9,747 ops,
+one launch each. Timed one op at a time: products 507 ms (the big ones
+at ~90 TFLOP/s, near TF32's peak), einsums 358 ms. The GPU is busy only
+51-80% of the step: the host, Bend's loop issuing the 9,747 effects,
+bounds the step as much as the GPU. So:
+
+- At TF32 the products alone take ~0.45-0.5 s, more than 429 ms:
+  **twice as fast cannot be reached at TF32.** It needs BF16 products
+  (FP32 accumulation; tensor cores run BF16 at about twice TF32's rate):
+  ~0.2-0.25 s.
+- The einsums: ~0.2 s at memory speed as they are; fusing maps (310 GB
+  of n·d passes a step) and the 3 softmax layers' t×t maps (151 GB)
+  brings them to ~0.1-0.15 s.
+- The host: ~0 once a whole program is a few launches.
+- Sum: ~0.35-0.4 s a step, 2.1-2.4x. Without BF16: ~0.6-0.65 s, 1.3-1.4x.
+
+**The denotation (already in ana).** ana's dense model is a program: a
+list of ops (Dense/Op.bend: Mm, a product; Ein, an einsum; Seq, an einsum
+run slice by slice) over one store, an Array<F32>. Each op means a
+function from the store to the store (Bulk.bend's definitions), and
+reverse mode is a transformation of programs (Elliott). Write `Prog` for
+programs, `Fun` for functions from stores to stores. The meaning
+`⟦·⟧ : Prog → Fun` is a monoid homomorphism: ⟦[]⟧ = id, ⟦p ++ q⟧ = ⟦q⟧ ∘
+⟦p⟧. That is the homomorphism level, and it is the specification of
+every faster executor.
+
+**The adjunction (insight).** `Prog` is the free monoid on `Op`: lists
+under ++. The free-forgetful adjunction (Free ⊣ U, monoids over sets)
+says a function from ops into any monoid M extends to exactly one
+homomorphism from programs into M. So a compiler is not a set of ad hoc
+passes. It is a choice of target monoid, `Kern` (programs of fused GPU
+launches, composed by ⊗, which fuses when it can), plus what one op
+becomes. Correctness then comes from the denotational design:
+- give `Kern` its meaning `run : Kern → Fun`;
+- require `run` to be a homomorphism: run(k ⊗ l) = run(l) ∘ run(k);
+- require each op to compile to its meaning: run(C [op]) = ⟦op⟧.
+
+Then run ∘ C = ⟦·⟧ on every program. The two functors between bend and
+bendbis are the two directions:
+- **F** embeds vanilla programs: an op becomes a kernel alone, and ⊗
+  only sequences. That is today's trainer, one launch an op, the
+  no-regression floor.
+- **G** lowers a `Kern` to plain Bend: its ops, run by Bulk.bend's
+  definitions. That is the reference every kernel is tested against.
+
+The unit and counit say that lifting and then lowering keeps every
+program's meaning (G ∘ C ≅ id on ⟦·⟧).
+
+**Where ⊗ and the executor find the speed** (the five items, 11-28):
+1. **A compiler and runtime of its own.** bendbis emits each `Kern`'s
+   kernels as C text, the CUDA dialect and a C dialect from the same
+   source, compiled at start (NVRTC on a GPU). The host glue is
+   bendbis's runtime, emitted like comp.ts's, not bulk.c.
+2. **Few launches.** One `Kern` launches once a program (a persistent
+   kernel, or one replayed graph), not 9,747 times.
+3. **Products on tensor cores, written in Bend.** The kernel generator
+   tiles a product for mma (TF32, then BF16), law-delimited: its meaning
+   is Bulk.bend's gemm up to the stated rounding.
+4. **The whole card.** Grids sized to the card (a 5090 holds 348,160
+   resident threads), not a fork tree capped at 16,384 lanes.
+5. **One float semantics.** exp and log defined in the emitted source
+   itself, and fused multiply-add explicit (fmaf on both), so the C and
+   CUDA dialects compute the same bits.
+
+ana's `Op` is the input language, and each fusion is a law of ⊗ over
+Bulk.bend's meaning: map after map is one map of the composed
+expression; a product's epilogue (α, β, a following map) joins the
+product; same-shape independent ops batch (Muon's 2,926 ops a step); a
+softmax's max, exp, sum and divide over a t×t map is one pass.
+
+**Milestones and gates** (each gate against G's reference, never a
+golden written by hand):
+- K0: `Kern`, `⊗`, `run` and G in Bend; fusion laws over Bulk.bend's Ex
+  (substitution) proven where the checker can, tested on inputs where
+  it cannot.
+- K1: C : Prog → Kern with F's ⊗ (no fusion). Gate on the CPU: run(C p)
+  equals P.run p bit for bit on ana's tests (dense, seq, dualgrad).
+- K2: the C dialect emitter and runner. Gate: the same bits as K1 on
+  the CPU.
+- K3: the CUDA dialect and one launch a program. Gate on a rented 5090:
+  the same bits as the C dialect; then a step's time (expected ~0.65-0.7
+  s at TF32, the host gone).
+- K4: fusion and batching. Gate: as K3; einsums ~0.1-0.15 s.
+- K5: tensor-core products, TF32 then BF16. Gate: rounding within the
+  stated law; losses track the TF32 run; a step ≤ 429 ms.
+
+**Honest risks.** K5's generated products must reach cuBLAS's ~85% of
+peak, which is the hardest part. 2x needs BF16, which is the user's call
+on numerics. Every GPU gate needs rented time, rented only on the
+user's OK.
