@@ -28,6 +28,17 @@ type Cl is Data:
 type Am is Data:
   Am{k: String, h: C.Tm}
 
+# what parse_term_ops does next: 0 stop at a newline before ( or [, 1 a
+# call, 2 an index, 3 a lambda, 4 an operator (o), 5 stop
+type Op is Data:
+  OpStop{}
+  OpCall{}
+  OpIndex{}
+  OpLam{}
+  OpInfix{o: Nat, gl: Bool}
+
+# a parser job's answer; PvN to PvOp are a step's, read by the frame after
+# it (Parse's ps.go, the hot jobs without do blocks)
 type PV is Data:
   PvT{t: C.Tm}
   PvTs{ts: List<&2, C.Tm>}
@@ -37,6 +48,10 @@ type PV is Data:
   PvTe{te: List<&2, Te>, tk: U32}
   PvU{}
   PvCl{cl: List<&2, Cl>, tc: U32}
+  PvN{n: U32}
+  PvZ{z: Bool}
+  PvS{s: String}
+  PvOp{op: Op}
 
 def pv.t(v: PV) -> C.Tm:
   match v:
@@ -121,6 +136,15 @@ def ps.ifm(z: Maybe<&2, String>, a: String -> L.P(PV), b: L.P(PV)) -> L.P(PV):
 def ps.ret(t: C.Tm) -> L.P(PV):
   L.P.pure(PV, PvT{t})
 
+# a job's do block run on the state the value before it holds (Parse's
+# ps.go takes that value, as the checker's ck.go does): an error passes it
+def ps.on(m: L.P(PV), r: L.R<PV>) -> L.R<PV>:
+  match r:
+    case L.ROk{v, st}:
+      m(st)
+    case L.RErr{e}:
+      L.RErr{e}
+
 # Decisions read off the cursor
 # -----------------------------
 
@@ -167,15 +191,6 @@ def kw.cls(+k: String) -> Nat:
 # \S on a unit (NONE, past the start, is no unit)
 def non.space(+c: U32) -> Bool:
   Bool.and(Bool.not(U32.is_eq(c, C.NONE())), Bool.not(T.is_space(c)))
-
-# what parse_term_ops does next: 0 stop at a newline before ( or [, 1 a
-# call, 2 an index, 3 a lambda, 4 an operator (o), 5 stop
-type Op is Data:
-  OpStop{}
-  OpCall{}
-  OpIndex{}
-  OpLam{}
-  OpInfix{o: Nat, gl: Bool}
 
 def ops.starts(xs: List<&2, U32>, s: List<&2, U32>) -> Bool:
   T.prefix(xs, s)

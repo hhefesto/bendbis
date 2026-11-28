@@ -683,6 +683,44 @@ What parsing spends now (callgrind, 8.82G): term_drop 23.7%, Clo_apply
 11.9%, span_fade 10.0%, rfc_wrap 6.8%, the P monad's binds 9.6%; of the
 6.91M closures applied, ps.go's do blocks are 5.13M: R2's parser half.
 
+R2, the parser's half, first step (2026-11-28, olimpo): `ps.go` takes the
+value before it, an `L.R<PV>`, as `ck.go` does, and every job runs on
+the state that value holds. The hot jobs (by a count of the jobs run on
+Everything: PjOpsGo and PjOps 112,536 each, PjTerm, PjBaseC and PjBase
+90,887, PjName 80,613, PjArgs 71,562, PjTpl, PjPats, PjCall, ...) are
+steps with no do block: a rest after a premise is a frame (`PjTerm1`,
+`PjTerm2`, `PjTermT`, `PjBaseV`, `PjBaseK`, `PjNameZ`, `PjCtr2`,
+`PjOpsT`, `PjCallZ`, `PjCallX`, `PjTplZ`, `PjTplA`, `PjArgsZ`,
+`PjArgsX`) that reads the premise's answer, a small one in PHelp's new
+`PvN` (a U32), `PvZ` (a Bool), `PvS` (a String) or `PvOp` (what
+parse_term_ops does next); the other jobs keep their do blocks, run on
+the state given (PHelp's `ps.on`). Same output: gate19, F 1,880/28/253,
+eta, G 7 the same. Everything's parse 8.82G -> 7.74G instructions; the
+same minutes, parse 0.86-0.90 -> 0.75-0.87 s, check 2.14-2.23 ->
+2.01-2.11 s (upstream 1.34-1.35 s). Left of the parser's closures (the
+check's callgrind, 20.62G): `Lex.P.bind`'s 1.03M (Lex's and Res's
+helpers, `P.at_word`, `P.eat`, `P.word`, `P.name`, `var.at`,
+`var.free`, `take_if`, and the cold jobs: PjLocal's ten binds 8,336
+each), `ps.on` 151k; the checker's: `K.bind` 38.6k, Wnf's `arm.find`
+29.9k, Flat's `fl.go` about 20k, `K.quiet` 5k. Those are what R3 needs
+gone ("What R3 needs of R2", above).
+
+Where the check's time goes now (callgrind of the same build,
+Everything, 20.62G instructions; a module's own instructions plus the
+runtime's it calls, term_drop and span_fade charged to the caller): Wnf
+21%, Core 13.5%, High 12.6%, Map 8.2%, Check 8.0%, Load 6.5%, Lex 4.7%,
+Text 4.3%, Parse 3.5%, List 2.9%, Clo~apply 2.8%, Valid 2.2%. Core's is
+mostly `td.get`: 528k book reads at about 3,500 instructions each, 1.84G
+(8.9%), 390k of them Wnf's unfold of a Ref; each owns the book (the Td
+leaves it), so each step of the walk is a span_fade. The loader's line
+round trip (`line.split` of the whole text, then `join.lines` of it, to
+blank the import lines at its head) and the drops at the ends of loading
+and checking (Load.ld.go's 0.26G, Valid's 0.38G) are the next cheap
+ones. A build aside, not adopted: the same C under clang's PGO (trained
+on CorpusV2.bend and Json.bend) checks Everything in 1.90-1.95 s against
+2.02-2.04 s. Upstream on olimpo, the same minutes: Everything 1.34-1.35
+s, base.bend 0.26-0.29 s (bendbis 0.13-0.15 s).
+
 
 Where the time goes after gate9 (2026-11-28, olimpo, callgrind and
 counters patched into the emitted C under /tmp/bb-sp/dbg): ana's
