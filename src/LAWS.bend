@@ -789,3 +789,79 @@ law nf.beta:
 
 def nf.beta(x, n, f, b, e, q):
   {==}
+
+# Book reads (Core's mp.find, read by Map.bit): the value Base's Map.get
+# answers, without its copy of the path. Instances small enough for
+# BendTT's fuel: a node at a character's bits ("b", "c"), one at a
+# length ("a", "ab": the second character's presence bit), each key's
+# hit, the misses that reach a leaf, and the empty map
+def mp.bc() -> Map<&2, U32>:
+  Map.set(&2, U32, Map.set(&2, U32, Map.new(&2, U32), "b", 3), "c", 4)
+
+def mp.aab() -> Map<&2, U32>:
+  Map.set(&2, U32, Map.set(&2, U32, Map.new(&2, U32), "a", 1), "ab", 2)
+
+def mp.of(m: Map<&2, U32>, k: String) -> U32:
+  Pair.snd(Map<&2, U32>, U32, Map.get(U32, 0, m, k))
+
+law mp.find.chr_lo:
+  {C.mp.get(U32, 0, mp.bc(), "b") == mp.of(mp.bc(), "b") : U32}
+
+def mp.find.chr_lo():
+  {==}
+
+law mp.find.chr_hi:
+  {C.mp.get(U32, 0, mp.bc(), "c") == mp.of(mp.bc(), "c") : U32}
+
+def mp.find.chr_hi():
+  {==}
+
+law mp.find.chr_miss:
+  {C.mp.has(U32, mp.bc(), "d") == False{} : Bool}
+
+def mp.find.chr_miss():
+  {==}
+
+law mp.find.len_short:
+  {C.mp.get(U32, 0, mp.aab(), "a") == mp.of(mp.aab(), "a") : U32}
+
+def mp.find.len_short():
+  {==}
+
+law mp.find.len_long:
+  {C.mp.get(U32, 0, mp.aab(), "ab") == mp.of(mp.aab(), "ab") : U32}
+
+def mp.find.len_long():
+  {==}
+
+law mp.find.len_miss:
+  {C.mp.has(U32, mp.aab(), "aa") == False{} : Bool}
+
+def mp.find.len_miss():
+  {==}
+
+law mp.find.empty:
+  {C.mp.find(U32, Map.new(&2, U32), "ab") == None{} : Maybe<&2, U32>}
+
+def mp.find.empty():
+  {==}
+
+# out of fuel, the walk reads on without it (mp.side, mp.walk): the same
+# answers at fuel 0, on a node's either side and on a node below
+law mp.go.spent_lo:
+  {C.mp.go(U32, 0n, Map.bit("b", 32n), MLeaf{"b", 3}, MLeaf{"c", 4}) == Some{3} : Maybe<&2, U32>}
+
+def mp.go.spent_lo():
+  {==}
+
+law mp.go.spent_hi:
+  {C.mp.go(U32, 0n, Map.bit("ab", 33n), MLeaf{"a", 1}, MLeaf{"ab", 2}) == Some{2} : Maybe<&2, U32>}
+
+def mp.go.spent_hi():
+  {==}
+
+law mp.go.spent_node:
+  {C.mp.go(U32, 0n, Map.bit("c", 0n), MTip{}, mp.bc()) == Some{4} : Maybe<&2, U32>}
+
+def mp.go.spent_node():
+  {==}

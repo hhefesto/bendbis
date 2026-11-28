@@ -545,6 +545,48 @@ copies a path of about log2(key) nodes (keys are binder numbers, 10 to 12
 bits) and the last read of an env frees it again, and `ev.find` (484k
 reads, about 2,000 instructions each, 20%) walks the same paths.
 
+Where the shared reads come from (2026-11-28, olimpo; copies of the
+emitted C under /tmp/bb-sp/dbg that count, by the C function the call is
+written in, each match on a shared value and each drop, and Clo~apply's
+calls by closure). Everything's check matches 75.0M shared values, 54.8M
+still shared when read (146M fields bumped), and drops 27.6M. String.eq
+is 21.7M of the 54.8M, and 15.4M of those are the leaf's compare in
+`C.mp.find` (712k reads of the book and the tables, about 11 characters
+each, a character two shared matches); the crit-bit walk itself 7.7M, the
+key's cursor (`String.drop`, `Map.get.bit`) 7.0M; then Wnf's conversion
+(`cmp.whnf`'s name compares 2.6M, `same.ref` 1.0M), High's machine 1.8M,
+wnf 1.5M. So the book's string keys are over half of the shared reads,
+and only names as numbers removes the compare: the walk is a walk by
+any key. Closures: 10.95M applied, the parser's 5.24M (`ps.go`'s), the
+checker's 3.94M (`ck.go`'s do blocks, each a chain of `st => ..` over
+the 7-field `Ks`), Lex 0.50M, Flat 0.26M, Res 0.11M, Wnf 30k.
+
+What R3 needs of R2, from upstream's comp.ts (`graph_close` over the
+segments' refs): a function is forky if it forks or calls one that is;
+if any closure is, so is Clo~apply, then every function that applies a
+closure and every caller of one. Code in a forky function runs off the
+sequential path, each call it makes to a fork-free function a task. main's
+IO blocks are closures and must reach the checker, so Clo~apply will be
+forky; what has to stay fork-free is the checker's whole call graph: no
+closure applied in Check, Wnf (`cmp.or`'s continuations), High, Flat or
+Valid on the way to a body's check, not only the K monad's.
+
+The book's reads by Map.bit (Core's `mp.find`, 2026-11-28): each step reads
+its bit with Base's `Map.bit`, which the C target does in place
+(`map_bit`), so the key's cursor is gone. Everything 25.47G -> 24.98G
+instructions (2.51 -> 2.49 s), SimDrive 15.15 -> 15.01 s, Box/Act 1.32 ->
+1.30 s; gates F 1,880/28/253, eta and G 7 the same. Its fuel is 65536n:
+with 4294967295n every law that reaches the walk runs out of fuel under
+`--verdict`, even a one-step walk, and with 65536n none does (measured;
+the likely cause, from comp.ts, is that a Nat literal over Bend's cap is
+read as `U32.to_nat` of its word, which the kernel counts out). A
+crit-bit path is far shorter (its positions grow down it), and were the
+fuel spent, `mp.side` reads on with no fuel.
+The walk with no fuel at all (each side rebuilt as a node, as Base's
+Map.get.go) was tried: 26.84G, 2.62 s, slower than before. Laws:
+`mp.find.*` and `mp.go.spent_*` in src/LAWS.bend, each against Base's
+Map.get, all under `--verdict`.
+
 R2. The parser's and checker's monads (`L.P`, `K.K`) without closures: a
 do-block's continuation as a frame on an explicit job stack, as `ck.go`'s
 jobs already are for a rule's premises (defunctionalized). It removes

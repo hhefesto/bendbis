@@ -494,39 +494,68 @@ def tm.has(t: Tm, +i: U32) -> Bool:
 
 # Base's Map.get answers the map too, a copy of the path it walked, which
 # a caller that keeps its own (dup'd) map only drops: mp.find walks the
-# same trie (the same cursor into the key) and answers the value alone
-def mp.leaf(-V: Data, v: V, +key: String, k: String) -> Maybe<&2, V>:
+# same trie and answers the value alone. Each step reads its bit with
+# Base's Map.bit, the key handed back as it came (in C, map_bit reads the
+# key's cells in place: no cursor into the key is matched or dropped, and
+# a shared key's cells are not touched); the leaf's compare is the one
+# read of the key that matches it
+def mp.leaf(-V: Data, v: V, key: String, k: String) -> Maybe<&2, V>:
   Bool.pick(Maybe<&2, V>, String.eq(key, k), Some{v}, None{})
 
-def mp.go(-V: Data, fuel: Nat, b: Bool, lo: Map<&2, V>, hi: Map<&2, V>, +key: String, rest: String, ci: Nat) -> Maybe<&2, V>:
-  match fuel b lo hi:
-    case 0n _ _ _:
-      None{}
-    case 1n+f False{} MLeaf{k, v} _:
+# the walk with no fuel: node's side for the bit in kb, taken again as a
+# node (rebuilt, as Base's Map.get.go takes it: the trie shrinks)
+def mp.walk(-V: Data, node: Map<&2, V>, kb: String & Bool) -> Maybe<&2, V>:
+  match node kb:
+    case MNode{p, MLeaf{k, v}, hi} Tuple{key, False{}}:
       mp.leaf(V, v, key, k)
-    case 1n+f False{} MNode{+q, x, y} _:
-      +cq = Nat.div(q, 33n)
-      +r2 = Map.get.skip(Nat.sub(cq, ci), rest)
-      mp.go(V, f, Map.get.bit(r2, Nat.mod(q, 33n)), x, y, key, r2, cq)
-    case 1n+f True{} _ MLeaf{k, v}:
+    case MNode{p, MNode{+q, a, b}, hi} Tuple{key, False{}}:
+      mp.walk(V, MNode{q, a, b}, Map.bit(key, q))
+    case MNode{p, lo, MLeaf{k, v}} Tuple{key, True{}}:
       mp.leaf(V, v, key, k)
-    case 1n+f True{} _ MNode{+q, x, y}:
-      +cq = Nat.div(q, 33n)
-      +r2 = Map.get.skip(Nat.sub(cq, ci), rest)
-      mp.go(V, f, Map.get.bit(r2, Nat.mod(q, 33n)), x, y, key, r2, cq)
-    case _ _ _ _:
+    case MNode{p, lo, MNode{+q, a, b}} Tuple{key, True{}}:
+      mp.walk(V, MNode{q, a, b}, Map.bit(key, q))
+    case _ _:
       None{}
 
-def mp.find(-V: Data, m: Map<&2, V>, +key: String) -> Maybe<&2, V>:
+# a side of a node, read as a map of its own
+def mp.side(-V: Data, m: Map<&2, V>, key: String) -> Maybe<&2, V>:
   match m:
     case MTip{}:
       None{}
     case MLeaf{k, v}:
       mp.leaf(V, v, key, k)
     case MNode{+pos, lo, hi}:
-      +cq = Nat.div(pos, 33n)
-      +rest = String.drop(key, cq)
-      mp.go(V, 4294967295n, Map.get.bit(rest, Nat.mod(pos, 33n)), lo, hi, key, rest, cq)
+      mp.walk(V, MNode{pos, lo, hi}, Map.bit(key, pos))
+
+# the walk: kb the key and its bit at the node whose sides are lo and hi.
+# A crit-bit path is far shorter than the fuel (its positions grow down
+# it); were the fuel spent, mp.side reads on without it. (Below Bend's
+# Nat literal cap, so BendTT reads the fuel as a number)
+def mp.go(-V: Data, fuel: Nat, kb: String & Bool, lo: Map<&2, V>, hi: Map<&2, V>) -> Maybe<&2, V>:
+  match fuel kb lo hi:
+    case 0n Tuple{key, False{}} l _:
+      mp.side(V, l, key)
+    case 0n Tuple{key, True{}} _ h:
+      mp.side(V, h, key)
+    case 1n+f Tuple{key, False{}} MLeaf{k, v} _:
+      mp.leaf(V, v, key, k)
+    case 1n+f Tuple{key, False{}} MNode{q, x, y} _:
+      mp.go(V, f, Map.bit(key, q), x, y)
+    case 1n+f Tuple{key, True{}} _ MLeaf{k, v}:
+      mp.leaf(V, v, key, k)
+    case 1n+f Tuple{key, True{}} _ MNode{q, x, y}:
+      mp.go(V, f, Map.bit(key, q), x, y)
+    case _ _ _ _:
+      None{}
+
+def mp.find(-V: Data, m: Map<&2, V>, key: String) -> Maybe<&2, V>:
+  match m:
+    case MTip{}:
+      None{}
+    case MLeaf{k, v}:
+      mp.leaf(V, v, key, k)
+    case MNode{pos, lo, hi}:
+      mp.go(V, 65536n, Map.bit(key, pos), lo, hi)
 
 # Map.get(V, d, m, key)'s value
 def mp.get(-V: Data, d: V, m: Map<&2, V>, +key: String) -> V:
