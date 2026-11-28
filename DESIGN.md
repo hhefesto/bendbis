@@ -272,6 +272,26 @@ OPEN.bend, through the exact value: big naturals' arithmetic against
 Nat's, then rounding. (d) Speed: DESIGN's
 R1-R4 and the per-file cache that F's compositionality allows.
 
+(c), started 2026-11-28 (the user, 11-28, to "Should I add 32-bit
+integer operations as axioms, each checked by tests, so I can try to
+prove the 8 F64 laws from them?": "Yes"). No axiom is needed after all:
+Base defines U32 as `U32{Word(32n)}` and every U32 operation as Word's,
+bit by bit, so what F64.bend's U32 arithmetic computes is provable from
+Base's own definitions (Base's `U32.add_comm` is proven that way).
+`lib/NUM.bend` holds those proofs (`bend lib/NUM.bend --verdict`: ALL
+PROOFS CHECK), each stated as "the Nat side == the Word side": so far
+`w.cmp` and `u32.cmp` (Word.cmp and U32.cmp are Nat.cmp of Word.to_nat's
+values; a mutant that swaps the operands is refused), and Nat's algebra
+the next steps use (add's zero, successor, commutativity, associativity,
+swap; double as a sum; mul's zero, successor, commutativity,
+distributivity, associativity; Nat.cmp kept by adding on the left). The
+order from here: the values of Word's add, sub, and, or and shifts, and
+of U32's at F64.bend's masks; then big naturals (big.of2, big.cmp,
+big.shl) against Nat; then is_lt and is_eq (key's order is the order of
+the values), to_f32, and last the rounding laws (add, sub, mul, div,
+sqrt). Big Nat literals cannot be computed by the checker (Nat is unary:
+65535n overflows its stack), so the proofs stay symbolic.
+
 ## Architecture: bendbis's modules over bend.ts
 
 bend.ts holds terms in two forms: an `LTerm` (first order, de Bruijn-ish
