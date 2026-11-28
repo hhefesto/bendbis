@@ -292,6 +292,21 @@ the values), to_f32, and last the rounding laws (add, sub, mul, div,
 sqrt). Big Nat literals cannot be computed by the checker (Nat is unary:
 65535n overflows its stack), so the proofs stay symbolic.
 
+`lib/ORD.bend` (11-28, `bend lib/ORD.bend --verdict`: ALL PROOFS CHECK;
+five mutants refused) starts is_lt and is_eq. It reads a U32 as fields,
+`hi.of(f, e, s)`: 20 bits of fraction, 11 of exponent, the sign, joined
+by `w.app`. Proven: comparing two appends (`cmp.app`); and, or and not
+part by part; and with zeros or ones, or with zeros; `flip` (Word.cmp's
+other order, and not reverses it); U32 and, or, not and cmp on fields
+(`hi.and`, `hi.or`, `hi.not`, `hi.cmp`); F64.bend's literal masks as
+fields; and `dec.sign`, `dec.abs`, `dec.frac`, `dec.setsign`, `dec.sh20`,
+`dec.ex`, each of F64.bend's mask operations as an operation on fields.
+First law between the two files: `nan.same`, SPEC's `cls.nan` is
+F64.bend's `is_nan`. Next: the classes (zero, infinity, finite) on
+fields, key's order on fields, then is_lt and is_eq up to one lemma
+about SPEC's exact arithmetic (finite magnitudes compare as their bit
+patterns), which needs big naturals against Nat.
+
 ## Architecture: bendbis's modules over bend.ts
 
 bend.ts holds terms in two forms: an `LTerm` (first order, de Bruijn-ish
