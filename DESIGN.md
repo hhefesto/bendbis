@@ -594,6 +594,33 @@ the closure calls (`Clo~apply`: 4% of all samples, 8% of reading's) and,
 above all, the runtime's fork penalty ("Parallel checking, tried and not
 kept", above), which R3 needs.
 
+R2, the checker's half (2026-11-28, olimpo): done. `ck.go` takes the
+value before it as a third argument, a `KR<KV>`, and a rule's rest after
+a premise is a frame, a constructor of `KJ` like the jobs, on that value:
+infer-min is `ck.go(p, FMin2{ac, s}, ck.go(p, JChk{..b..}, KOk{VN{}, st}))`.
+A job ignores the value but for its state, a frame reads the premise's
+answer, and an error passes every frame but term_check_kind's catch
+(`FKindC`, which keeps the state before it, as K.catch did); K.quiet is a
+frame that puts the names before back (`FQuiet`). The state is passed by
+hand (`Ks{+tl, ..}` matched in the case and built again), and a branch on
+a computed value is a frame whose field is that value, matched in the
+case (`FLit{True{}, ..}`, `FApp3{Some{H.HAll{..}}, ..}`), or a def that
+matches it when no premise follows (`ck.any.at`, `uses.close.go`). Bend's
+match rules set the shape: a job's term is matched in the case's own
+pattern (a match on it after the third argument's would be on an earlier
+binder), no `let` comes before a match, and a value read whole after it
+is matched rides twice (`FMat1{tw, tw, ..}`). The cold rules (check-rfl,
+check-hol, check-rwt, check-ctr's error path, def_inst, JDefT's ~
+binders) keep their do blocks, run on the state given. A micro-benchmark
+of the two shapes set it going (a tree's sum over a state, 2^20 leaves 20
+times: closures 1.77 s, frames 0.72 s). Same output: gate16, F 1,880 /
+28 / 253, eta and G 7 the same. Everything 24.98G -> 23.30G instructions
+(2.47 -> 2.30 s), SimDrive 161.2G -> 144.9G (14.98 -> 13.50 s), Box/Act
+1.33 -> 1.18 s; ana's 253 files, 12 at a time, 55.4 -> 50.5 s (upstream
+115.1 s, the same hour: 0.48 -> 0.44 of its time). Left of R2: the parser's P (153 do blocks in
+Parse.bend; Everything's cycles after this step: `Clo_apply` 4.7%,
+`Lex.P.bind`'s 3.0%), the cold rules above, and Valid's K.
+
 R3. Parallel book_valid: the prototype (a scratch copy on olimpo,
 `/tmp/bendbis-scratch/spm/keep/`, not in the repo) checks each event on
 the state it would see if no earlier event minted an instance, then
