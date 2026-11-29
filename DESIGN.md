@@ -1477,3 +1477,35 @@ to 1,025 ms, 1.5%, so faster products alone do little until the host's
 3. **Product epilogues**: the map after a product, the residual add.
 4. Then one replayable launch a program (K3), where the rest of the host
    time goes.
+
+### K1 and graphs on a 5090 (2026-11-28): a correction
+
+Two items timed on one rented RTX 5090 for 9.2 minutes (the user: "Once you
+have enough items to be tested on a gpu, you have permission to rent a gpu
+box, but keep the rent time below an hour"; ana docs/r9/PLAN.md §7, logs in
+ana run/v9/speed/s7):
+
+- **K1, Muon batched** (ana `bend/Dense/Batch.bend`, `tests/batch.bend`):
+  the update's 2,926 ops are 325, bit for bit on the CPU.
+- **Graphs** (ana `bulk.c` bk.graph.open/close, `Dense/Run.bend` run.k):
+  the trainer's four programs captured once each as a CUDA graph and
+  replayed, Bend issuing nothing.
+
+Run 9's step: 846 ms vanilla, 850 ms with K1, 849 ms with K1 and graphs,
+840 ms with BEND_GEMM_NUMERICS=bf16 too. **The paragraph "What that changes"
+above was wrong**: the step is not bound by launches. Profiled op by op, the
+new step's 7,146 kernels take 886 ms against 849 ms unprofiled: products
+506 ms (434 in the big ones at ~75 TFLOP/s on average, TF32's peak for the
+8192-row ones), einsums 380 ms (fills 44, the rest a long tail of maps,
+copies and softmax pieces). So K3's "one launch a program" buys nothing by
+itself, and the milestones that matter are:
+
+- **BF16 operands** (K5): the products' A and B stored in BF16, F32
+  accumulation. cuBLAS's bf16 compute type on F32 operands, as measured,
+  gains 1%. The user's call on numerics.
+- **Fusion** (K4), in Kern's ⊗: the einsums are memory-bound passes, and
+  only fewer passes shorten them (maps into a product's epilogue, row
+  kernels, a fused attention for the 3 softmax layers, GLA's chunk as one
+  kernel).
+
+Estimate: both, ~0.44 s a step (1.9x); fusion alone, ~0.65 s (1.3x).
