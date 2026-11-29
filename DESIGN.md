@@ -1509,3 +1509,23 @@ itself, and the milestones that matter are:
   kernel).
 
 Estimate: both, ~0.44 s a step (1.9x); fusion alone, ~0.65 s (1.3x).
+
+### K4, first rules: deferred zeros, and a measured miss (2026-11-28)
+
+In ana (`bend/Dense/Zero.bend`, `bend/Dense/Small.bend`; ana docs/r9/PLAN.md §8). The user: "The goal isn't
+satisfied yet: keep working"; BF16 operands are still the user's call, so these change no numerics.
+
+- **Where the step goes.** ana's census, in run order, matches the profiled step op for op, so each millisecond has
+  its op: the maps and reductions already run at the memory's speed, and the backward recomputes the forward (162 ms
+  of the step; the store is one array of at most 2^31 floats, 1.77G in use, so keeping every layer's workspace,
+  3.4G more, does not fit until a fused attention drops the t×t maps).
+- **Deferred zeros**, a rewrite of programs by four laws of their meaning (a zero commutes with an op apart from its
+  cells; zeros split; zero then an op adding into exactly those cells = that op overwriting; zero then an op
+  overwriting them = that op). A backward's zeros 4.56G floats → 1.50G, its accumulating reads 5.82G → 3.32G; every
+  cell bit for bit on the CPU (8 mutants fail the test). Run 9's step on one 5090: 878 ms vanilla → **826 ms**
+  (1.06x), losses the same to 1e-6.
+- **Small products as einsums** (the law: an α = 1, β ∈ {0, 1} product is the einsum of its terms in the same
+  order, bit for bit on the CPU): measured slower, 1,313 ms, since bulk.c's einsum kernels do not tile. Not used.
+
+Twice as fast is ≤ 439 ms on that box. Left: BF16 operands (~450 → ~230 ms of products), the recomputation (162),
+a fused attention for the softmax layers (~125), GLA's chunk einsums (~35). Without BF16 about 1.5x at best.
