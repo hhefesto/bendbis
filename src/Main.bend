@@ -16,6 +16,8 @@ import ./Lower.bend as Lw
 #
 #   bendbis FILE --check-only   bend FILE --check-only: upstream's verdict,
 #                               its text, stream and exit code
+#   bendbis FILE           bend FILE: check it, then run main (milestone
+#                          4: a pure main printed in normal form)
 #   bendbis parse FILE..   read each FILE as bend would (its imports, Base
 #                          once), print upstream's error or what it read
 #   bendbis gate2 UP OUT FILE..   milestone 2's gate (Gate2.bend)
@@ -131,7 +133,7 @@ def main.parse(fs: List<String>, c: Cfg) -> IO(Unit):
         main.parse.go(base.err(br), fs, Cfg{cwd, bp, lib}, base.of(br))
 
 def USAGE() -> String:
-  "usage: bendbis FILE --check-only\n       bendbis lower FILE\n       bendbis parse FILE..\n       bendbis gate2 UPDIR OUTDIR FILE..\n       bendbis gate1 UPDIR OUTDIR FILE.. (BENDBIS_RT_CAP: the round trip's term size cap)\n       bendbis blocks MD STEM (each ```python block of MD as STEM_NN.bend)"
+  "usage: bendbis FILE --check-only\n       bendbis FILE\n       bendbis lower FILE\n       bendbis parse FILE..\n       bendbis gate2 UPDIR OUTDIR FILE..\n       bendbis gate1 UPDIR OUTDIR FILE.. (BENDBIS_RT_CAP: the round trip's term size cap)\n       bendbis blocks MD STEM (each ```python block of MD as STEM_NN.bend)"
 
 def gate1.base(e: Maybe<&2, String>, fs: List<String>, c: Cfg, base: L.Bk, +cap: U32) -> IO(Unit):
   match e fs c:
@@ -181,10 +183,10 @@ def main.blocks(fs: List<String>) -> IO(Unit):
     case _:
       IO.die(Unit, 2, USAGE())
 
-def main.check(+f: String, c: Cfg) -> IO(Unit):
+def main.check(run: Bool, +f: String, c: Cfg) -> IO(Unit):
   match c:
     case Cfg{cwd, bp, lib}:
-      G2.check.main(f, cwd, bp, lib)
+      G2.check.main(run, f, cwd, bp, lib)
 
 def main.gate2(fs: List<String>, c: Cfg) -> IO(Unit):
   match fs c:
@@ -193,7 +195,8 @@ def main.gate2(fs: List<String>, c: Cfg) -> IO(Unit):
     case _ _:
       IO.die(Unit, 2, USAGE())
 
-def main.cmd(k: Nat, fs: List<String>, c: Cfg) -> IO(Unit):
+# a command, or (k = 0) `bendbis FILE [args]`: check FILE, then run main
+def main.cmd(k: Nat, +f: String, fs: List<String>, c: Cfg) -> IO(Unit):
   match k:
     case 1n:
       main.parse(fs, c)
@@ -206,21 +209,21 @@ def main.cmd(k: Nat, fs: List<String>, c: Cfg) -> IO(Unit):
     case 5n:
       main.lower(fs, c)
     case _:
-      IO.die(Unit, 2, USAGE())
+      main.check(True{}, f, c)
 
 def main.two(z: Bool, +f: String, +o: String, c: Cfg) -> IO(Unit):
   match z:
     case True{}:
-      main.check(f, c)
+      main.check(False{}, f, c)
     case False{}:
-      main.cmd(main.code(f), [o], c)
+      main.cmd(main.code(f), f, [o], c)
 
 def main.go(args: List<String>, c: Cfg) -> IO(Unit):
   match args:
     case Con{+f, Con{+o, Nil{}}}:
       main.two(String.eq(o, "--check-only"), f, o, c)
     case Con{+cmd, fs}:
-      main.cmd(main.code(cmd), fs, c)
+      main.cmd(main.code(cmd), cmd, fs, c)
     case Nil{}:
       IO.die(Unit, 2, USAGE())
 

@@ -22,6 +22,27 @@ output (measured, olimpo, 2026-11-20).
    trainer's bulk ops become Bend programs that bendbis compiles to the CPU
    and the GPU fast enough to replace `bulk.c` and cuBLAS (milestones 3-6).
 
+## Strictly better than upstream (the user's goal, 2026-11-29)
+
+The user (2026-11-29), of what bendbis did not claim: "All of these
+should be tackled", and "I want bendbis to be strictly better than vanilla
+bend". Strictly better: everything `bend` does, bendbis does with the same
+answer, byte for byte (F stays exact), and some of it better (faster, or
+proven), none of it worse. What was missing, and the gate each closes by:
+
+| item | what | the gate |
+|---|---|---|
+| R | `bendbis FILE [args]`: check, then run `main` (milestone 4). A pure `main` in normal form (bend.ts's `term_snf`, which bendbis already has), then IO: an interpreter of Base's effects over bendbis's own evaluator (`src/Io.bend`), the same scheduler as comp.ts's `io_run` | `gate/runfile.sh`: stdout, stderr and exit code of `bendbis FILE` against `bend FILE`, byte for byte, on upstream's tests |
+| V | `--verdict` and `-o X.bendtt`: the elaborated term, safe.ts in Bend, the kernel through `Process.run` (below, "`--verdict` in bendbis") | `-o X.bendtt` byte for byte on every test and law file, then `--verdict`'s output |
+| C | `-o X.c`, `-o BIN`: comp.ts's C emitter and its runtime (milestone 5); runs through it, as fast as upstream's binaries | `-o X.c` byte for byte on upstream's tests; the binary's runs against the `#|` lines |
+| G | the GPU lane (milestone 6): comp.ts's device dialects | the emitted text byte for byte; runs only on a GPU the user rents |
+| S | speed: SimDrive (one def, 3.5M term nodes: 1.40x upstream) and the biggest file on one thread (1.68x) | both at or under upstream's time, same output |
+| F | F64's 8 delimiting laws proven (lib/OPEN.bend to lib/LAWS.bend); F32's transcendental functions given laws | `bend --verdict`: ALL PROOFS CHECK, no TODO |
+| T | BendTT's port to Bend past its first lemmas: its theorems, as far as Godel's second theorem allows ("No proof of False", below) | `bend src/BendTT.bend --verdict` |
+
+The order: R first (a pure `main` costs least, and runs are what the C
+lane is checked against), then V, then C and G; S, F and T between them.
+
 ## bend and bendbis: the adjunction (the user's goal, 2026-11-27)
 
 The user, 11-27: "apply what you've learned in cata to ~/src/bendbis. I

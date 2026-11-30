@@ -1198,3 +1198,87 @@ def check.ld(+ld: Ld.Ld, +base: String, +bc: Bc) -> Out:
   +bb = bb.frs(frs, base, bb.over(frs.has.base(frs), bc))
   +evs = bb.evs(bb)
   out.valid(book.valid(evs, bb.tl(bb), bc, ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb))), ld.hols(ld), evs, bb.fs(bb))
+
+# Run
+# ---
+
+# `bend FILE` on a checked book (main.ts's book_run): with no main (no
+# def, or a law with neither a body nor foreign code) it gives the verdict
+# --check-only gives; an IO main runs (Io.bend); any other main's value is
+# printed in strong normal form, as term_show prints it, then a newline
+type Rn is Data:
+  RnOut{o: Out}
+  RnIo{w: W.W, m: H.H}
+
+# IO(A), exactly one argument: comp.ts's io_base takes the head's args
+def io.one(t: H.H) -> Bool:
+  match t:
+    case H.HApp{f, x, s}:
+      head.io(f)
+    case _:
+      False{}
+
+def main.io.at(z: Bool, +tl: Map<&2, W.Td>, +io: W.Td, T: H.H) -> Bool:
+  match z:
+    case True{}:
+      io.one(W.wnf(W.W{Map.set(&2, W.Td, tl, "IO", td.hide(io)), tl}, T))
+    case False{}:
+      False{}
+
+# comp.ts's io_type: main's type, IO's own body hidden, is base IO(A)
+def main.io(+tl: Map<&2, W.Td>, T: H.H) -> Bool:
+  +io = W.td.get(tl, "IO")
+  main.io.at(Bool.and(K.td.is_def(io), K.td.b(io)), tl, io, T)
+
+def run.pure(+tl: Map<&2, W.Td>, v: H.H) -> Rn:
+  RnOut{Out{S.term.show(S.NoFl{}, W.snfl(W.W{tl, tl}, v, 0), 0, Nil{}) ++ "\n", False{}, 0}}
+
+def run.val(z: Bool, +tl: Map<&2, W.Td>, v: H.H) -> Rn:
+  match z:
+    case True{}:
+      RnIo{W.W{tl, tl}, v}
+    case False{}:
+      run.pure(tl, v)
+
+# a foreign main: comp.ts dies on an IO one; bend.ts's term_snf would read
+# its missing body
+def run.ffi(z: Bool) -> Rn:
+  match z:
+    case True{}:
+      RnOut{Out{"Error: main must be a filled def: a foreign main cannot anchor IO\n", True{}, 1}}
+    case False{}:
+      RnOut{Out{"bendbis: a foreign main that is not IO has no value to print\n", True{}, 1}}
+
+def run.main.at(t: W.Td, +tl: Map<&2, W.Td>, evs: List<&2, Ev>) -> Rn:
+  match t:
+    case W.TdDef{n, x, T, Some{v}, b, u, ffi, l, rs}:
+      run.val(main.io(tl, T), tl, v)
+    case W.TdDef{n, x, T, None{}, b, u, True{}, l, rs}:
+      run.ffi(main.io(tl, T))
+    case _:
+      RnOut{out.verdict(verdict(tl, evs))}
+
+def run.main(+tl: Map<&2, W.Td>, evs: List<&2, Ev>) -> Rn:
+  run.main.at(W.td.get(tl, "main"), tl, evs)
+
+def run.ok(z: Bool, +n: U32, +tl: Map<&2, W.Td>, evs: List<&2, Ev>) -> Rn:
+  match z:
+    case True{}:
+      RnOut{out.fail(todo.msg(n))}
+    case False{}:
+      run.main(tl, evs)
+
+def run.valid(r: K.KR<Unit>, +hols: U32, evs: List<&2, Ev>, +fs: List<&2, K.Fi>) -> Rn:
+  match r:
+    case K.KErr{e}:
+      RnOut{out.fail(ek.show(fs, e))}
+    case K.KOk{v, K.Ks{tl, ct, tp, rs, g, f2, h}}:
+      +n = (hols + h : U32)
+      run.ok(U32.is_gt(n, 0), n, tl, evs)
+
+# book_read and book_run on an entry the loader read
+def run.ld(+ld: Ld.Ld, +base: String, +bc: Bc) -> Rn:
+  +frs = List.reverse(&2, Ld.Fr, Ld.ld.files(ld))
+  +bb = bb.frs(frs, base, bb.over(frs.has.base(frs), bc))
+  +evs = bb.evs(bb)
+  run.valid(book.valid(evs, bb.tl(bb), bc, ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb))), ld.hols(ld), evs, bb.fs(bb))
