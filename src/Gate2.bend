@@ -8,6 +8,7 @@ import ./Load.bend as Ld
 import ./Gate.bend as G
 import ./Check.bend as K
 import ./Valid.bend as V
+import ./Io.bend as Io
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -115,7 +116,9 @@ def rn.say(r: V.Rn) -> IO(Unit):
     case V.RnOut{o}:
       out.say(o)
     case V.RnIo{w, m}:
-      out.say(V.Out{"bendbis: main is an IO program; bendbis runs IO from milestone 4b\n", True{}, 1})
+      do IO<Unit>:
+        +rc : U32 <- Io.run(w, m)
+        IO.exit(rc)
 
 def check.main.at(p: Pb, run: Bool, +f: String, +real: String, +bp: String, +lib: String) -> IO(Unit):
   match p:
