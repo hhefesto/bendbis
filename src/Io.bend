@@ -785,6 +785,7 @@ type Hr is Type:
   HrFile{f: File}
   HrSock{s: Socket}
   HrLis{l: Listener}
+  HrAud{rate: U32, q: Nat, at: Nat}
 
 # the slots, the next one's number
 type Rs is Type:
@@ -885,6 +886,21 @@ def tm.u32s.at(r: List<&2, C.Tm> & C.Tm) -> Maybe<&2, List<&2, U32>>:
 # a List<U32>'s values
 def u32s.of(+w: W.W, t: H.H) -> Maybe<&2, List<&2, U32>>:
   tm.u32s.at(S.chain("Con", 2, nf(w, t), Nil{}))
+
+def tm.f32s.go(ts: List<&2, C.Tm>) -> Maybe<&2, List<&2, U32>>:
+  match ts:
+    case Nil{}:
+      Some{Nil{}}
+    case Con{t, r}:
+      S.chrs.put(S.u32.of("F32", t), tm.f32s.go(r))
+
+def tm.f32s.at(r: List<&2, C.Tm> & C.Tm) -> Maybe<&2, List<&2, U32>>:
+  (ts, e) = r
+  Bool.pick(Maybe<&2, List<&2, U32>>, tm.u32s.end(e), tm.f32s.go(ts), None{})
+
+# a List<F32>'s values, as their bits
+def f32s.of(+w: W.W, t: H.H) -> Maybe<&2, List<&2, U32>>:
+  tm.f32s.at(S.chain("Con", 2, nf(w, t), Nil{}))
 
 def strs.put(s: Maybe<&2, List<&2, U32>>, r: Maybe<&1, List<String>>) -> Maybe<&1, List<String>>:
   match s r:
@@ -1588,8 +1604,90 @@ def net.eff(+n: U32, +xs: List<&2, H.H>, +w: W.W, kont: H.H, st: St, rs: Rs) -> 
     case _:
       net.open(n, str.of(w, arg(1n, xs)), u32.of(w, arg(0n, xs)), kont, st, rs)
 
+# Audio (effs/audio_*.js): the JS lane `bend FILE` runs opens no device. An
+# Audio is its rate, the frames queued and the time at which they were
+# counted (in units of 1/rate ms, so at + drained * 1000 / rate is exact);
+# a write counts the frames the device would have drained since, then
+# queues the new ones if the ring (4096 frames) holds them.
+def AUD() -> String:
+  "bendbis.audio"
+
+def RING() -> Nat:
+  4096n
+
+def aud.open.at(bad: Bool, +rate: U32, st: St, rs: Rs) -> IO(Er):
+  match bad:
+    case True{}:
+      er.go(h.fail(22, "Invalid argument"), st, rs)
+    case False{}:
+      do IO<Er>:
+        +now : Nat <- IO.now()
+        net.slot2(rs.add(rs, HrAud{rate, 0n, Nat.mul(now, U32.to_nat(rate))}), AUD(), st)
+
+def aud.open(m: Maybe<&2, U32>, st: St, rs: Rs) -> IO(Er):
+  match m:
+    case None{}:
+      er.stuck("Audio.open got a rate that is not a U32 in normal form", rs)
+    case Some{+rate}:
+      aud.open.at(Bool.or(U32.is_lt(rate, 8000), U32.is_gt(rate, 192000)), rate, st, rs)
+
+# audio_write at now (in 1/rate ms) of n samples
+# (the frames queued after it, the Audio)
+def aud.put(+rate: U32, +q: Nat, +at: Nat, +n: Nat, +now: Nat) -> Nat & Hr:
+  +d = Nat.div(Nat.sub(now, at), 1000n)
+  +q1 = Nat.sub(q, d)
+  +at1 = Bool.pick(Nat, Bool.or(Nat.is_eq(q1, 0n), U32.is_eq(rate, 0)), now, Nat.add(at, Nat.mul(d, 1000n)))
+  +fit = Bool.and(Nat.is_le(n, Nat.mul(RING(), 2n)), Nat.is_le(Nat.add(q1, Nat.div(n, 2n)), RING()))
+  +q2 = Bool.pick(Nat, fit, Nat.add(q1, Nat.div(n, 2n)), q1)
+  (q2, HrAud{rate, q2, at1})
+
+def aud.back(+i: U32, r: Nat & Hr, st: St, rs: Rs) -> IO(Er):
+  (q, x) = r
+  er.go(h.pair(h.hand(AUD(), i), h.u32(U32.from_nat(q))), st, rs.put(rs, i, x))
+
+def aud.write.at(t: Tk, +i: U32, +n: Nat, st: St) -> IO(Er):
+  match t:
+    case Tk{HrAud{+rate, +q, +at}, rs}:
+      do IO<Er>:
+        +now : Nat <- IO.now()
+        aud.back(i, aud.put(rate, q, at, n, Nat.mul(now, U32.to_nat(rate))), st, rs)
+    case Tk{x, rs}:
+      er.stuck("an audio operation got a handle that holds no audio", rs.put(rs, i, x))
+
+def aud.write(m: Maybe<&2, U32>, fs: Maybe<&2, List<&2, U32>>, st: St, rs: Rs) -> IO(Er):
+  match m fs:
+    case Some{+i} Some{xs}:
+      aud.write.at(rs.take(rs, i), i, List.length(&2, U32, xs), st)
+    case _ _:
+      er.stuck("Audio.write got no audio, or samples that are not F32s in normal form", rs)
+
+def aud.close.at(t: Tk, +i: U32, st: St) -> IO(Er):
+  match t:
+    case Tk{HrAud{rate, q, at}, rs}:
+      er.go(UNIT(), st, rs)
+    case Tk{x, rs}:
+      er.stuck("an audio operation got a handle that holds no audio", rs.put(rs, i, x))
+
+def aud.close(m: Maybe<&2, U32>, st: St, rs: Rs) -> IO(Er):
+  match m:
+    case None{}:
+      er.stuck("Audio.close got no audio", rs)
+    case Some{+i}:
+      aud.close.at(rs.take(rs, i), i, st)
+
+# Audio.open 170 (rate), Audio.write 171 (audio, samples), Audio.close 172
+# (audio); their args the last one 0
+def aud.eff(+n: U32, +xs: List<&2, H.H>, +w: W.W, st: St, rs: Rs) -> IO(Er):
+  match n:
+    case 170:
+      aud.open(u32.of(w, arg(0n, xs)), st, rs)
+    case 171:
+      aud.write(res.id(w, AUD(), arg(1n, xs)), f32s.of(w, arg(0n, xs)), st, rs)
+    case _:
+      aud.close(res.id(w, AUD(), arg(0n, xs)), st, rs)
+
 # the resource effects: File's (100-110), Process.run (120), the sockets'
-# (130-161)
+# (130-161), Audio's (170-172)
 def res.eff.lo(+n: U32, +xs: List<&2, H.H>, +w: W.W, st: St, rs: Rs) -> IO(Er):
   match n:
     case 100:
@@ -1608,8 +1706,24 @@ def res.eff.at(z: Bool, +n: U32, +xs: List<&2, H.H>, +w: W.W, kont: H.H, st: St,
     case False{}:
       res.eff.lo(n, xs, w, st, rs)
 
+def res.eff.hi(z: Bool, +n: U32, +xs: List<&2, H.H>, +w: W.W, kont: H.H, st: St, rs: Rs) -> IO(Er):
+  match z:
+    case True{}:
+      aud.eff(n, xs, w, st, rs)
+    case False{}:
+      res.eff.at(U32.is_ge(n, 130), n, xs, w, kont, st, rs)
+
 def res.eff(+n: U32, +xs: List<&2, H.H>, +w: W.W, kont: H.H, st: St, rs: Rs) -> IO(Er):
-  res.eff.at(U32.is_ge(n, 130), n, xs, w, kont, st, rs)
+  res.eff.hi(U32.is_ge(n, 170), n, xs, w, kont, st, rs)
+
+# IO.args_bytes (effs/args.js): each of IO.args's Strings as io_bytes
+# writes it (the JS lane's args come decoded, so its bytes are their UTF-8)
+def args.bytes(xs: List<String>) -> H.H:
+  match xs:
+    case Nil{}:
+      H.HCtr{"Nil", Nil{}, C.NoSp{}}
+    case Con{x, t}:
+      H.HCtr{"Con", [h.u32s(net.utf8(str.cps(x))), args.bytes(t)], C.NoSp{}}
 
 # The effects
 # -----------
@@ -1661,7 +1775,8 @@ def eff.tbl() -> List<&2, Ec>:
    Ec{"UDP.bind", 150}, Ec{"UDP.send_to", 151}, Ec{"UDP.try_send_to", 152}, Ec{"UDP.send_bytes_to", 153},
    Ec{"UDP.try_send_bytes_to", 154}, Ec{"UDP.recv_from", 155}, Ec{"UDP.try_recv_from", 156},
    Ec{"UDP.recv_bytes_from", 157}, Ec{"UDP.try_recv_bytes_from", 158},
-   Ec{"Socket.close", 160}, Ec{"Listener.close", 161}]
+   Ec{"Socket.close", 160}, Ec{"Listener.close", 161},
+   Ec{"Audio.open", 170}, Ec{"Audio.write", 171}, Ec{"Audio.close", 172}, Ec{"IO.args_bytes", 12}]
 
 def eff.find(t: List<&2, Ec>, +k: String) -> U32:
   match t:
@@ -1697,6 +1812,10 @@ def eff.at(+n: U32, +k: String, +xs: List<&2, H.H>, kont: H.H, +w: W.W, +st: St)
         go(h.res(res.u32(r)), st)
     case 8:
       go(h.u32(1), st)
+    case 12:
+      do IO<Ef>:
+        a : List<String> <- IO.args()
+        go(args.bytes(List.tail(&1, String, a)), st)
     case 9:
       go(UNIT(), st.push(st, start(arg(0n, xs)), 1))
     case 10:

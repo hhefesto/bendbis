@@ -712,6 +712,11 @@ type Md is Type:
   MdM2{o: Nx, v: H.H, n: U32, s: C.Sp, x: Nat, r: Cx}
   MdSu{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: Nat, k: Nat, r: Cx}
   MdSv{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: Nat, k: Nat, d: Su}
+  MdSc{o: Nx, v: H.H, n: U32, s: C.Sp, acc: List<&2, U32>, t: H.H, r: Cx}
+  MdSd{o: Nx, v: H.H, n: U32, s: C.Sp, acc: List<&2, U32>, t: H.H, d: Sc}
+  MdSx{o: Nx, v: H.H, n: U32, s: C.Sp, acc: List<&2, U32>, t: H.H, r: Cx}
+  MdSy{o: Nx, v: H.H, n: U32, s: C.Sp, acc: List<&2, U32>, t: H.H, d: Maybe<&2, U32>}
+  MdSt{o: Nx, v: H.H, n: U32, s: C.Sp, acc: List<&2, U32>, r: Cx}
 
 # U32 natives
 # -----------
@@ -777,6 +782,7 @@ type Nk is Data:
   NkF2{}
   NkM1{}
   NkM2{}
+  NkS1{}
 
 # a whnf read: a U32 literal, a Nat literal, another constructor or
 # literal (Base's match reads it), or stuck (Base's match is stuck on it)
@@ -788,6 +794,9 @@ type Nl is Data:
   NlB{v: Nat}
   NlSu{t: H.H}
   NlZe{}
+  NlStr{v: List<&2, U32>}
+  NlSc{c: H.H, t: H.H}
+  NlSn{}
   NlK{}
   NlS{}
 
@@ -801,6 +810,14 @@ type Ns is Data:
   NsWord{f: Bool, t: H.H, i: U32, a: U32}
   NsMoreM{x: Nat}
   NsSucc{t: H.H, i: U32, a: Nat}
+  NsStr{acc: List<&2, U32>, c: H.H, t: H.H}
+
+# a String run native's argument (F32.read's), read a cell at a time: a
+# cell's char, a literal's code, or Chr{x} (x read next), or neither
+type Sc is Data:
+  ScLit{c: U32}
+  ScChr{x: H.H}
+  ScNo{}
 
 # a Nat run native's argument built as Succ{..Succ{n}..} (Base's `1n+p`):
 # its layers counted, a whnf at a time, down to a literal or Zero
@@ -860,9 +877,9 @@ def nx.of(k: String) -> Nx:
       NxNo{}
 
 # a run native's shape (rx.tbl's codes): two F32s (1-16), one F32 (21-43),
-# a U32 (50), a Nat (51)
+# a String (44), a U32 (50), a Nat (51)
 def rx.kind(+c: U32) -> Nk:
-  Bool.pick(Nk, U32.is_lt(c, 20), NkF2{}, Bool.pick(Nk, U32.is_lt(c, 50), NkF1{}, Bool.pick(Nk, U32.is_eq(c, 50), NkU1{}, NkN1{})))
+  Bool.pick(Nk, U32.is_eq(c, 44), NkS1{}, Bool.pick(Nk, U32.is_lt(c, 20), NkF2{}, Bool.pick(Nk, U32.is_lt(c, 50), NkF1{}, Bool.pick(Nk, U32.is_eq(c, 50), NkU1{}, NkN1{}))))
 
 def nx.kind(o: Nx) -> Nk:
   match o:
@@ -908,7 +925,9 @@ def nl.ctr(+k: String, x: List<&2, H.H>) -> Nl:
     case Con{+t, Nil{}}:
       Bool.pick(Nl, String.eq(k, "F32"), NlW{True{}, t}, Bool.pick(Nl, String.eq(k, "U32"), NlW{False{}, t}, Bool.pick(Nl, String.eq(k, "Succ"), NlSu{t}, NlK{})))
     case Nil{}:
-      Bool.pick(Nl, String.eq(k, "Zero"), NlZe{}, NlK{})
+      Bool.pick(Nl, String.eq(k, "Zero"), NlZe{}, Bool.pick(Nl, String.eq(k, "SNil"), NlSn{}, NlK{}))
+    case Con{+c, Con{+t, Nil{}}}:
+      Bool.pick(Nl, String.eq(k, "SCon"), NlSc{c, t}, NlK{})
     case _:
       NlK{}
 
@@ -925,7 +944,7 @@ def nl.of(h: H.H) -> Nl:
     case H.HBig{v, s}:
       NlB{v}
     case H.HStr{v, s}:
-      NlK{}
+      NlStr{v}
     case _:
       NlS{}
 
@@ -947,7 +966,7 @@ def rx.tbl() -> List<&2, Ne>:
    Ne{"F32.cos", NxR{29}}, Ne{"F32.tan", NxR{30}}, Ne{"F32.asin", NxR{31}}, Ne{"F32.acos", NxR{32}},
    Ne{"F32.atan", NxR{33}}, Ne{"F32.sinh", NxR{34}}, Ne{"F32.cosh", NxR{35}}, Ne{"F32.tanh", NxR{36}},
    Ne{"F32.floor", NxR{37}}, Ne{"F32.ceil", NxR{38}}, Ne{"F32.trunc", NxR{39}},
-   Ne{"F32.to_u32", NxR{40}}, Ne{"F32.bits", NxR{41}}, Ne{"F32.show", NxR{42}},
+   Ne{"F32.to_u32", NxR{40}}, Ne{"F32.bits", NxR{41}}, Ne{"F32.show", NxR{42}}, Ne{"F32.read", NxR{44}},
    Ne{"U32.to_f32", NxR{50}}, Ne{"F32.from_nat", NxR{51}}]
 
 def h.bool(b: Bool, +s: C.Sp) -> H.H:
@@ -1219,9 +1238,56 @@ def nx.u2(o: Nx, +a: U32, +b: U32, +s: C.Sp) -> H.H:
     case _:
       H.HHol{"bendbis: a U32 native's arity", s}
 
+# F32.read at the code points cs (Rt.read): Some{the F32} or None
+def rx.s1.at(m: Maybe<&2, U32>, +s: C.Sp) -> H.H:
+  match m:
+    case Some{+u}:
+      H.HCtr{"Some", [H.HF32{u, s}], s}
+    case None{}:
+      H.HCtr{"None", Nil{}, s}
+
+def rx.s1(+cs: List<&2, U32>, +s: C.Sp) -> H.H:
+  rx.s1.at(Rt.read(cs), s)
+
+# a String argument's read so far (acc, its code points reversed), at a
+# cell's whnf: a literal's rest, the end, a cell (its char read next), or
+# stuck
+def st.ns(+acc: List<&2, U32>, l: Nl, +s: C.Sp) -> Ns:
+  match l:
+    case NlStr{+v}:
+      NsDone{rx.s1(List.append(&2, U32, List.reverse(&2, U32, acc), v), s)}
+    case NlSn{}:
+      NsDone{rx.s1(List.reverse(&2, U32, acc), s)}
+    case NlSc{c, t}:
+      NsStr{acc, c, t}
+    case NlS{}:
+      NsStuck{}
+    case _:
+      NsNo{}
+
+# a cell's char at its whnf
+def sc.of(h: H.H) -> Sc:
+  match h:
+    case H.HCtr{+k, Con{H.HU32{+c, u}, Nil{}}, s}:
+      Bool.pick(Sc, String.eq(k, "Chr"), ScLit{c}, ScNo{})
+    case H.HCtr{+k, Con{+x, Nil{}}, s}:
+      Bool.pick(Sc, String.eq(k, "Chr"), ScChr{x}, ScNo{})
+    case _:
+      ScNo{}
+
+# a Chr's code at its whnf
+def sy.of(h: H.H) -> Maybe<&2, U32>:
+  match h:
+    case H.HU32{+c, s}:
+      Some{c}
+    case _:
+      None{}
+
 # after the first read
 def nx.one.at(k: Nk, o: Nx, l: Nl, +s: C.Sp) -> Ns:
   match k l:
+    case NkS1{} l:
+      st.ns(Nil{}, l, s)
     case NkU1{} NlU{+a}:
       NsDone{nx.u1(o, a, s)}
     case NkU2{} NlU{a}:
@@ -1491,6 +1557,8 @@ def wnf.go(+fuel: Nat, +w: W, cm: Cm, md: Md, tm: H.H, +frs: List<&2, Fr>, lhs: 
           wnf.go(p, w, cm.off(), MdSu{o, v, n, s, i, a, 1n, wnf.go(p, w, cm, MdMain{}, t, Nil{}, LhNo{})}, tm, frs, lhs)
         case NsMoreM{+x}:
           wnf.go(p, w, cm.off(), MdM2{o, v, n, s, x, wnf.go(p, w, cm, MdMain{}, nx.arg(1n, frs), Nil{}, LhNo{})}, tm, frs, lhs)
+        case NsStr{+acc, c, +t}:
+          wnf.go(p, w, cm.off(), MdSc{o, v, n, s, acc, t, wnf.go(p, w, cm, MdMain{}, c, Nil{}, LhNo{})}, tm, frs, lhs)
     case 1n+p MdM2{+o, v, n, +s, +x, r}:
       match r:
         case Cx{+h, cm2}:
@@ -1507,6 +1575,32 @@ def wnf.go(+fuel: Nat, +w: W, cm: Cm, md: Md, tm: H.H, +frs: List<&2, Fr>, lhs: 
           wnf.go(p, w, cm, MdNs{su.fin(o, i, a, nl.nat(Nat.add(x, k)), s), o, v, n, s}, tm, frs, lhs)
         case SuNo{}:
           wnf.go(p, w, cm, ns.no(o, v, n), tm, frs, lhs)
+    case 1n+p MdSc{+o, v, +n, +s, +acc, +t, r}:
+      match r:
+        case Cx{+h, cm2}:
+          wnf.go(p, w, cm2, MdSd{o, v, n, s, acc, t, sc.of(h)}, tm, frs, lhs)
+    case 1n+p MdSd{+o, v, +n, +s, +acc, +t, d}:
+      match d:
+        case ScLit{+c}:
+          wnf.go(p, w, cm.off(), MdSt{o, v, n, s, c <> acc, wnf.go(p, w, cm, MdMain{}, t, Nil{}, LhNo{})}, tm, frs, lhs)
+        case ScChr{x}:
+          wnf.go(p, w, cm.off(), MdSx{o, v, n, s, acc, t, wnf.go(p, w, cm, MdMain{}, x, Nil{}, LhNo{})}, tm, frs, lhs)
+        case ScNo{}:
+          wnf.go(p, w, cm, ns.no(o, v, n), tm, frs, lhs)
+    case 1n+p MdSx{+o, v, +n, +s, +acc, +t, r}:
+      match r:
+        case Cx{+h, cm2}:
+          wnf.go(p, w, cm2, MdSy{o, v, n, s, acc, t, sy.of(h)}, tm, frs, lhs)
+    case 1n+p MdSy{+o, v, +n, +s, +acc, +t, d}:
+      match d:
+        case Some{+c}:
+          wnf.go(p, w, cm.off(), MdSt{o, v, n, s, c <> acc, wnf.go(p, w, cm, MdMain{}, t, Nil{}, LhNo{})}, tm, frs, lhs)
+        case None{}:
+          wnf.go(p, w, cm, ns.no(o, v, n), tm, frs, lhs)
+    case 1n+p MdSt{+o, v, +n, +s, +acc, r}:
+      match r:
+        case Cx{+h, cm2}:
+          wnf.go(p, w, cm2, MdNs{st.ns(acc, nl.of(h), s), o, v, n, s}, tm, frs, lhs)
     case 1n+p MdWr{+o, v, +n, +s, +i, +a, +f, +acc, +b, r}:
       match r:
         case Cx{+h, cm2}:

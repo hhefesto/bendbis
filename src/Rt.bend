@@ -1,5 +1,6 @@
 import Base
 import ../lib/F64.bend as F
+import ./Num.bend as N
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -420,3 +421,159 @@ def show(+u: U32) -> List<&2, U32>:
   +a = (u .&. 2147483647 : U32)
   +body = show.v(F.f32.view(a), a)
   Bool.pick(List<&2, U32>, Bool.and(U32.is_eq((u >> 31n : U32), 1), Bool.not(is_nan(u))), 45 <> body, body)
+
+# F32.read (comp.ts's f32_read)
+# -----------------------------
+#
+# f32_read(s) is Some(f32_round(s)) when the whole of s is, ignoring case,
+# [\t\n\v\f\r ]* [+-]? ((\d+(\.\d*)? | \.\d+)(e[+-]?\d+)? | inf(inity)? | nan),
+# else None. f32_round is the literal's rounding (Num.bend's f32.of_dec,
+# the one a literal reads with); its sign is the text's, a zero's too (-0);
+# a NaN is the one NaN (canon).
+
+def rd.is.ws(+c: U32) -> Bool:
+  Bool.or(U32.is_eq(c, 32), Bool.and(U32.is_ge(c, 9), U32.is_le(c, 13)))
+
+def rd.is.dig(+c: U32) -> Bool:
+  Bool.and(U32.is_ge(c, 48), U32.is_le(c, 57))
+
+# a letter's lower case (ASCII)
+def rd.low(+c: U32) -> U32:
+  Bool.pick(U32, Bool.and(U32.is_ge(c, 65), U32.is_le(c, 90)), (c + 32 : U32), c)
+
+def rd.hd.ws(cs: List<&2, U32>) -> Bool:
+  match cs:
+    case Con{+c, t}:
+      rd.is.ws(c)
+    case Nil{}:
+      False{}
+
+def rd.hd.dig(cs: List<&2, U32>) -> Bool:
+  match cs:
+    case Con{+c, t}:
+      rd.is.dig(c)
+    case Nil{}:
+      False{}
+
+# the text past its leading whitespace (z: it starts with some)
+def rd.ws(cs: List<&2, U32>, z: Bool) -> List<&2, U32>:
+  match cs z:
+    case Con{c, +t} True{}:
+      rd.ws(t, rd.hd.ws(t))
+    case cs _:
+      cs
+
+# the leading digits (in order) and the rest (z: it starts with one)
+def rd.span(cs: List<&2, U32>, z: Bool, acc: List<&2, U32>) -> List<&2, U32> & List<&2, U32>:
+  match cs z:
+    case Con{+c, +t} True{}:
+      rd.span(t, rd.hd.dig(t), c <> acc)
+    case cs _:
+      (List.reverse(&2, U32, acc), cs)
+
+def rd.digits(+cs: List<&2, U32>) -> List<&2, U32> & List<&2, U32>:
+  rd.span(cs, rd.hd.dig(cs), Nil{})
+
+# whether cs is w, ignoring case (w in lower case)
+def rd.word(cs: List<&2, U32>, w: List<&2, U32>) -> Bool:
+  match cs w:
+    case Nil{} Nil{}:
+      True{}
+    case Con{+c, t} Con{+d, u}:
+      Bool.and(U32.is_eq(rd.low(c), d), rd.word(t, u))
+    case _ _:
+      False{}
+
+def rd.nonempty(xs: List<&2, U32>) -> Bool:
+  match xs:
+    case Nil{}:
+      False{}
+    case Con{x, t}:
+      True{}
+
+# the value, once the text is known whole (z): rounded only then
+def rd.val(z: Bool, +i: List<&2, U32>, +f: List<&2, U32>, +neg: Bool, +x: List<&2, U32>) -> Maybe<&2, U32>:
+  match z:
+    case True{}:
+      Some{N.f32.of_dec(i, f, neg, x)}
+    case False{}:
+      None{}
+
+# the exponent's digits: at least one, and the text's end
+def rd.exp.ds(+i: List<&2, U32>, +f: List<&2, U32>, +neg: Bool, r: List<&2, U32> & List<&2, U32>) -> Maybe<&2, U32>:
+  (+x, rest) = r
+  rd.val(Bool.and(rd.nonempty(x), Bool.not(rd.nonempty(rest))), i, f, neg, x)
+
+def rd.exp.sg(+i: List<&2, U32>, +f: List<&2, U32>, cs: List<&2, U32>) -> Maybe<&2, U32>:
+  match cs:
+    case Con{45, t}:
+      rd.exp.ds(i, f, True{}, rd.digits(t))
+    case Con{43, t}:
+      rd.exp.ds(i, f, False{}, rd.digits(t))
+    case cs:
+      rd.exp.ds(i, f, False{}, rd.digits(cs))
+
+def rd.exp.at(z: Bool, +i: List<&2, U32>, +f: List<&2, U32>, t: List<&2, U32>) -> Maybe<&2, U32>:
+  match z:
+    case True{}:
+      rd.exp.sg(i, f, t)
+    case False{}:
+      None{}
+
+# after the mantissa (i, its integer digits; f, its fraction's): the end,
+# or an exponent
+def rd.exp(+i: List<&2, U32>, +f: List<&2, U32>, cs: List<&2, U32>) -> Maybe<&2, U32>:
+  match cs:
+    case Nil{}:
+      rd.val(True{}, i, f, False{}, Nil{})
+    case Con{+c, t}:
+      rd.exp.at(U32.is_eq(rd.low(c), 101), i, f, t)
+
+def rd.frac.at(z: Bool, +i: List<&2, U32>, +f: List<&2, U32>, rest: List<&2, U32>) -> Maybe<&2, U32>:
+  match z:
+    case True{}:
+      rd.exp(i, f, rest)
+    case False{}:
+      None{}
+
+def rd.frac(+i: List<&2, U32>, r: List<&2, U32> & List<&2, U32>) -> Maybe<&2, U32>:
+  (+f, rest) = r
+  rd.frac.at(Bool.or(rd.nonempty(i), rd.nonempty(f)), i, f, rest)
+
+# the mantissa: digits, then a point and digits, at least one digit in all
+def rd.mant(r: List<&2, U32> & List<&2, U32>) -> Maybe<&2, U32>:
+  (+i, rest) = r
+  match rest:
+    case Con{46, t}:
+      rd.frac(i, rd.digits(t))
+    case rest:
+      rd.frac.at(rd.nonempty(i), i, Nil{}, rest)
+
+def INF32() -> U32:
+  2139095040
+
+# the body past the sign: its positive bits (a NaN's, the one NaN)
+def rd.body(+cs: List<&2, U32>) -> Maybe<&2, U32>:
+  Bool.pick(Maybe<&2, U32>, Bool.or(rd.word(cs, [105, 110, 102]), rd.word(cs, [105, 110, 102, 105, 110, 105, 116, 121])), Some{INF32()},
+    Bool.pick(Maybe<&2, U32>, rd.word(cs, [110, 97, 110]), Some{QNAN()}, rd.mant(rd.digits(cs))))
+
+# the sign: on every value but the NaN
+def rd.sign(+neg: Bool, m: Maybe<&2, U32>) -> Maybe<&2, U32>:
+  match m:
+    case Some{+u}:
+      Some{Bool.pick(U32, Bool.and(neg, Bool.not(is_nan(u))), (u .|. 2147483648 : U32), u)}
+    case None{}:
+      None{}
+
+def rd.signed(cs: List<&2, U32>) -> Maybe<&2, U32>:
+  match cs:
+    case Con{45, t}:
+      rd.sign(True{}, rd.body(t))
+    case Con{43, t}:
+      rd.body(t)
+    case cs:
+      rd.body(cs)
+
+# F32.read on the code points cs: the F32's bits, or None
+def read(+cs: List<&2, U32>) -> Maybe<&2, U32>:
+  rd.signed(rd.ws(cs, rd.hd.ws(cs)))
