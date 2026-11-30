@@ -52,16 +52,21 @@ parallel computing in vanilla bend. Parallel computing should be the
 default"; (4) T: "Should include theorems too"; (5) F, last. "Correctness
 above all. Use Conal Elliott's denotational design."
 
-R so far (2026-11-30, `gate/runfile.sh` on upstream's 1,879 tests): 1,716
+R so far (2026-11-30, `gate/runfile.sh` on upstream's 1,879 tests): 1,752
 as upstream. The meaning of an IO program is its fold applied to a rigid
 continuation (src/Io.bend: Done, Halt, Exit, a foreign effect, or
 stuck), so running is the one interpretation of that free structure that
 answers each effect as the JS lane does, in its scheduler's order; the
 natives Base declares without a body have their meaning in src/Rt.bend
 (F32 to the bit, f32_show to the byte), and the checker's evaluation never
-uses them (its gate stays 1,880/1,880). Left: TCP/UDP, the tests' own
-.js/.c FFI (they need the C lane, C), F32.read, array limits and
-aliasing, Audio, and the speed of long loops (S).
+uses them (its gate stays 1,880/1,880). Sockets are the host's own: a
+parked operation sits in the waits beside the timers, and io_wait's end
+asks it again (the host's try_ form at 0 ms) in the waits' order; a
+connect runs in a host computation and answers on a host channel. Left:
+the tests' own .js/.c FFI (about 110; they need the C lane, C), Array's
+depth wall, open element types and @unsafe aliasing (the runtime's arrays
+are mutable, Base's meaning is not), the stack-fault trap, and the speed
+of long loops and long strings (S: 6 timeouts).
 
 ## bend and bendbis: the adjunction (the user's goal, 2026-11-27)
 
