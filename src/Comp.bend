@@ -8,6 +8,8 @@ import ./Show.bend as S
 import ./Load.bend as Ld
 import ./Cb.bend as Cb
 import ./Path.bend as Pa
+import ./Lex.bend as L
+import ./Pure.bend as P
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -208,58 +210,89 @@ def compile.book(z: Bool, lays: Bool, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, ef:
     case False{}:
       CoErr{"bendbis: the C emitter is not ported yet"}
 
-# main_pure's choice: an IO main as it is, or main's type printed (not yet
-# ported: the C lane's programs with a printable main get CoErr for now)
-def compile.io(io: Bool, pr: Bool, T: H.H, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>) -> Co:
+# what main_pure reads past the checked entries: the checker's state, the
+# parser's tables and its next file id, and Base checked
+type Pb is Data:
+  Pb{ks: K.Ks, bk: L.Bk, fid: U32, bc: V.Bc, frs: List<&2, Ld.Fr>}
+
+def pure.pb(+tl: Map<&2, W.Td>, +ct: Map<&2, W.Cr>, pb: Pb) -> P.Pr:
+  match pb:
+    case Pb{ks, bk, fid, bc, frs}:
+      P.pure(tl, ct, ks, bk, fid, bc, frs)
+
+# OUT ending in .book or .lays gets the layer gates' tables
+def out.dev(+out: String) -> Bool:
+  Bool.or(String.ends_with(out, ".book"), String.ends_with(out, ".lays"))
+
+# OUT ending in .src gets main_pure's source (the src layer gate)
+def pure.ok(z: Bool, +out: String, tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, src: String, ef: Map<&2, Cb.Ef>) -> Co:
+  match z:
+    case True{}:
+      CoOk{src}
+    case False{}:
+      compile.book(out.dev(out), String.ends_with(out, ".lays"), tl, ct, ef)
+
+def pure.co(r: P.Pr, +out: String, ef: Map<&2, Cb.Ef>) -> Co:
+  match r:
+    case P.PrOk{tl, ct, src}:
+      pure.ok(String.ends_with(out, ".src"), out, tl, ct, src, ef)
+    case P.PrErr{m}:
+      CoErr{m}
+
+# main_pure's choice: an IO main as it is, else main's type printed by the
+# show defs (src/Pure.bend), or refused
+def compile.io(io: Bool, pr: Bool, T: H.H, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>, pb: Pb) -> Co:
   match io pr:
     case False{} False{}:
       CoErr{refuse.msg(T)}
     case True{} _:
-      compile.book(Bool.or(String.ends_with(out, ".book"), String.ends_with(out, ".lays")), String.ends_with(out, ".lays"), tl, ct, ef)
-    case _ _:
-      CoErr{"bendbis: the C emitter is not ported yet"}
+      compile.book(out.dev(out), String.ends_with(out, ".lays"), tl, ct, ef)
+    case False{} True{}:
+      pure.co(pure.pb(tl, ct, pb), out, ef)
 
-def compile.runs(no_io: Bool, runs: Bool, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +T: H.H, +out: String, ef: Map<&2, Cb.Ef>) -> Co:
+def compile.runs(no_io: Bool, runs: Bool, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +T: H.H, +out: String, ef: Map<&2, Cb.Ef>, pb: Pb) -> Co:
   match no_io runs:
     case True{} _:
       CoErr{"a build needs import Base"}
     case False{} False{}:
       CoErr{"no main to run"}
     case False{} True{}:
-      compile.io(V.main.io(tl, T), printable(W.W{tl, tl, False{}}, T), T, tl, ct, out, ef)
+      compile.io(V.main.io(tl, T), printable(W.W{tl, tl, False{}}, T), T, tl, ct, out, ef, pb)
 
-def compile.owned(m: Maybe<&2, String>, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>) -> Co:
+def compile.owned(m: Maybe<&2, String>, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>, pb: Pb) -> Co:
   match m:
     case Some{e}:
       CoErr{e}
     case None{}:
-      compile.runs(K.td.is_no(W.td.get(tl, "IO")), tld.runs(W.td.get(tl, "main")), tl, ct, td.T(W.td.get(tl, "main")), out, ef)
+      compile.runs(K.td.is_no(W.td.get(tl, "IO")), tld.runs(W.td.get(tl, "main")), tl, ct, td.T(W.td.get(tl, "main")), out, ef, pb)
 
 # compile_book: main_pure (file_owned, IO, main), then the emitter
-def compile.main(+tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>) -> Co:
-  compile.owned(owned.bad(tl), tl, ct, out, ef)
+def compile.main(+tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>, pb: Pb) -> Co:
+  compile.owned(owned.bad(tl), tl, ct, out, ef, pb)
 
-def emit.ok(z: Bool, +n: U32, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>) -> V.Rn:
+def emit.ok(z: Bool, +n: U32, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>, pb: Pb) -> V.Rn:
   match z:
     case True{}:
       V.RnOut{V.out.fail(V.todo.msg(n))}
     case False{}:
-      co.rn(compile.main(tl, ct, out, ef), out)
+      co.rn(compile.main(tl, ct, out, ef, pb), out)
 
-# book_read's answer on an entry the loader read, then compile_book
-def emit.valid(r: K.KR<Unit>, +hols: U32, +fs: List<&2, K.Fi>, +out: String, ef: Map<&2, Cb.Ef>) -> V.Rn:
+# book_read's answer on an entry the loader read, then compile_book (bk,
+# fid: the loader's parser tables and next file id; bc: Base checked)
+def emit.valid(r: K.KR<Unit>, +hols: U32, +fs: List<&2, K.Fi>, +out: String, ef: Map<&2, Cb.Ef>, bk: L.Bk, fid: U32, bc: V.Bc, frs: List<&2, Ld.Fr>) -> V.Rn:
   match r:
     case K.KErr{e}:
       V.RnOut{V.out.fail(V.ek.show(fs, e))}
-    case K.KOk{v, K.Ks{tl, ct, tp, rs, g, f2, +h, el}}:
-      emit.ok(U32.is_gt((hols + h : U32), 0), (hols + h : U32), tl, ct, out, ef)
+    case K.KOk{v, +ks}:
+      +h = P.ks.hols(ks)
+      emit.ok(U32.is_gt((hols + h : U32), 0), (hols + h : U32), K.ks.tl(ks), P.ks.ct(ks), out, ef, Pb{ks, bk, fid, bc, frs})
 
 # `bend FILE -o out` (out a .c file) on an entry the loader read
 def emit.ld(+ld: Ld.Ld, +base: String, +bc: V.Bc, +out: String, ef: Map<&2, Cb.Ef>) -> V.Rn:
   +frs = List.reverse(&2, Ld.Fr, Ld.ld.files(ld))
   +bb = V.bb.frs(frs, base, V.bb.over(V.frs.has.base(frs), bc))
   +evs = V.bb.evs(bb)
-  emit.valid(V.book.valid.seq(evs, V.bb.tl(bb), bc, V.ks.of(V.bb.th(bb), V.bb.ct(bb), V.bb.fs(bb))), V.ld.hols(ld), V.bb.fs(bb), out, ef)
+  emit.valid(V.book.valid.seq(evs, V.bb.tl(bb), bc, V.ks.of(V.bb.th(bb), V.bb.ct(bb), V.bb.fs(bb))), V.ld.hols(ld), V.bb.fs(bb), out, ef, Ld.ld.bk(ld), Ld.ld.fid(ld), bc, frs)
 
 # Effect sources
 # --------------

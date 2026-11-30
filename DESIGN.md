@@ -1059,6 +1059,34 @@ constructors' nodes and each done def's fun_of lays, ret and count): as
 upstream on 706 of 913, the same 706 as file_book's tables; the other 207
 still wait for main_pure's printing main. Check gate 1,880/1,880.
 
+Status (2026-11-30, milestone 5e): main_pure (layer 6's Show,
+src/Pure.bend): a main that is not IO is walked into show defs, written
+as Bend source, parsed into the book (main renamed main.showmain), each
+show def given its real type and checked after the book (V.bv.go from
+the book's end, as book_valid(b, done)). Gate: `KIND=src gate/m5book.sh`
+against upstream's main_pure source (`BEND_DUMP3`, gate/opure.ts, inserted
+by gate/obook.sh before its parse_book): 207 of 207 as upstream, byte for
+byte. With it file_book's tables are as upstream on 913 of 913, and the
+lays on 911 (the other two, tests/reg/{const,show}_shared_layout.bend,
+are a 24-deep Choice whose lay is a DAG: the gate's text expands it to
+1.5 GB, so bendbis's dump times out; their file_book tables agree).
+
+Cells. What main_pure sees depends on bend.ts's call-by-need sharing:
+term_wnf puts each argument and let value in a cell (a Var whose value
+it overwrites with the whnf when forced, the whnf's parts in cells
+again), and term_higher reduces an App only when its head is a Lam, not a
+cell. So a field whose type is a cell lowers to its whnf once its piece
+has forced it (the show def's key changes, exists_witness gets a second
+Nat show), and a Lam taken from a forced whnf is a cell, so a Sigma's
+B(fst) stays an App reading fst (the show def takes fst erased). bendbis's
+checker runs term_wnf without cells (none of its answers depends on
+them); Pure runs ty_wnf, tele_fill and tele_open with one store (Wnf's,
+made for term_compare) from main_pure's start to its end, and reads each
+term through the store before lowering it (term_lower follows a cell to
+its value). The import aliases (_ns0, ...) are numbered by the files'
+load order with a slot for no namespace, as comp.ts's Set of the keys'
+namespaces in insertion order numbers them on these tests.
+
 **Milestone 6, GPU, then ana's training.** The CUDA lane, gated like 5 on
 the `!` tests; then ana's dense step with its bulk ops in Bend, gated on
 ana's own checks (tests/dense.bend against the tree trainer, the
