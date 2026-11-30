@@ -1051,6 +1051,14 @@ pass names them by key). Effect sources are read before the pure compile
 (Comp.emit.io: each foreign def's first .c import, from its file's
 directory; Base's frames are kept in V.Bc for that).
 
+Status (2026-11-30, milestone 5d): lays (layer 2, src/Cb.bend: lay_of
+memoized per instance key, lay_node, lay_pack, lay_pad, the WIDE cap and
+fun_of's lays and ret). Gate: `KIND=lays gate/m5book.sh` against
+upstream's `BEND_DUMP2` tables (obook.ts: each src datatype's
+constructors' nodes and each done def's fun_of lays, ret and count): as
+upstream on 706 of 913, the same 706 as file_book's tables; the other 207
+still wait for main_pure's printing main. Check gate 1,880/1,880.
+
 **Milestone 6, GPU, then ana's training.** The CUDA lane, gated like 5 on
 the `!` tests; then ana's dense step with its bulk ops in Bend, gated on
 ana's own checks (tests/dense.bend against the tree trainer, the

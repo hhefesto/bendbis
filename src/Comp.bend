@@ -185,18 +185,26 @@ def owned.bad(+tl: Map<&2, W.Td>) -> Maybe<&2, String>:
 # the C emitter on an IO main (being ported, layer by layer): for now, an
 # OUT ending in .book gets file_book's tables (gate/m5book.sh), any other
 # OUT the message that the emitter is not ported yet
-def book.co(+r: Cb.Fl, e: Maybe<&2, String>) -> Co:
+def book.dump(lays: Bool, +bk: Cb.Bk, +r: Cb.Fl) -> String:
+  match lays:
+    case True{}:
+      Cb.dump.lays(bk, r)
+    case False{}:
+      Cb.dump.fl(r)
+
+def book.co(+r: Cb.Fl, e: Maybe<&2, String>, lays: Bool, +bk: Cb.Bk) -> Co:
   match e:
     case Some{m}:
       CoErr{m}
     case None{}:
-      CoOk{Cb.dump.fl(r)}
+      CoOk{book.dump(lays, bk, r)}
 
-def compile.book(z: Bool, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, ef: Map<&2, Cb.Ef>) -> Co:
+def compile.book(z: Bool, lays: Bool, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, ef: Map<&2, Cb.Ef>) -> Co:
   match z:
     case True{}:
-      +r = Cb.file.book(Cb.bk.new(W.W{tl, tl, False{}}, ct, ef))
-      book.co(r, Cb.fl.err(r))
+      +bk = Cb.bk.new(W.W{tl, tl, False{}}, ct, ef)
+      +r = Cb.file.book(bk)
+      book.co(r, Cb.fl.err(r), lays, bk)
     case False{}:
       CoErr{"bendbis: the C emitter is not ported yet"}
 
@@ -207,7 +215,7 @@ def compile.io(io: Bool, pr: Bool, T: H.H, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>
     case False{} False{}:
       CoErr{refuse.msg(T)}
     case True{} _:
-      compile.book(String.ends_with(out, ".book"), tl, ct, ef)
+      compile.book(Bool.or(String.ends_with(out, ".book"), String.ends_with(out, ".lays")), String.ends_with(out, ".lays"), tl, ct, ef)
     case _ _:
       CoErr{"bendbis: the C emitter is not ported yet"}
 

@@ -4,6 +4,7 @@ import ./High.bend as H
 import ./Wnf.bend as W
 import ./Show.bend as S
 import ./Text.bend as T
+import ./Check.bend as K
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -120,6 +121,18 @@ def intr.of(+bk: Bk, +k: String) -> Bool:
   +t = bk.td(bk, k)
   Bool.and(Bool.and(td.base(t), Bool.not(td.foreign(t))), Bool.and(bk.is_op(bk, k), td.is.def(t)))
 
+# x kept in front of r, or dropped
+def keep.if(z: Bool, x: H.H, r: List<&2, H.H>) -> List<&2, H.H>:
+  match z:
+    case True{}:
+      x <> r
+    case False{}:
+      r
+
+# DUMMY, PROBES[0]
+def DUMMY() -> H.H:
+  H.HVar{"~", 0, C.NoSp{}}
+
 # Types
 # -----
 
@@ -228,6 +241,389 @@ def cr.n(c: Maybe<&2, W.Cr>) -> U32:
     case None{}:
       0
 
+# ctr_doms(c, xs): a constructor's live fields' types, its datatype's
+# arguments xs filled in (or its parameters left open)
+def doms.live.As(ds: List<&2, Dom>) -> List<&2, H.H>:
+  match ds:
+    case Nil{}:
+      Nil{}
+    case Con{+d, r}:
+      keep.if(dom.live(d), dom.A(d), doms.live.As(r))
+
+def ctr.doms.T(+bk: Bk, +T: H.H, xs: Maybe<&2, List<&2, H.H>>) -> H.H:
+  match xs:
+    case Some{ys}:
+      tele.fill(bk.w(bk), T, ys)
+    case None{}:
+      T
+
+def ctr.doms(+bk: Bk, c: W.Cr, xs: Maybe<&2, List<&2, H.H>>) -> List<&2, H.H>:
+  match c:
+    case W.Cr{k, +n, +T, f}:
+      doms.live.As(last.n(Dom, tu.doms(tele.unbind(bk.w(bk), ctr.doms.T(bk, T, xs))), n))
+
+def crs.doms(+bk: Bk, cs: List<&2, W.Cr>, +xs: Maybe<&2, List<&2, H.H>>) -> List<&2, H.H>:
+  match cs:
+    case Nil{}:
+      Nil{}
+    case Con{c, r}:
+      List.append(&2, H.H, ctr.doms(bk, c, xs), crs.doms(bk, r, xs))
+
+def td.crs(t: W.Td) -> List<&2, W.Cr>:
+  match t:
+    case W.TdAdt{n, g, T, cs, b}:
+      cs
+    case _:
+      Nil{}
+
+def td.is.adt(t: W.Td) -> Bool:
+  match t:
+    case W.TdAdt{n, g, T, cs, b}:
+      True{}
+    case _:
+      False{}
+
+# a datatype's own parameters (tele_unbind(tld.T).doms), none for another
+def adt.doms(+bk: Bk, t: W.Td) -> List<&2, Dom>:
+  match t:
+    case W.TdAdt{n, g, T, cs, b}:
+      tu.doms(tele.unbind(bk.w(bk), T))
+    case _:
+      Nil{}
+
+# Holds
+# -----
+
+# bend.ts's node names (an HTerm's $), as ty_tag reads them
+def h.tag(t: H.H) -> String:
+  match t:
+    case H.HVar{k, i, s}:
+      "Var"
+    case H.HVal{k, i, s, v}:
+      "Var"
+    case H.HRef{k, s, b}:
+      "Ref"
+    case H.HLet{bs, cl, s}:
+      "Let"
+    case H.HTyp{g, s}:
+      "Typ"
+    case H.HQnt{s}:
+      "Qnt"
+    case H.HQua{q, s}:
+      "Qua"
+    case H.HMin{a, b, s}:
+      "Min"
+    case H.HAll{q, k, i, A, cl, s}:
+      "All"
+    case H.HLam{k, i, cl, s, q}:
+      "Lam"
+    case H.HApp{f, x, s}:
+      "App"
+    case H.HAdt{k, x, r, s}:
+      "ADT"
+    case H.HCtr{k, x, s}:
+      "Ctr"
+    case H.HMat{k, h, m, s}:
+      "Mat"
+    case H.HEfq{s}:
+      "Efq"
+    case H.HEql{a, b, T, s}:
+      "Eql"
+    case H.HRfl{s}:
+      "Rfl"
+    case H.HRwt{e, p, f, s}:
+      "Rwt"
+    case H.HHol{k, s}:
+      "Hol"
+    case H.HAnn{x, T, s}:
+      "Ann"
+    case _:
+      "Lit"
+
+def str.in(xs: List<&2, String>, +k: String) -> Bool:
+  match xs:
+    case Nil{}:
+      False{}
+    case Con{x, r}:
+      Bool.or(String.eq(x, k), str.in(r, k))
+
+# what ty_holds seeks: a family by name, or a set of node tags (or their
+# complement)
+type Hp is Data:
+  HpFam{k: String}
+  HpTag{tags: List<&2, String>, not: Bool}
+
+def ty.is.adt(t: H.H, +k: String) -> Bool:
+  match t:
+    case H.HAdt{a, x, r, s}:
+      String.eq(a, k)
+    case _:
+      False{}
+
+def hp.hit(+p: Hp, +t: H.H) -> Bool:
+  match p:
+    case HpFam{k}:
+      ty.is.adt(t, k)
+    case HpTag{tags, not}:
+      Bool.xor(str.in(tags, h.tag(t)), not)
+
+def VALP() -> Hp:
+  HpTag{["ADT", "Qnt", "Eql"], True{}}
+
+def UMAX() -> U32:
+  4294967295
+
+# a walk's state: instances met (seen, n of them), each family's shortest
+# value keys on the path (on), and the lowest instance re-met (low)
+type Hw is Data:
+  Hw{seen: Map<&2, U32>, n: U32, on: Map<&2, List<&2, U32>>, low: U32}
+
+def hw.new() -> Hw:
+  Hw{Map.new(&2, U32), 0, Map.new(&2, List<&2, U32>), UMAX()}
+
+type Hr is Data:
+  Hr{r: Bool, bs: List<&2, Bool>, w: Hw}
+
+def hr.r(+h: Hr) -> Bool:
+  match h:
+    case Hr{r, bs, w}:
+      r
+
+def hr.bs(+h: Hr) -> List<&2, Bool>:
+  match h:
+    case Hr{r, bs, w}:
+      bs
+
+def hr.w(+h: Hr) -> Hw:
+  match h:
+    case Hr{r, bs, w}:
+      w
+
+type Hj is Data:
+  HjA{A: H.H}
+  HjT{t: H.H}
+  HjAk{hit: Bool, word: Bool, k: String, x: List<&2, H.H>}
+  HjV{K: H.H}
+  HjVt{k: H.H}
+  HjVs{ds: List<&2, Dom>, xs: List<&2, H.H>}
+  HjAny{ts: List<&2, H.H>}
+  HjAnyK{hit: Bool, ts: List<&2, H.H>}
+  HjAdt{k: String, x: List<&2, H.H>}
+  HjAdt2{k: String, x: List<&2, H.H>, vs: List<&2, Bool>}
+  HjAdt3{hit: Bool, k: String, x: List<&2, H.H>, vs: List<&2, Bool>}
+  HjAdt4{at: Maybe<&2, U32>, adt: Bool, k: String, x: List<&2, H.H>, vs: List<&2, Bool>, xs: List<&2, String>, re: Bool, ys: Maybe<&2, List<&2, U32>>, key: String}
+  HjAdt5{r: Bool, n: U32, low: U32, k: String, ys: Maybe<&2, List<&2, U32>>}
+
+# the arguments whose parameter is no value (ty_holds looks into them)
+def not.vals(xs: List<&2, H.H>, vs: List<&2, Bool>) -> List<&2, H.H>:
+  match xs vs:
+    case Con{x, r} Con{v, e}:
+      keep.if(Bool.not(v), x, not.vals(r, e))
+    case Con{x, r} Nil{}:
+      x <> not.vals(r, Nil{})
+    case Nil{} _:
+      Nil{}
+
+def key.if(z: Bool, x: H.H) -> String:
+  match z:
+    case True{}:
+      K.tkey([x])
+    case False{}:
+      ""
+
+# each argument's key if its parameter is a value, else ""
+def keys.of(xs: List<&2, H.H>, vs: List<&2, Bool>) -> List<&2, String>:
+  match xs vs:
+    case Con{x, r} Con{v, e}:
+      key.if(v, x) <> keys.of(r, e)
+    case Con{x, r} Nil{}:
+      "" <> keys.of(r, Nil{})
+    case Nil{} _:
+      Nil{}
+
+def slen(+s: String) -> U32:
+  U32.from_nat(String.length(s))
+
+# whether a value key grew past the family's on the path
+def re.go(xs: List<&2, String>, ys: List<&2, U32>) -> Bool:
+  match xs ys:
+    case Con{+x, r} Con{+y, e}:
+      Bool.or(U32.is_gt(slen(x), y), re.go(r, e))
+    case _ _:
+      False{}
+
+def re.of(+xs: List<&2, String>, ys: Maybe<&2, List<&2, U32>>) -> Bool:
+  match ys:
+    case Some{l}:
+      re.go(xs, l)
+    case None{}:
+      False{}
+
+def adt.key(+k: String, re: Bool, +xs: List<&2, String>) -> String:
+  match re:
+    case True{}:
+      k ++ "\t"
+    case False{}:
+      k ++ "\n" ++ String.join(xs, "\n")
+
+def mins.go(xs: List<&2, String>, ys: List<&2, U32>) -> List<&2, U32>:
+  match xs ys:
+    case Con{+x, r} Con{+y, e}:
+      U32.min(slen(x), y) <> mins.go(r, e)
+    case Con{+x, r} Nil{}:
+      slen(x) <> mins.go(r, Nil{})
+    case Nil{} _:
+      Nil{}
+
+def mins.of(+xs: List<&2, String>, ys: Maybe<&2, List<&2, U32>>) -> List<&2, U32>:
+  match ys:
+    case Some{l}:
+      mins.go(xs, l)
+    case None{}:
+      mins.go(xs, Nil{})
+
+def us.go(xs: List<&2, H.H>, vs: List<&2, Bool>, +re: Bool) -> List<&2, H.H>:
+  match xs vs:
+    case Con{x, r} Con{+v, e}:
+      Bool.pick(H.H, Bool.and(re, v), DUMMY(), x) <> us.go(r, e, re)
+    case Con{x, r} Nil{}:
+      x <> us.go(r, Nil{}, re)
+    case Nil{} _:
+      Nil{}
+
+def on.back(+k: String, ys: Maybe<&2, List<&2, U32>>, on: Map<&2, List<&2, U32>>) -> Map<&2, List<&2, U32>>:
+  match ys:
+    case Some{l}:
+      Map.set(&2, List<&2, U32>, on, k, l)
+    case None{}:
+      Map.del(&2, List<&2, U32>, on, k)
+
+def at.low(at: Maybe<&2, U32>, +low: U32) -> U32:
+  match at:
+    case Some{+a}:
+      U32.min(low, a)
+    case None{}:
+      low
+
+# ty_holds(A, p) (HjA) and ty_value(K) (HjV, its own walk): whether A holds
+# a type p seeks. A datatype p does not hit, other than the words, is looked
+# into per instance; once it re-enters its own family with one of its value
+# arguments grown, those count as unknown (DUMMY). (comp.ts caches an
+# answer per file only where a new walk agrees, FL.hold; bendbis walks.)
+def hold.go(+fuel: Nat, +bk: Bk, j: Hj, +p: Hp, w: Hw) -> Hr:
+  match fuel j:
+    case 0n _:
+      Hr{False{}, Nil{}, w}
+    case 1n+f HjA{A}:
+      hold.go(f, bk, HjT{ty.wnf(bk.w(bk), A)}, p, w)
+    case 1n+f HjT{H.HLam{k, i, cl, s, q}}:
+      hold.go(f, bk, HjA{W.apc(bk.real(bk), cl, DUMMY())}, p, w)
+    case 1n+f HjT{H.HAdt{+k, +x, +r, +s}}:
+      hold.go(f, bk, HjAk{hp.hit(p, H.HAdt{k, x, r, s}), Bool.or(String.eq(k, "U32"), Bool.or(String.eq(k, "F32"), String.eq(k, "Nat"))), k, x}, p, w)
+    case 1n+f HjT{t}:
+      Hr{hp.hit(p, t), Nil{}, w}
+    case 1n+f HjAk{True{}, z, k, x}:
+      Hr{True{}, Nil{}, w}
+    case 1n+f HjAk{False{}, True{}, k, x}:
+      Hr{False{}, Nil{}, w}
+    case 1n+f HjAk{False{}, False{}, k, x}:
+      hold.go(f, bk, HjAdt{k, x}, p, w)
+    case 1n+f HjV{K}:
+      hold.go(f, bk, HjVt{ty.wnf(bk.w(bk), K)}, p, w)
+    case 1n+f HjVt{H.HAll{q, k, i, A, cl, s}}:
+      hold.go(f, bk, HjV{W.apc(bk.real(bk), cl, DUMMY())}, p, w)
+    case 1n+f HjVt{k}:
+      +h = hold.go(f, bk, HjT{k}, VALP(), hw.new())
+      Hr{Bool.not(hr.r(h)), Nil{}, w}
+    case 1n+f HjVs{ds, Nil{}}:
+      Hr{False{}, Nil{}, w}
+    case 1n+f HjVs{Nil{}, Con{x, xr}}:
+      +h = hold.go(f, bk, HjVs{Nil{}, xr}, p, w)
+      Hr{False{}, False{} <> hr.bs(h), hr.w(h)}
+    case 1n+f HjVs{Con{d, dr}, Con{x, xr}}:
+      +v = hold.go(f, bk, HjV{dom.A(d)}, p, hw.new())
+      +h = hold.go(f, bk, HjVs{dr, xr}, p, w)
+      Hr{False{}, hr.r(v) <> hr.bs(h), hr.w(h)}
+    case 1n+f HjAny{Nil{}}:
+      Hr{False{}, Nil{}, w}
+    case 1n+f HjAny{Con{t, r}}:
+      +a = hold.go(f, bk, HjA{t}, p, w)
+      hold.go(f, bk, HjAnyK{hr.r(a), r}, p, hr.w(a))
+    case 1n+f HjAnyK{True{}, r}:
+      Hr{True{}, Nil{}, w}
+    case 1n+f HjAnyK{False{}, r}:
+      hold.go(f, bk, HjAny{r}, p, w)
+    case 1n+f HjAdt{+k, +x}:
+      +v = hold.go(f, bk, HjVs{adt.doms(bk, bk.td(bk, k)), x}, p, w)
+      hold.go(f, bk, HjAdt2{k, x, hr.bs(v)}, p, hr.w(v))
+    case 1n+f HjAdt2{k, +x, +vs}:
+      +a = hold.go(f, bk, HjAny{not.vals(x, vs)}, p, w)
+      hold.go(f, bk, HjAdt3{hr.r(a), k, x, vs}, p, hr.w(a))
+    case 1n+f HjAdt3{True{}, k, x, vs}:
+      Hr{True{}, Nil{}, w}
+    case 1n+f HjAdt3{False{}, +k, +x, +vs}:
+      match w:
+        case Hw{+seen, n, +on, low}:
+          +xs = keys.of(x, vs)
+          +ys = C.mp.find(List<&2, U32>, on, k)
+          +re = re.of(xs, ys)
+          +key = adt.key(k, re, xs)
+          hold.go(f, bk, HjAdt4{C.mp.find(U32, seen, key), td.is.adt(bk.td(bk, k)), k, x, vs, xs, re, ys, key}, p, Hw{seen, n, on, low})
+    case 1n+f HjAdt4{at, False{}, k, x, vs, xs, re, ys, key}:
+      match w:
+        case Hw{seen, n, on, +low}:
+          Hr{False{}, Nil{}, Hw{seen, n, on, at.low(at, low)}}
+    case 1n+f HjAdt4{Some{a}, True{}, k, x, vs, xs, re, ys, key}:
+      match w:
+        case Hw{seen, n, on, +low}:
+          Hr{False{}, Nil{}, Hw{seen, n, on, U32.min(low, a)}}
+    case 1n+f HjAdt4{None{}, True{}, +k, x, vs, +xs, re, +ys, key}:
+      match w:
+        case Hw{seen, +n, on, +low}:
+          +b = hold.go(f, bk, HjAny{crs.doms(bk, td.crs(bk.td(bk, k)), Some{us.go(x, vs, re)})}, p, Hw{Map.set(&2, U32, seen, key, n), (n + 1 : U32), Map.set(&2, List<&2, U32>, on, k, mins.of(xs, ys)), UMAX()})
+          hold.go(f, bk, HjAdt5{hr.r(b), n, low, k, ys}, p, hr.w(b))
+    case 1n+f HjAdt5{r, n0, +low0, +k, ys}:
+      match w:
+        case Hw{seen, n, on, +low}:
+          Hr{r, Nil{}, Hw{seen, n, on.back(k, ys, on), U32.min(low0, low)}}
+
+# ty_holds(A, p)
+def ty.holds(+bk: Bk, A: H.H, +p: Hp) -> Bool:
+  hr.r(hold.go(4294967295n, bk, HjA{A}, p, hw.new()))
+
+# ty_value(K)
+def ty.value(+bk: Bk, K: H.H) -> Bool:
+  hr.r(hold.go(4294967295n, bk, HjV{K}, VALP(), hw.new()))
+
+# Lays
+# ----
+
+# a word's kind: w32, w64 or a box
+type Ki is Data:
+  KW{}
+  KD{}
+  KB{}
+
+# a layout: its words' kinds, and (a datatype's) each constructor's fields'
+# layouts (Lay's arms, in order)
+type Lay is Data:
+  Lay{ks: List<&2, Ki>, am: Bool, ar: List<&2, Arm>}
+
+type Arm is Data:
+  Arm{k: String, ls: List<&2, Lay>}
+
+def W32() -> Lay:
+  Lay{[KW{}], False{}, Nil{}}
+
+def W64() -> Lay:
+  Lay{[KD{}], False{}, Nil{}}
+
+def BOX() -> Lay:
+  Lay{[KB{}], False{}, Nil{}}
+
+def WIDE() -> U32:
+  247
+
 # Probes and the file's state
 # ---------------------------
 
@@ -248,23 +644,23 @@ def op.b(+o: Op) -> H.H:
 # fun_of's answer: the parameters it takes (n), its body (h, term_higher of
 # the elaborated body), its live parameters and its lays' count
 type Fn is Data:
-  Fn{n: U32, h: Maybe<&2, H.H>, live: List<&2, Dom>, nl: U32}
+  Fn{n: U32, h: Maybe<&2, H.H>, live: List<&2, Dom>, nl: U32, lays: List<&2, Lay>, ret: Lay}
 
 def fn.nl(+f: Fn) -> U32:
   match f:
-    case Fn{n, h, live, nl}:
+    case Fn{n, h, live, nl, lays, ret}:
       nl
 
 def fn.h(+f: Fn) -> H.H:
   match f:
-    case Fn{n, h, live, nl}:
+    case Fn{n, h, live, nl, lays, ret}:
       Maybe.default(&2, H.H, h, H.HEfq{C.NoSp{}})
 
 # the file's state these layers keep: the next probe (PROBES.length), the
 # next binder tag, each tagged binder's opening (FL.opens) and fun_of's
 # answers (FL.funs)
 type St is Data:
-  St{pn: U32, tg: U32, os: Map<&2, Op>, fs: Map<&2, Fn>}
+  St{pn: U32, tg: U32, os: Map<&2, Op>, fs: Map<&2, Fn>, ls: Map<&2, Lay>, nd: Map<&2, Lay>}
 
 # A binder's identity: comp.ts keys FL.opens by the JS object; here each
 # Lam (its i, which term_lower never reads) and Let (its first binding's
@@ -274,11 +670,7 @@ def TAG() -> U32:
   2147483648
 
 def fl.st0() -> St:
-  St{1, TAG(), Map.new(&2, Op), Map.new(&2, Fn)}
-
-# DUMMY, PROBES[0]
-def DUMMY() -> H.H:
-  H.HVar{"~", 0, C.NoSp{}}
+  St{1, TAG(), Map.new(&2, Op), Map.new(&2, Fn), Map.new(&2, Lay), Map.new(&2, Lay)}
 
 # Tags
 # ----
@@ -444,23 +836,23 @@ def let.probes(bs: List<&2, H.HB>, +n: U32) -> List<&2, H.H>:
 
 def op.store(z: Bool, +key: String, +o: Op, st: St) -> OpS:
   match z st:
-    case True{} St{pn, tg, os, fs}:
-      OpS{o, St{pn, tg, Map.set(&2, Op, os, key, o), fs}}
+    case True{} St{pn, tg, os, fs, ls, nd}:
+      OpS{o, St{pn, tg, Map.set(&2, Op, os, key, o), fs, ls, nd}}
     case False{} st:
       OpS{o, st}
 
-def op.fin(+ps: List<&2, H.H>, +key: String, z: Bool, +r: Hs, +pn: U32, os: Map<&2, Op>, fs: Map<&2, Fn>) -> OpS:
-  op.store(z, key, Op{ps, hs.head(hs.hs(r))}, St{pn, hs.n(r), os, fs})
+def op.fin(+ps: List<&2, H.H>, +key: String, z: Bool, +r: Hs, +pn: U32, os: Map<&2, Op>, fs: Map<&2, Fn>, ls: Map<&2, Lay>, nd: Map<&2, Lay>) -> OpS:
+  op.store(z, key, Op{ps, hs.head(hs.hs(r))}, St{pn, hs.n(r), os, fs, ls, nd})
 
 # a binder's first opening: fresh probes, the body read on them, tagged
 def op.new(+bk: Bk, t: H.H, st: St) -> OpS:
   match t st:
-    case H.HLam{+k, +i, cl, s, q} St{+pn, +tg, os, fs}:
+    case H.HLam{+k, +i, cl, s, q} St{+pn, +tg, os, fs, ls, nd}:
       +p = probe.of(k, pn)
-      op.fin([p], U32.show(i), U32.is_ge(i, TAG()), rt.one(W.apc(bk.real(bk), cl, p), tg), (pn + 1 : U32), os, fs)
-    case H.HLet{+bs, cl, s} St{+pn, +tg, os, fs}:
+      op.fin([p], U32.show(i), U32.is_ge(i, TAG()), rt.one(W.apc(bk.real(bk), cl, p), tg), (pn + 1 : U32), os, fs, ls, nd)
+    case H.HLet{+bs, cl, s} St{+pn, +tg, os, fs, ls, nd}:
       +ps = let.probes(bs, pn)
-      op.fin(ps, U32.show(hb.tag(bs)), U32.is_ge(hb.tag(bs), TAG()), rt.one(W.apL(cl, ps), tg), (pn + U32.from_nat(List.length(&2, H.H, ps)) : U32), os, fs)
+      op.fin(ps, U32.show(hb.tag(bs)), U32.is_ge(hb.tag(bs), TAG()), rt.one(W.apL(cl, ps), tg), (pn + U32.from_nat(List.length(&2, H.H, ps)) : U32), os, fs, ls, nd)
     case t st:
       OpS{Op{Nil{}, t}, st}
 
@@ -474,8 +866,8 @@ def op.hit(+bk: Bk, t: H.H, m: Maybe<&2, Op>, st: St) -> OpS:
 # term_open: a Lam's or a Let's probes and body, opened once per binder
 def term.open(+bk: Bk, +t: H.H, st: St) -> OpS:
   match st:
-    case St{pn, tg, +os, fs}:
-      op.hit(bk, t, C.mp.find(Op, os, U32.show(bind.tag(t))), St{pn, tg, os, fs})
+    case St{pn, tg, +os, fs, ls, nd}:
+      op.hit(bk, t, C.mp.find(Op, os, U32.show(bind.tag(t))), St{pn, tg, os, fs, ls, nd})
 
 # Terms
 # -----
@@ -570,13 +962,6 @@ def cf.const(t: H.H) -> Bool:
   cf.consts(4294967295n, [ck.of(H.h.strip(t))])
 
 # ctr_flds: a constructor's live fields
-def keep.if(z: Bool, x: H.H, r: List<&2, H.H>) -> List<&2, H.H>:
-  match z:
-    case True{}:
-      x <> r
-    case False{}:
-      r
-
 def flds.keep(xs: List<&2, H.H>, ds: List<&2, Dom>) -> List<&2, H.H>:
   match xs ds:
     case Nil{} _:
@@ -595,6 +980,206 @@ def flds.of(+bk: Bk, m: Maybe<&2, W.Cr>, xs: List<&2, H.H>) -> List<&2, H.H>:
 
 def ctr.flds(+bk: Bk, +k: String, xs: List<&2, H.H>) -> List<&2, H.H>:
   flds.of(bk, bk.cr(bk, k), xs)
+
+# Lays, computed
+# --------------
+
+def lay.n(+l: Lay) -> Nat:
+  match l:
+    case Lay{ks, am, ar}:
+      List.length(&2, Ki, ks)
+
+def doms.As(ds: List<&2, Dom>) -> List<&2, H.H>:
+  match ds:
+    case Nil{}:
+      Nil{}
+    case Con{d, r}:
+      dom.A(d) <> doms.As(r)
+
+def ki.max(a: Ki, b: Ki) -> Ki:
+  match a b:
+    case KB{} _:
+      KB{}
+    case _ KB{}:
+      KB{}
+    case KD{} _:
+      KD{}
+    case _ KD{}:
+      KD{}
+    case _ _:
+      KW{}
+
+# position by position the widest (a missing word is a w32)
+def ks.max(a: List<&2, Ki>, b: List<&2, Ki>) -> List<&2, Ki>:
+  match a b:
+    case Con{x, r} Con{y, e}:
+      ki.max(x, y) <> ks.max(r, e)
+    case Nil{} b:
+      b
+    case a Nil{}:
+      a
+
+def lays.ks(ls: List<&2, Lay>) -> List<&2, Ki>:
+  match ls:
+    case Nil{}:
+      Nil{}
+    case Con{Lay{ks, am, ar}, r}:
+      List.append(&2, Ki, ks, lays.ks(r))
+
+def arms.ks(xs: List<&2, Arm>, acc: List<&2, Ki>) -> List<&2, Ki>:
+  match xs:
+    case Nil{}:
+      acc
+    case Con{Arm{k, ls}, r}:
+      arms.ks(r, ks.max(acc, lays.ks(ls)))
+
+# lay_pack: a tag word if more than one arm, then each position's widest
+def lay.pack(+xs: List<&2, Arm>) -> Lay:
+  Lay{List.append(&2, Ki, Bool.pick(List<&2, Ki>, Nat.is_gt(List.length(&2, Arm, xs), 1n), [KW{}], Nil{}), arms.ks(xs, Nil{})), True{}, xs}
+
+def lay.wide(+l: Lay) -> Lay:
+  Bool.pick(Lay, Nat.is_gt(lay.n(l), U32.to_nat(WIDE())), BOX(), l)
+
+def word.lay(+k: String) -> Maybe<&2, Lay>:
+  Bool.pick(Maybe<&2, Lay>, Bool.or(String.eq(k, "U32"), String.eq(k, "F32")), Some{W32()}, Bool.pick(Maybe<&2, Lay>, String.eq(k, "Nat"), Some{W64()}, None{}))
+
+def cr.k(+c: W.Cr) -> String:
+  match c:
+    case W.Cr{k, n, T, f}:
+      k
+
+def st.lay(+st: St, +key: String) -> Maybe<&2, Lay>:
+  match st:
+    case St{pn, tg, os, fs, ls, nd}:
+      C.mp.find(Lay, ls, key)
+
+def st.lay.set(st: St, +key: String, l: Lay) -> St:
+  match st:
+    case St{pn, tg, os, fs, ls, nd}:
+      St{pn, tg, os, fs, Map.set(&2, Lay, ls, key, l), nd}
+
+type Lr is Data:
+  Lr{l: Lay, ls: List<&2, Lay>, ar: List<&2, Arm>, st: St}
+
+def lr.l(+r: Lr) -> Lay:
+  match r:
+    case Lr{l, ls, ar, st}:
+      l
+
+def lr.ls(+r: Lr) -> List<&2, Lay>:
+  match r:
+    case Lr{l, ls, ar, st}:
+      ls
+
+def lr.ar(+r: Lr) -> List<&2, Arm>:
+  match r:
+    case Lr{l, ls, ar, st}:
+      ar
+
+def lr.st(+r: Lr) -> St:
+  match r:
+    case Lr{l, ls, ar, st}:
+      st
+
+type Lj is Data:
+  LjA{A: H.H}
+  LjT{t: H.H}
+  LjW{w: Maybe<&2, Lay>, t: H.H}
+  LjM{m: Maybe<&2, Lay>, k: String, x: List<&2, H.H>, key: String}
+  LjS{box: Bool, k: String, x: List<&2, H.H>, key: String}
+  LjL{As: List<&2, H.H>}
+  LjC{cs: List<&2, W.Cr>, x: List<&2, H.H>}
+
+# whether a datatype instance is a box before its arms: an Array, an
+# IO.OP, no datatype, or one whose fields hold itself (maybe via a family)
+def lay.boxed(+bk: Bk, +k: String) -> Bool:
+  Bool.or(Bool.or(String.eq(k, "Array"), String.eq(k, "IO.OP")), Bool.or(Bool.not(td.is.adt(bk.td(bk, k))), hr.r(hold.go(4294967295n, bk, HjAny{crs.doms(bk, td.crs(bk.td(bk, k)), None{})}, HpFam{k}, hw.new()))))
+
+# lay_of(A) (LjA), each of a list's (LjL), each constructor's arms (LjC):
+# memoized per file by the instance's key (FL.lays), a box while its own
+# arms are computed
+def lay.go(+fuel: Nat, +bk: Bk, j: Lj, +st: St) -> Lr:
+  match fuel j:
+    case 0n _:
+      Lr{BOX(), Nil{}, Nil{}, st}
+    case 1n+f LjA{A}:
+      lay.go(f, bk, LjT{ty.wnf(bk.w(bk), A)}, st)
+    case 1n+f LjT{H.HAdt{+k, x, r, s}}:
+      lay.go(f, bk, LjW{word.lay(k), H.HAdt{k, x, r, s}}, st)
+    case 1n+f LjT{t}:
+      Lr{BOX(), Nil{}, Nil{}, st}
+    case 1n+f LjW{Some{l}, t}:
+      Lr{l, Nil{}, Nil{}, st}
+    case 1n+f LjW{None{}, H.HAdt{+k, +x, +r, +s}}:
+      +key = K.tkey([H.HAdt{k, x, r, s}])
+      lay.go(f, bk, LjM{st.lay(st, key), k, x, key}, st)
+    case 1n+f LjW{None{}, t}:
+      Lr{BOX(), Nil{}, Nil{}, st}
+    case 1n+f LjM{Some{l}, k, x, key}:
+      Lr{l, Nil{}, Nil{}, st}
+    case 1n+f LjM{None{}, +k, x, key}:
+      lay.go(f, bk, LjS{lay.boxed(bk, k), k, x, key}, st)
+    case 1n+f LjS{True{}, k, x, +key}:
+      Lr{BOX(), Nil{}, Nil{}, st.lay.set(st, key, BOX())}
+    case 1n+f LjS{False{}, +k, x, +key}:
+      +a = lay.go(f, bk, LjC{td.crs(bk.td(bk, k)), x}, st.lay.set(st, key, BOX()))
+      +l = lay.wide(lay.pack(lr.ar(a)))
+      Lr{l, Nil{}, Nil{}, st.lay.set(lr.st(a), key, l)}
+    case 1n+f LjL{Nil{}}:
+      Lr{BOX(), Nil{}, Nil{}, st}
+    case 1n+f LjL{Con{A, r}}:
+      +a = lay.go(f, bk, LjA{A}, st)
+      +b = lay.go(f, bk, LjL{r}, lr.st(a))
+      Lr{BOX(), lr.l(a) <> lr.ls(b), Nil{}, lr.st(b)}
+    case 1n+f LjC{Nil{}, x}:
+      Lr{BOX(), Nil{}, Nil{}, st}
+    case 1n+f LjC{Con{+c, r}, +x}:
+      +a = lay.go(f, bk, LjL{ctr.doms(bk, c, Some{x})}, st)
+      +b = lay.go(f, bk, LjC{r, x}, lr.st(a))
+      Lr{BOX(), Nil{}, Arm{cr.k(c), lr.ls(a)} <> lr.ar(b), lr.st(b)}
+
+def lay.of(+bk: Bk, A: H.H, st: St) -> Lr:
+  lay.go(4294967295n, bk, LjA{A}, st)
+
+# a node of more than WIDE words pads to a power of two
+def pow2.go(fuel: Nat, z: Bool, +n: Nat, +p: Nat) -> Nat:
+  match fuel z:
+    case 1n+f False{}:
+      pow2.go(f, Nat.is_le(n, Nat.add(p, p)), n, Nat.add(p, p))
+    case _ _:
+      p
+
+def lay.pad(+l: Lay) -> Lay:
+  match l:
+    case Lay{+ks, am, ar}:
+      +n = List.length(&2, Ki, ks)
+      Bool.pick(Lay, Nat.is_gt(n, U32.to_nat(WIDE())), Lay{List.append(&2, Ki, ks, List.replicate(Ki, Nat.sub(pow2.go(64n, Nat.is_le(n, 1n), n, 1n), n), KW{})), am, ar}, Lay{ks, am, ar})
+
+def node.fin(+k: String, r: Lr) -> Lr:
+  match r:
+    case Lr{l, ls, ar, St{pn, tg, os, fs, lm, nd}}:
+      +x = lay.pad(lay.pack([Arm{k, ls}]))
+      Lr{x, Nil{}, Nil{}, St{pn, tg, os, fs, lm, Map.set(&2, Lay, nd, k, x)}}
+
+def cr.doms.of(+bk: Bk, m: Maybe<&2, W.Cr>) -> List<&2, H.H>:
+  match m:
+    case Some{c}:
+      ctr.doms(bk, c, None{})
+    case None{}:
+      Nil{}
+
+def node.hit(+bk: Bk, +k: String, m: Maybe<&2, Lay>, st: St) -> Lr:
+  match m:
+    case Some{l}:
+      Lr{l, Nil{}, Nil{}, st}
+    case None{}:
+      node.fin(k, lay.go(4294967295n, bk, LjL{cr.doms.of(bk, bk.cr(bk, k))}, st))
+
+# lay_node(k): a constructor's own node, once per file (FL.nodes)
+def lay.node(+bk: Bk, +k: String, st: St) -> Lr:
+  match st:
+    case St{pn, tg, os, fs, ls, +nd}:
+      node.hit(bk, k, C.mp.find(Lay, nd, k), St{pn, tg, os, fs, ls, nd})
 
 # Defs
 # ----
@@ -693,35 +1278,72 @@ def live.of(ds: List<&2, Dom>) -> List<&2, Dom>:
     case Con{+d, r}:
       keep.dom(dom.live(d), d, live.of(r))
 
-def fn.make(+n: U32, h: Maybe<&2, H.H>, +doms: List<&2, Dom>, +ffi: Bool) -> Fn:
-  +live = live.of(List.take(&2, Dom, doms, U32.to_nat(n)))
-  Fn{n, h, live, (U32.from_nat(List.length(&2, Dom, live)) + Bool.pick(U32, ffi, 1, 0) : U32)}
+def dup.lay(+l: Lay, +n: U32) -> List<&2, Lay>:
+  List.replicate(Lay, U32.to_nat(n), l)
 
-def fn.raised(+n: U32, +doms: List<&2, Dom>, +ffi: Bool, h: H.H, r: Ra) -> FnS:
+def lays.width(ls: List<&2, Lay>) -> Nat:
+  match ls:
+    case Nil{}:
+      0n
+    case Con{Lay{ks, am, ar}, r}:
+      Nat.add(List.length(&2, Ki, ks), lays.width(r))
+
+# past WIDE words in all, a lay of more than one word is a box
+def lays.cap(ls: List<&2, Lay>, +wide: Bool) -> List<&2, Lay>:
+  match ls:
+    case Nil{}:
+      Nil{}
+    case Con{+l, r}:
+      Bool.pick(Lay, Bool.and(wide, Nat.is_gt(lay.n(l), 1n)), BOX(), l) <> lays.cap(r, wide)
+
+def ret.box(+l: Lay) -> Lay:
+  Bool.pick(Lay, Nat.is_eq(lay.n(l), 0n), BOX(), l)
+
+def fn.fin(+n: U32, h: Maybe<&2, H.H>, +live: List<&2, Dom>, a: Lr, b: Lr) -> FnS:
+  match a b:
+    case Lr{la, +lsa, ara, sa} Lr{+lb, lsb, arb, sb}:
+      +ls = lays.cap(lsa, Nat.is_gt(lays.width(lsa), U32.to_nat(WIDE())))
+      FnS{Fn{n, h, live, U32.from_nat(List.length(&2, Lay, ls)), ls, ret.box(lb)}, sb}
+
+def fn.lays.at(ffi: Bool, +bk: Bk, +n: U32, h: Maybe<&2, H.H>, +live: List<&2, Dom>, +T: H.H, st: St) -> FnS:
+  match ffi:
+    case True{}:
+      +nl = (U32.from_nat(List.length(&2, Dom, live)) + 1 : U32)
+      FnS{Fn{n, h, live, nl, dup.lay(BOX(), nl), BOX()}, st}
+    case False{}:
+      +a = lay.go(4294967295n, bk, LjL{doms.As(live)}, st)
+      fn.fin(n, h, live, a, lay.go(4294967295n, bk, LjA{tele.fill(bk.w(bk), T, List.replicate(H.H, U32.to_nat(n), DUMMY()))}, lr.st(a)))
+
+# fun_of's lays: a foreign def's are boxes (one more than its live
+# parameters), another's its live parameters' and its return's
+def fn.lays(+bk: Bk, +n: U32, h: Maybe<&2, H.H>, +doms: List<&2, Dom>, +ffi: Bool, +T: H.H, st: St) -> FnS:
+  fn.lays.at(ffi, bk, n, h, live.of(List.take(&2, Dom, doms, U32.to_nat(n))), T, st)
+
+def fn.raised(+bk: Bk, +n: U32, +doms: List<&2, Dom>, +ffi: Bool, +T: H.H, h: H.H, r: Ra) -> FnS:
   match r:
     case Ra{+k, st}:
-      FnS{fn.make((n + U32.min(k, (U32.from_nat(List.length(&2, Dom, doms)) - n : U32)) : U32), Some{h}, doms, ffi), st}
+      fn.lays(bk, (n + U32.min(k, (U32.from_nat(List.length(&2, Dom, doms)) - n : U32)) : U32), Some{h}, doms, ffi, T, st)
 
-def fn.body(+bk: Bk, +n: U32, +doms: List<&2, Dom>, +ffi: Bool, h: Maybe<&2, H.H>, st: St) -> FnS:
+def fn.body(+bk: Bk, +n: U32, +doms: List<&2, Dom>, +ffi: Bool, +T: H.H, h: Maybe<&2, H.H>, st: St) -> FnS:
   match h st:
     case None{} st:
-      FnS{fn.make(n, None{}, doms, ffi), st}
-    case Some{t} St{pn, +tg, os, fs}:
+      fn.lays(bk, n, None{}, doms, ffi, T, st)
+    case Some{t} St{pn, +tg, os, fs, ls, nd}:
       +r = rt.one(t, tg)
       +b = hs.head(hs.hs(r))
-      fn.raised(n, doms, ffi, b, def.raise(4294967295n, bk, cf.strip(b), (BIAS() + n : U32), St{pn, hs.n(r), os, fs}))
+      fn.raised(bk, n, doms, ffi, T, b, def.raise(4294967295n, bk, cf.strip(b), (BIAS() + n : U32), St{pn, hs.n(r), os, fs, ls, nd}))
 
 def fn.new(+bk: Bk, t: W.Td, st: St) -> FnS:
   match t:
-    case W.TdDef{+n, x, T, v, b, u, +ffi, l, rs}:
-      fn.body(bk, n, tu.doms(tele.unbind(bk.w(bk), T)), ffi, dn.h(rs), st)
+    case W.TdDef{+n, x, +T, v, b, u, +ffi, l, rs}:
+      fn.body(bk, n, tu.doms(tele.unbind(bk.w(bk), T)), ffi, T, dn.h(rs), st)
     case _:
-      FnS{Fn{0, None{}, Nil{}, 2}, st}
+      FnS{Fn{0, None{}, Nil{}, 2, [BOX(), BOX()], BOX()}, st}
 
 def fn.store(+k: String, +r: FnS) -> FnS:
   match r:
-    case FnS{+f, St{pn, tg, os, fs}}:
-      FnS{f, St{pn, tg, os, Map.set(&2, Fn, fs, k, f)}}
+    case FnS{+f, St{pn, tg, os, fs, ls, nd}}:
+      FnS{f, St{pn, tg, os, Map.set(&2, Fn, fs, k, f), ls, nd}}
 
 def fn.hit(+bk: Bk, +k: String, m: Maybe<&2, Fn>, st: St) -> FnS:
   match m:
@@ -733,8 +1355,8 @@ def fn.hit(+bk: Bk, +k: String, m: Maybe<&2, Fn>, st: St) -> FnS:
 # fun_of(k), once per file
 def fun.of(+bk: Bk, +k: String, st: St) -> FnS:
   match st:
-    case St{pn, tg, os, +fs}:
-      fn.hit(bk, k, C.mp.find(Fn, fs, k), St{pn, tg, os, fs})
+    case St{pn, tg, os, +fs, ls, nd}:
+      fn.hit(bk, k, C.mp.find(Fn, fs, k), St{pn, tg, os, fs, ls, nd})
 
 # Spines
 # ------
@@ -851,11 +1473,11 @@ def head.T(t: W.Td, h: H.H) -> Maybe<&2, H.H>:
     case _:
       ty.ann(h)
 
-def head.qs(+bk: Bk, T: Maybe<&2, H.H>, +napps: Nat) -> List<&2, Dom>:
-  match T:
-    case Some{A}:
-      Bool.pick(List<&2, Dom>, Nat.is_eq(napps, 0n), Nil{}, tu.doms(tele.unbind(bk.w(bk), A)))
-    case None{}:
+def head.qs(+bk: Bk, T: Maybe<&2, H.H>, z: Bool) -> List<&2, Dom>:
+  match T z:
+    case Some{A} False{}:
+      tu.doms(tele.unbind(bk.w(bk), A))
+    case _ _:
       Nil{}
 
 # the head as a callee: a Ref to a def that runs and is no intrinsic
@@ -917,7 +1539,7 @@ def sp.st(dk: Maybe<&2, String>, r: FnS, st: St) -> St:
 def sp.of(+bk: Bk, u: Uw, +st: St) -> SpS:
   match u:
     case Uw{+h, +c, +apps}:
-      +lv = apps.live(apps, head.qs(bk, head.T(bk.td(bk, head.name(c)), h), List.length(&2, H.H, apps)))
+      +lv = apps.live(apps, head.qs(bk, head.T(bk.td(bk, head.name(c)), h), List.is_empty(&2, H.H, apps)))
       +all = apps.xs(apps)
       +args = args.of(all, lv)
       +dk = head.def(bk, c)
@@ -1803,3 +2425,108 @@ def fl.err(+r: Fl) -> Maybe<&2, String>:
   match r:
     case Fl{Fb{srcs, dm, fr, bq, bangs, sites, Fx{effs, em, fids, e}}, st}:
       e
+
+# milestone 5's lays gate: each src datatype's constructors' nodes
+# (lay_node), then each live def's fun_of (n, lays, ret), in FL.srcs's order
+def ki.s(k: Ki) -> String:
+  match k:
+    case KW{}:
+      "w"
+    case KD{}:
+      "W"
+    case KB{}:
+      "b"
+
+def ks.s(ks: List<&2, Ki>) -> String:
+  match ks:
+    case Nil{}:
+      ""
+    case Con{k, r}:
+      ki.s(k) ++ ks.s(r)
+
+type Sj is Data:
+  SjL{l: Lay}
+  SjA{ar: List<&2, Arm>, first: Bool}
+  SjLs{ls: List<&2, Lay>, first: Bool}
+
+def lay.s.go(+fuel: Nat, j: Sj) -> String:
+  match fuel j:
+    case 0n _:
+      ""
+    case 1n+f SjL{Lay{ks, True{}, ar}}:
+      ks.s(ks) ++ "{" ++ lay.s.go(f, SjA{ar, True{}}) ++ "}"
+    case 1n+f SjL{Lay{ks, False{}, ar}}:
+      ks.s(ks)
+    case 1n+f SjA{Nil{}, z}:
+      ""
+    case 1n+f SjA{Con{Arm{k, ls}, r}, z}:
+      Bool.pick(String, z, "", ";") ++ k ++ ":" ++ lay.s.go(f, SjLs{ls, True{}}) ++ lay.s.go(f, SjA{r, False{}})
+    case 1n+f SjLs{Nil{}, z}:
+      ""
+    case 1n+f SjLs{Con{l, r}, z}:
+      Bool.pick(String, z, "", "|") ++ lay.s.go(f, SjL{l}) ++ lay.s.go(f, SjLs{r, False{}})
+
+def lay.s(l: Lay) -> String:
+  lay.s.go(4294967295n, SjL{l})
+
+def lays.s(ls: List<&2, Lay>) -> String:
+  lay.s.go(4294967295n, SjLs{ls, True{}})
+
+type D2 is Data:
+  D2{txt: String, st: St}
+
+def d2.txt(+r: D2) -> String:
+  match r:
+    case D2{t, st}:
+      t
+
+def d2.st(+r: D2) -> St:
+  match r:
+    case D2{t, st}:
+      st
+
+def d2.nodes(+bk: Bk, cs: List<&2, W.Cr>, st: St) -> D2:
+  match cs:
+    case Nil{}:
+      D2{"", st}
+    case Con{W.Cr{+k, n, T, f}, r}:
+      +a = lay.node(bk, k, st)
+      +b = d2.nodes(bk, r, lr.st(a))
+      D2{"node " ++ k ++ " " ++ lay.s(lr.l(a)) ++ "\n" ++ d2.txt(b), d2.st(b)}
+
+def d2.srcs(+bk: Bk, ks: List<&2, String>, st: St) -> D2:
+  match ks:
+    case Nil{}:
+      D2{"", st}
+    case Con{+k, r}:
+      +a = d2.nodes(bk, td.crs(bk.td(bk, k)), st)
+      +b = d2.srcs(bk, r, d2.st(a))
+      D2{d2.txt(a) ++ d2.txt(b), d2.st(b)}
+
+def fn.s(+k: String, f: Fn) -> String:
+  match f:
+    case Fn{n, h, live, nl, lays, ret}:
+      "fun " ++ k ++ " " ++ U32.show(n) ++ " " ++ lays.s(lays) ++ " -> " ++ lay.s(ret) ++ "\n"
+
+def d2.fun(z: Bool, +bk: Bk, +k: String, st: St) -> D2:
+  match z:
+    case True{}:
+      +a = fun.of(bk, k, st)
+      D2{fn.s(k, fns.f(a)), fns.st(a)}
+    case False{}:
+      D2{"", st}
+
+def d2.funs(+bk: Bk, ks: List<&2, String>, st: St) -> D2:
+  match ks:
+    case Nil{}:
+      D2{"", st}
+    case Con{+k, r}:
+      +a = d2.fun(td.done(bk.td(bk, k)), bk, k, st)
+      +b = d2.funs(bk, r, d2.st(a))
+      D2{d2.txt(a) ++ d2.txt(b), d2.st(b)}
+
+def dump.lays(+bk: Bk, r: Fl) -> String:
+  match r:
+    case Fl{Fb{+srcs, dm, fr, bq, bangs, sites, fx}, st}:
+      +a = d2.srcs(bk, os.list(srcs), st)
+      d2.txt(a) ++ d2.txt(d2.funs(bk, os.list(srcs), d2.st(a)))

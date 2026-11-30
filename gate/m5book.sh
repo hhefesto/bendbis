@@ -2,7 +2,8 @@
 # m5book.sh BIN SECS LIST ODIR OUTDIR: milestone 5's file_book gate over
 # LIST, P at a time (default 8), each by bbook.sh: one line a file in
 # OUTDIR/gate.txt (same, DIFF, TIMEOUT, or NONE where upstream emits no C),
-# then the tally. OUTDIR must be new; ODIR keeps upstream's tables.
+# then the tally (KIND: book or lays, as bbook.sh). OUTDIR must be new;
+# ODIR keeps upstream's tables.
 set -u
 bin=$1; secs=$2; list=$3; od=$4; out=$5
 [ -e "$out" ] && { echo "m5book.sh: $out exists: name a new OUTDIR" >&2; exit 2; }
