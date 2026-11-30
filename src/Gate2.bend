@@ -9,6 +9,7 @@ import ./Gate.bend as G
 import ./Check.bend as K
 import ./Valid.bend as V
 import ./Io.bend as Io
+import ./Comp.bend as Cp
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -37,44 +38,52 @@ def base.prep(r: Ld.LR, +bp: String) -> Pb:
     case Ld.LErr{e}:
       PbErr{"bendbis: Base did not parse:\n" ++ E.Err.show(e)}
 
-# --check-only's verdict, or a run (`bend FILE`)
-def mode.ld(run: Bool, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> V.Rn:
-  match run:
-    case True{}:
-      V.run.ld(ld, bp, bc)
-    case False{}:
-      V.RnOut{V.check.ld(ld, bp, bc)}
+# what a file is read for: --check-only's verdict, a run (`bend FILE`),
+# or C (`bend FILE -o X.c`, milestone 5)
+type Act is Data:
+  ActChk{}
+  ActRun{}
+  ActC{out: String}
 
-def proof.fin(z: Bool, run: Bool, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> V.Rn:
+def mode.ld(act: Act, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> V.Rn:
+  match act:
+    case ActRun{}:
+      V.run.ld(ld, bp, bc)
+    case ActChk{}:
+      V.RnOut{V.check.ld(ld, bp, bc)}
+    case ActC{out}:
+      Cp.emit.ld(ld, bp, bc, out)
+
+def proof.fin(z: Bool, act: Act, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> V.Rn:
   match z:
     case True{}:
       V.RnOut{V.out.fail("Error: PROOF.bend must import ./LAWS.bend")}
     case False{}:
-      mode.ld(run, ld, bp, bc)
+      mode.ld(act, ld, bp, bc)
 
 # main.ts's book_read: a PROOF.bend beside a LAWS.bend imports it
-def proof.at(z: Bool, run: Bool, +ld: Ld.Ld, +real: String, +bp: String, +bc: V.Bc) -> IO(V.Rn):
+def proof.at(z: Bool, act: Act, +ld: Ld.Ld, +real: String, +bp: String, +bc: V.Bc) -> IO(V.Rn):
   match z:
     case False{}:
-      IO.pure(V.Rn, mode.ld(run, ld, bp, bc))
+      IO.pure(V.Rn, mode.ld(act, ld, bp, bc))
     case True{}:
       +laws = Pa.p.dir(real) ++ "LAWS.bend"
       do IO<V.Rn>:
         mb : Maybe<&2, List<&2, U32>> <- Ld.slurp(laws)
-        return proof.fin(Bool.and(Maybe.is_some(&2, List<&2, U32>, mb), Nat.is_eq(Ld.ld.seen(laws, ld), 0n)), run, ld, bp, bc)
+        return proof.fin(Bool.and(Maybe.is_some(&2, List<&2, U32>, mb), Nat.is_eq(Ld.ld.seen(laws, ld), 0n)), act, ld, bp, bc)
 
-def check.got(r: Ld.LR, run: Bool, +real: String, +bp: String, +bc: V.Bc) -> IO(V.Rn):
+def check.got(r: Ld.LR, act: Act, +real: String, +bp: String, +bc: V.Bc) -> IO(V.Rn):
   match r:
     case Ld.LErr{e}:
       IO.pure(V.Rn, V.RnOut{V.out.fail(E.Err.show(e))})
     case Ld.LOk{ld}:
-      proof.at(String.eq(Pa.p.base(real), "PROOF.bend"), run, ld, real, bp, bc)
+      proof.at(String.eq(Pa.p.base(real), "PROOF.bend"), act, ld, real, bp, bc)
 
 # `bend f` (run) or `bend f --check-only`, f at real
-def entry.rn(run: Bool, +f: String, +real: String, +bp: String, base: L.Bk, +lib: String, +bc: V.Bc) -> IO(V.Rn):
+def entry.rn(act: Act, +f: String, +real: String, +bp: String, base: L.Bk, +lib: String, +bc: V.Bc) -> IO(V.Rn):
   do IO<V.Rn>:
     r : Ld.LR <- Ld.load.par(f, real, Ld.ld.entry(bp, base, lib))
-    check.got(r, run, real, bp, bc)
+    check.got(r, act, real, bp, bc)
 
 def rn.out(r: V.Rn) -> V.Out:
   match r:
@@ -82,11 +91,13 @@ def rn.out(r: V.Rn) -> V.Out:
       o
     case V.RnIo{w, m}:
       V.Out{"bendbis: a check gave a run\n", True{}, 2}
+    case V.RnFile{p, t}:
+      V.Out{"bendbis: a check gave a file\n", True{}, 2}
 
 # `bend f --check-only`, f at real
 def check.entry(+f: String, +real: String, +bp: String, base: L.Bk, +lib: String, +bc: V.Bc) -> IO(V.Out):
   do IO<V.Out>:
-    r : V.Rn <- entry.rn(False{}, f, real, bp, base, lib, bc)
+    r : V.Rn <- entry.rn(ActChk{}, f, real, bp, base, lib, bc)
     return rn.out(r)
 # s less its last "\n" (IO.print_err adds one)
 def chomp.rev(s: String) -> String:
@@ -110,6 +121,25 @@ def out.say(o: V.Out) -> IO(Unit):
         IO.write(txt)
         IO.exit(rc)
 
+def file.put.end(e: Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
+  match e:
+    case Done{u}:
+      IO.exit(0)
+    case Fail{x}:
+      IO.die(Unit, 1, "bendbis: a write failed")
+
+def file.put.fin(r: File & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
+  (f, e) = r
+  IO.bind(Unit, Unit, File.close(f), u => file.put.end(e))
+
+# writeFileSync(out, text)
+def file.put(r: Result<&1, &1, U32 & String, File>, +p: String, t: String) -> IO(Unit):
+  match r:
+    case Fail{e}:
+      IO.die(Unit, 1, "bendbis: cannot open " ++ p)
+    case Done{f}:
+      IO.bind(File & Result<&1, &1, U32 & String, Unit>, Unit, File.write(f, t), file.put.fin)
+
 # a run's answer: its text and exit code, or an IO program to run
 def rn.say(r: V.Rn) -> IO(Unit):
   match r:
@@ -119,14 +149,16 @@ def rn.say(r: V.Rn) -> IO(Unit):
       do IO<Unit>:
         +rc : U32 <- Io.run(w, m)
         IO.exit(rc)
+    case V.RnFile{+p, t}:
+      IO.bind(Result<&1, &1, U32 & String, File>, Unit, File.open(p, "w"), r => file.put(r, p, t))
 
-def check.main.at(p: Pb, run: Bool, +f: String, +real: String, +bp: String, +lib: String) -> IO(Unit):
+def check.main.at(p: Pb, act: Act, +f: String, +real: String, +bp: String, +lib: String) -> IO(Unit):
   match p:
     case PbErr{m}:
       IO.die(Unit, 2, m)
     case PbOk{bk, bc}:
       do IO<Unit>:
-        r : V.Rn <- entry.rn(run, f, real, bp, bk, lib, bc)
+        r : V.Rn <- entry.rn(act, f, real, bp, bk, lib, bc)
         rn.say(r)
 
 def is.need(r: Ld.LR) -> Bool:
@@ -136,24 +168,24 @@ def is.need(r: Ld.LR) -> Bool:
     case _:
       False{}
 
-def check.main.r(z: Bool, run: Bool, r: Ld.LR, +f: String, +real: String, +bp: String, +lib: String) -> IO(Unit):
+def check.main.r(z: Bool, act: Act, r: Ld.LR, +f: String, +real: String, +bp: String, +lib: String) -> IO(Unit):
   match z:
     case True{}:
       do IO<Unit>:
         br : Ld.LR <- Ld.base.load(bp, lib)
-        check.main.at(base.prep(br, bp), run, f, real, bp, lib)
+        check.main.at(base.prep(br, bp), act, f, real, bp, lib)
     case False{}:
       do IO<Unit>:
-        o : V.Rn <- check.got(r, run, real, bp, V.bc.nil())
+        o : V.Rn <- check.got(r, act, real, bp, V.bc.nil())
         rn.say(o)
 
 # bendbis FILE --check-only, or bendbis FILE (a run): the entry read first
 # with no Base, Base read and checked only when a file imports it
-def check.main(run: Bool, +f: String, +cwd: String, +bp: String, +lib: String) -> IO(Unit):
+def check.main(act: Act, +f: String, +cwd: String, +bp: String, +lib: String) -> IO(Unit):
   +real = Pa.p.resolve(cwd, f)
   do IO<Unit>:
     +r : Ld.LR <- Ld.load.par(f, real, Ld.ld.entry("", L.bk.nil(), lib))
-    check.main.r(is.need(r), run, r, f, real, bp, lib)
+    check.main.r(is.need(r), act, r, f, real, bp, lib)
 
 # The gate
 # --------

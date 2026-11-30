@@ -1212,6 +1212,7 @@ def check.ld(+ld: Ld.Ld, +base: String, +bc: Bc) -> Out:
 type Rn is Data:
   RnOut{o: Out}
   RnIo{w: W.W, m: H.H}
+  RnFile{path: String, text: String}
 
 # IO(A), exactly one argument: comp.ts's io_base takes the head's args
 def io.one(t: H.H) -> Bool:

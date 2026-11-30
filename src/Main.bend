@@ -183,10 +183,10 @@ def main.blocks(fs: List<String>) -> IO(Unit):
     case _:
       IO.die(Unit, 2, USAGE())
 
-def main.check(run: Bool, +f: String, c: Cfg) -> IO(Unit):
+def main.check(act: G2.Act, +f: String, c: Cfg) -> IO(Unit):
   match c:
     case Cfg{cwd, bp, lib}:
-      G2.check.main(run, f, cwd, bp, lib)
+      G2.check.main(act, f, cwd, bp, lib)
 
 def main.gate2(fs: List<String>, c: Cfg) -> IO(Unit):
   match fs c:
@@ -209,19 +209,30 @@ def main.cmd(k: Nat, +f: String, fs: List<String>, c: Cfg) -> IO(Unit):
     case 5n:
       main.lower(fs, c)
     case _:
-      main.check(True{}, f, c)
+      main.check(G2.ActRun{}, f, c)
 
 def main.two(z: Bool, +f: String, +o: String, c: Cfg) -> IO(Unit):
   match z:
     case True{}:
-      main.check(False{}, f, c)
+      main.check(G2.ActChk{}, f, c)
     case False{}:
       main.cmd(main.code(f), f, [o], c)
+
+# `bendbis FILE -o OUT` (milestone 5: OUT a .c file), else a command with
+# two arguments
+def main.three(z: Bool, +f: String, +o: String, +out: String, c: Cfg) -> IO(Unit):
+  match z:
+    case True{}:
+      main.check(G2.ActC{out}, f, c)
+    case False{}:
+      main.cmd(main.code(f), f, [o, out], c)
 
 def main.go(args: List<String>, c: Cfg) -> IO(Unit):
   match args:
     case Con{+f, Con{+o, Nil{}}}:
       main.two(String.eq(o, "--check-only"), f, o, c)
+    case Con{+f, Con{+o, Con{+out, Nil{}}}}:
+      main.three(String.eq(o, "-o"), f, o, out, c)
     case Con{+cmd, fs}:
       main.cmd(main.code(cmd), cmd, fs, c)
     case Nil{}:
