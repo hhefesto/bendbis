@@ -971,6 +971,46 @@ bendbis's interpreted run prints its `#|` lines, as upstream's does.
 **Milestone 5, C.** bendbis emits C for each runnable test; built with
 clang and run, it prints the test's `#|` lines (upstream's `c` lane).
 
+Milestone 5's gate (2026-12-01): `gate/cfile.sh` on the 1,037 tests of
+upstream's C lane (gates/test.ts's: `import Base`, a `main`, no `.js`-only
+effect, not a failing test; `gate/clane.sh` lists them), against `bend
+FILE -o X.c` saved by `gate/cup1.sh`: the C text, stdout, stderr and exit
+code, byte for byte. Upstream emits C for most and refuses the rest (exit
+1: main's type cannot be printed, and the like), which bendbis must refuse
+with the same message. The smallest C file is 75,920 bytes, nearly all of
+it comp.ts's runtime (`runtime_c`, 2,827 lines): a constant text with four
+holes (the tables, the spins, the segments, the effect sources) and 31
+`CID(k)`/`FID(k)` names that `c_ids` resolves per file. `lib/runtime_c.txt`
+holds it, NUL at each hole, as upstream's `runtime_c("\0", "\0", "\0",
+"\0")` evaluates it (the flake's `runtime-c` package rebuilds it from the
+pinned sources, and `gate/runtime_c.sh` checks the two agree).
+
+The port of comp.ts's C half (lines 1-2818 but the JS lane), its design:
+
+- **Terms.** comp.ts works on bend.ts's HTerms, types and terms alike;
+  bendbis's are High.bend's H, the same shapes. comp.ts keys some caches
+  by an object's identity: a binder's opening (FL.opens: each Lam or Let
+  opened once, its parameters fresh probes numbered in the order opened),
+  and a call's fold (FL.folds). In bendbis a term the compiler opens
+  carries its identity in HLam's `i` (and the first binding's `i` of an
+  HLet), which term_lower never reads: each H the compiler makes or gets
+  from opening a closure is tagged, every binder in it outside a closure
+  getting a fresh id, as each JS object made there is new. Probes are
+  numbered as comp.ts's PROBES (1 up, DUMMY 0), in the same lazy order,
+  so the one place a probe's number is read as a parameter's position
+  (facts_hot's `doms[w.i]`) answers as upstream. A binder the compiler
+  builds already open (arm_self, let_open) is High's ClO{p, b}: its
+  probe and body; applied to a term it substitutes.
+- **State.** comp.ts's FL (38 tables) and Scope are records threaded
+  through every step; its closures (fact_when's callbacks, unit bodies)
+  are data, run by one dispatcher.
+- **Recursion.** Bend has no mutual recursion: each group of comp.ts's
+  mutually recursive functions is one def over a job type, as Check.bend
+  does bend.ts's checker.
+- **Order.** Names (`name_local`, `name_id`), static image slots, tables
+  and facts depend on the order comp.ts does things in, so the port keeps
+  that order, call for call.
+
 **Milestone 6, GPU, then ana's training.** The CUDA lane, gated like 5 on
 the `!` tests; then ana's dense step with its bulk ops in Bend, gated on
 ana's own checks (tests/dense.bend against the tree trainer, the

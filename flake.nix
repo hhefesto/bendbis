@@ -49,9 +49,23 @@
           export PATH=${pkgs.clang}/bin:$PATH
           exec ${pkgs.bun}/bin/bun ${bend-src}/bend2/main.ts "$@"
         '';
+      # comp.ts's C runtime with its four holes a NUL each (lib/runtime_c.txt
+      # is this file; gate/runtime_c.sh checks they agree)
+      runtimeCFor =
+        pkgs:
+        pkgs.runCommand "runtime-c" { nativeBuildInputs = [ pkgs.bun ]; } ''
+          export HOME=$TMPDIR
+          mkdir src
+          cp -r ${bend-src}/bend2 src/bend2
+          chmod -R u+w src
+          printf '\nexport const RUNTIME_C_HOLES = runtime_c("\\0", "\\0", "\\0", "\\0");\n' >> src/bend2/comp.ts
+          cp ${./nix/runtime_c.ts} src/runtime_c.ts
+          BEND_NO_TELEMETRY=1 bun src/runtime_c.ts $out
+        '';
     in
     {
       packages = forAllSystems (pkgs: {
+        runtime-c = runtimeCFor pkgs;
         bend = bendFor pkgs;
         lean4 = leanFor pkgs;
         bendtt = bendttFor pkgs;
