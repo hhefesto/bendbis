@@ -6,6 +6,8 @@ import ./Check.bend as K
 import ./Valid.bend as V
 import ./Show.bend as S
 import ./Load.bend as Ld
+import ./Cb.bend as Cb
+import ./Path.bend as Pa
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -30,65 +32,6 @@ def co.rn(r: Co, +out: String) -> V.Rn:
     case CoErr{m}:
       V.RnOut{V.Out{"Error: " ++ m ++ "\n", True{}, 1}}
 
-# Types
-# -----
-
-# ty_wnf: term_wnf, and a rewrite's body
-def ty.wnf.go(fuel: Nat, +w: W.W, t: H.H) -> H.H:
-  match fuel t:
-    case 0n t:
-      t
-    case 1n+f H.HRwt{e, p, b, s}:
-      ty.wnf.go(f, w, W.wnf(w, b))
-    case 1n+f t:
-      t
-
-def ty.wnf(+w: W.W, t: H.H) -> H.H:
-  ty.wnf.go(4294967295n, w, W.wnf(w, t))
-
-# a telescope's next binder: tele_open
-type To is Data:
-  ToAll{q: C.Q, k: String, A: H.H, cl: H.Cl}
-  ToEnd{ret: H.H}
-
-def tele.open.at(r: H.H) -> To:
-  match r:
-    case H.HAll{q, k, i, A, cl, s}:
-      ToAll{q, k, A, cl}
-    case r:
-      ToEnd{r}
-
-def tele.open(+w: W.W, t: H.H) -> To:
-  tele.open.at(W.wnf(w, t))
-
-# tele_fill: each argument for the next binder (o: the binder, once open)
-def tele.fill.go(fuel: Nat, +w: W.W, +T: H.H, xs: List<&2, H.H>, o: Maybe<&2, To>) -> H.H:
-  match fuel xs o:
-    case _ Nil{} _:
-      T
-    case 0n Con{x, r} _:
-      T
-    case 1n+f Con{x, r} None{}:
-      tele.fill.go(f, w, T, Con{x, r}, Some{tele.open(w, T)})
-    case 1n+f Con{x, r} Some{ToAll{q, k, A, cl}}:
-      tele.fill.go(f, w, W.apc(W.w.real(w), cl, x), r, None{})
-    case 1n+f Con{x, r} Some{ToEnd{t}}:
-      t
-
-def tele.fill(+w: W.W, T: H.H, xs: List<&2, H.H>) -> H.H:
-  tele.fill.go(4294967295n, w, T, xs, None{})
-
-# a binder of a telescope: its quantity, name and type
-type Dom is Data:
-  Dom{q: C.Q, k: String, A: H.H}
-
-def dom.live(d: Dom) -> Bool:
-  match d:
-    case Dom{C.QN{}, k, A}:
-      False{}
-    case _:
-      True{}
-
 # Show
 # ----
 
@@ -101,27 +44,23 @@ def MARK() -> U32:
 
 # a constructor's binders once its datatype's arguments fill it: the
 # fields, each a variable MARK + n (main_pure's fields)
-def ctr.doms.go(fuel: Nat, +w: W.W, o: To, +n: U32, acc: List<&2, Dom>) -> List<&2, Dom>:
+def ctr.doms.go(fuel: Nat, +w: W.W, o: Cb.To, +n: U32, acc: List<&2, Cb.Dom>) -> List<&2, Cb.Dom>:
   match fuel o:
     case 0n _:
-      List.reverse(&2, Dom, acc)
-    case 1n+f ToAll{q, +k, A, cl}:
-      ctr.doms.go(f, w, tele.open(w, W.apc(W.w.real(w), cl, H.HVar{k, (MARK() + n : U32), C.NoSp{}})), (n + 1 : U32), Dom{q, k, A} <> acc)
-    case 1n+f ToEnd{r}:
-      List.reverse(&2, Dom, acc)
-
-# the last n of xs
-def last.n(-A: Data, +xs: List<&2, A>, +n: U32) -> List<&2, A>:
-  List.drop(&2, A, xs, (List.length(&2, A, xs) - U32.to_nat(n) : Nat))
+      List.reverse(&2, Cb.Dom, acc)
+    case 1n+f Cb.ToAll{q, +k, A, cl}:
+      ctr.doms.go(f, w, Cb.tele.open(w, W.apc(W.w.real(w), cl, H.HVar{k, (MARK() + n : U32), C.NoSp{}})), (n + 1 : U32), Cb.Dom{q, k, A} <> acc)
+    case 1n+f Cb.ToEnd{r}:
+      List.reverse(&2, Cb.Dom, acc)
 
 # a field list's types, or None if one is erased (main_pure refuses it)
-def flds.tys(ds: List<&2, Dom>, acc: List<&2, H.H>) -> Maybe<&2, List<&2, H.H>>:
+def flds.tys(ds: List<&2, Cb.Dom>, acc: List<&2, H.H>) -> Maybe<&2, List<&2, H.H>>:
   match ds:
     case Nil{}:
       Some{acc}
-    case Con{Dom{C.QN{}, k, A}, r}:
+    case Con{Cb.Dom{C.QN{}, k, A}, r}:
       None{}
-    case Con{Dom{q, k, A}, r}:
+    case Con{Cb.Dom{q, k, A}, r}:
       flds.tys(r, A <> acc)
 
 # the field types of each constructor of a datatype (its arguments xs), or
@@ -133,7 +72,7 @@ def ctrs.tys(+w: W.W, cs: List<&2, W.Cr>, cur: Maybe<&2, List<&2, H.H>>, +xs: Li
     case Nil{} Some{ts}:
       Some{List.append(&2, H.H, ts, acc)}
     case Con{W.Cr{k, n, T, f}, r} Some{ts}:
-      ctrs.tys(w, r, flds.tys(last.n(Dom, ctr.doms.go(4294967295n, w, tele.open(w, tele.fill(w, T, xs)), 0, Nil{}), n), Nil{}), xs, List.append(&2, H.H, ts, acc))
+      ctrs.tys(w, r, flds.tys(Cb.last.n(Cb.Dom, ctr.doms.go(4294967295n, w, Cb.tele.open(w, Cb.tele.fill(w, T, xs)), 0, Nil{}), n), Nil{}), xs, List.append(&2, H.H, ts, acc))
 
 def is.word(+k: String) -> Bool:
   Bool.or(Bool.or(String.eq(k, "U32"), String.eq(k, "F32")), Bool.or(Bool.or(String.eq(k, "Nat"), String.eq(k, "Char")), String.eq(k, "String")))
@@ -165,7 +104,7 @@ def printable.go(fuel: Nat, +w: W.W, js: List<&2, Pi>, +seen: Map<&2, Bool>) -> 
     case _ Nil{}:
       True{}
     case 1n+f Con{PiT{t}, r}:
-      printable.go(f, w, PiU{ty.wnf(w, t)} <> r, seen)
+      printable.go(f, w, PiU{Cb.ty.wnf(w, t)} <> r, seen)
     case 1n+f Con{PiU{u}, r}:
       match u:
         case H.HEql{a, b, A, s}:
@@ -243,53 +182,146 @@ def owned.find(+tl: Map<&2, W.Td>, ks: List<&2, String>) -> Maybe<&2, String>:
 def owned.bad(+tl: Map<&2, W.Td>) -> Maybe<&2, String>:
   owned.find(tl, OWNED())
 
+# the C emitter on an IO main (being ported, layer by layer): for now, an
+# OUT ending in .book gets file_book's tables (gate/m5book.sh), any other
+# OUT the message that the emitter is not ported yet
+def book.co(+r: Cb.Fl, e: Maybe<&2, String>) -> Co:
+  match e:
+    case Some{m}:
+      CoErr{m}
+    case None{}:
+      CoOk{Cb.dump.fl(r)}
+
+def compile.book(z: Bool, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, ef: Map<&2, Cb.Ef>) -> Co:
+  match z:
+    case True{}:
+      +r = Cb.file.book(Cb.bk.new(W.W{tl, tl, False{}}, ct, ef))
+      book.co(r, Cb.fl.err(r))
+    case False{}:
+      CoErr{"bendbis: the C emitter is not ported yet"}
+
 # main_pure's choice: an IO main as it is, or main's type printed (not yet
 # ported: the C lane's programs with a printable main get CoErr for now)
-def compile.io(io: Bool, pr: Bool, T: H.H) -> Co:
+def compile.io(io: Bool, pr: Bool, T: H.H, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>) -> Co:
   match io pr:
     case False{} False{}:
       CoErr{refuse.msg(T)}
+    case True{} _:
+      compile.book(String.ends_with(out, ".book"), tl, ct, ef)
     case _ _:
       CoErr{"bendbis: the C emitter is not ported yet"}
 
-def compile.runs(no_io: Bool, runs: Bool, +tl: Map<&2, W.Td>, +T: H.H) -> Co:
+def compile.runs(no_io: Bool, runs: Bool, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +T: H.H, +out: String, ef: Map<&2, Cb.Ef>) -> Co:
   match no_io runs:
     case True{} _:
       CoErr{"a build needs import Base"}
     case False{} False{}:
       CoErr{"no main to run"}
     case False{} True{}:
-      compile.io(V.main.io(tl, T), printable(W.W{tl, tl, False{}}, T), T)
+      compile.io(V.main.io(tl, T), printable(W.W{tl, tl, False{}}, T), T, tl, ct, out, ef)
 
-def compile.owned(m: Maybe<&2, String>, +tl: Map<&2, W.Td>) -> Co:
+def compile.owned(m: Maybe<&2, String>, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>) -> Co:
   match m:
     case Some{e}:
       CoErr{e}
     case None{}:
-      compile.runs(K.td.is_no(W.td.get(tl, "IO")), tld.runs(W.td.get(tl, "main")), tl, td.T(W.td.get(tl, "main")))
+      compile.runs(K.td.is_no(W.td.get(tl, "IO")), tld.runs(W.td.get(tl, "main")), tl, ct, td.T(W.td.get(tl, "main")), out, ef)
 
 # compile_book: main_pure (file_owned, IO, main), then the emitter
-def compile.main(+tl: Map<&2, W.Td>) -> Co:
-  compile.owned(owned.bad(tl), tl)
+def compile.main(+tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>) -> Co:
+  compile.owned(owned.bad(tl), tl, ct, out, ef)
 
-def emit.ok(z: Bool, +n: U32, +tl: Map<&2, W.Td>, +out: String) -> V.Rn:
+def emit.ok(z: Bool, +n: U32, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, +out: String, ef: Map<&2, Cb.Ef>) -> V.Rn:
   match z:
     case True{}:
       V.RnOut{V.out.fail(V.todo.msg(n))}
     case False{}:
-      co.rn(compile.main(tl), out)
+      co.rn(compile.main(tl, ct, out, ef), out)
 
 # book_read's answer on an entry the loader read, then compile_book
-def emit.valid(r: K.KR<Unit>, +hols: U32, +fs: List<&2, K.Fi>, +out: String) -> V.Rn:
+def emit.valid(r: K.KR<Unit>, +hols: U32, +fs: List<&2, K.Fi>, +out: String, ef: Map<&2, Cb.Ef>) -> V.Rn:
   match r:
     case K.KErr{e}:
       V.RnOut{V.out.fail(V.ek.show(fs, e))}
     case K.KOk{v, K.Ks{tl, ct, tp, rs, g, f2, +h, el}}:
-      emit.ok(U32.is_gt((hols + h : U32), 0), (hols + h : U32), tl, out)
+      emit.ok(U32.is_gt((hols + h : U32), 0), (hols + h : U32), tl, ct, out, ef)
 
 # `bend FILE -o out` (out a .c file) on an entry the loader read
-def emit.ld(+ld: Ld.Ld, +base: String, +bc: V.Bc, +out: String) -> V.Rn:
+def emit.ld(+ld: Ld.Ld, +base: String, +bc: V.Bc, +out: String, ef: Map<&2, Cb.Ef>) -> V.Rn:
   +frs = List.reverse(&2, Ld.Fr, Ld.ld.files(ld))
   +bb = V.bb.frs(frs, base, V.bb.over(V.frs.has.base(frs), bc))
   +evs = V.bb.evs(bb)
-  emit.valid(V.book.valid(evs, V.bb.tl(bb), bc, V.ks.of(V.bb.th(bb), V.bb.ct(bb), V.bb.fs(bb))), V.ld.hols(ld), V.bb.fs(bb), out)
+  emit.valid(V.book.valid.seq(evs, V.bb.tl(bb), bc, V.ks.of(V.bb.th(bb), V.bb.ct(bb), V.bb.fs(bb))), V.ld.hols(ld), V.bb.fs(bb), out, ef)
+
+# Effect sources
+# --------------
+# effect_src reads a foreign def's C source (its first .c import, from the
+# declaring file's directory) as file_book meets it; bendbis reads them all
+# first (Base's from Base's frames, kept in V.Bc), then compiles purely
+
+type Fe is Data:
+  Fe{k: String, path: String, m: String}
+
+def imp.cls(xs: List<&2, String>) -> Bool:
+  match xs:
+    case Con{x, r}:
+      String.ends_with(x, ".c")
+    case Nil{}:
+      False{}
+
+def imp.go(xs: List<&2, String>, z: Bool) -> Maybe<&2, String>:
+  match xs z:
+    case Con{x, r} True{}:
+      Some{x}
+    case Con{x, +r} False{}:
+      imp.go(r, imp.cls(r))
+    case Nil{} _:
+      None{}
+
+def imp.c(+xs: List<&2, String>) -> Maybe<&2, String>:
+  imp.go(xs, imp.cls(xs))
+
+def fe.of(m: Maybe<&2, String>, +k: String, +dir: String, +ns: String, acc: List<&2, Fe>) -> List<&2, Fe>:
+  match m:
+    case Some{p}:
+      Fe{k, Pa.p.resolve(dir, p), ns} <> acc
+    case None{}:
+      acc
+
+def fe.ds(ds: List<&2, C.Dcl>, +dir: String, +ns: String, acc: List<&2, Fe>) -> List<&2, Fe>:
+  match ds:
+    case Nil{}:
+      acc
+    case Con{C.DDef{+k, n, x, T, v, u, ffi, l, fl}, r}:
+      fe.ds(r, dir, ns, fe.of(imp.c(ffi), k, dir, ns, acc))
+    case Con{d, r}:
+      fe.ds(r, dir, ns, acc)
+
+def fe.fr(z: Bool, ds: List<&2, C.Dcl>, +p: String, +ns: String, acc: List<&2, Fe>) -> List<&2, Fe>:
+  match z:
+    case True{}:
+      acc
+    case False{}:
+      fe.ds(ds, Pa.p.dir(p), ns, acc)
+
+def fe.frs(frs: List<&2, Ld.Fr>, acc: List<&2, Fe>) -> List<&2, Fe>:
+  match frs:
+    case Nil{}:
+      acc
+    case Con{Ld.Fr{+p, +ns, al, ds, txt, fid}, r}:
+      fe.frs(r, fe.fr(String.is_empty(p), ds, p, ns, acc))
+
+def fe.read(fs: List<&2, Fe>, m: Map<&2, Cb.Ef>) -> IO(Map<&2, Cb.Ef>):
+  match fs:
+    case Nil{}:
+      IO.pure(Map<&2, Cb.Ef>, m)
+    case Con{Fe{+k, +path, +ns}, r}:
+      do IO<Map<&2, Cb.Ef>>:
+        s : Maybe<&2, List<&2, U32>> <- Ld.slurp(path)
+        fe.read(r, Map.set(&2, Cb.Ef, m, k, Cb.Ef{path, ns, s}))
+
+# `bend FILE -o out`: the effect sources read, then emit.ld
+def emit.io(+ld: Ld.Ld, +base: String, +bc: V.Bc, +out: String) -> IO(V.Rn):
+  do IO<V.Rn>:
+    ef : Map<&2, Cb.Ef> <- fe.read(fe.frs(List.append(&2, Ld.Fr, V.bc.bf(bc), Ld.ld.files(ld)), Nil{}), Map.new(&2, Cb.Ef))
+    return emit.ld(ld, base, bc, out, ef)

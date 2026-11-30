@@ -1027,6 +1027,30 @@ main_pure's refusal of a main whose type cannot be printed. Gate: 124 of
 1,037 as upstream (every refusal); the 913 programs upstream compiles wait
 for layers 1-8.
 
+Layer gates. The C text is one string at the end of everything, so each
+layer is also gated on its own: `gate/obook.sh` copies upstream's bend2
+and has its compile_book write its FL tables after a step (`BEND_DUMP`;
+`gate/obook.ts`, inserted after file_book), and `gate/m5book.sh` (per file
+`gate/bbook.sh`) compares bendbis's same tables, written by `bendbis FILE
+-o OUT.book` (an OUT ending in .book; a development output, not upstream's),
+byte for byte.
+
+Status (2026-11-30, milestone 5c): file_book (src/Cb.bend: the book, types
+and telescopes, probes, term_force/strip/const/spine/kids/uses, fun_of and
+def_raise, ty_srcs, effect_src with c_ids's scan, the walk): FL.srcs in
+order (a flat def's deps), FL.bangs and FL.sites as upstream on 706 of the
+913 (every C-lane program whose main is IO); the other 207 need main_pure's
+printing main (layer 6). Binder identity: comp.ts opens each Lam and Let
+object once (FL.opens), numbering probes in that order; bendbis tags each
+binder the compiler meets outside a closure (HLam's i, an HLet's first
+binding's i, from 2^31 up) when term_higher or an opening makes it, and
+keeps each tagged binder's opening, so probes are numbered as upstream's.
+The C path checks the book in order (book.valid.seq), so a template's
+instances are named k~0, k~1, ... as bend.ts names them (the parallel
+pass names them by key). Effect sources are read before the pure compile
+(Comp.emit.io: each foreign def's first .c import, from its file's
+directory; Base's frames are kept in V.Bc for that).
+
 **Milestone 6, GPU, then ana's training.** The CUDA lane, gated like 5 on
 the `!` tests; then ana's dense step with its bulk ops in Bend, gated on
 ana's own checks (tests/dense.bend against the tree trainer, the

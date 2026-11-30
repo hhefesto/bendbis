@@ -401,16 +401,16 @@ def bv.base(fin: Map<&2, W.Td>, tp: Map<&2, Map<&2, String>>) -> K.K(Unit):
 
 # Base, checked: its entries and instances, and its templates' instances
 type Bc is Data:
-  Bc{th: Map<&2, W.Td>, ct: Map<&2, W.Cr>, fin: Map<&2, W.Td>, tp: Map<&2, Map<&2, String>>, fi: List<&2, K.Fi>}
+  Bc{th: Map<&2, W.Td>, ct: Map<&2, W.Cr>, fin: Map<&2, W.Td>, tp: Map<&2, Map<&2, String>>, fi: List<&2, K.Fi>, bf: List<&2, Ld.Fr>}
 
 def bc.fin(b: Bc) -> Map<&2, W.Td>:
   match b:
-    case Bc{th, ct, fin, tp, fi}:
+    case Bc{th, ct, fin, tp, fi, bf}:
       fin
 
 def bc.tp(b: Bc) -> Map<&2, Map<&2, String>>:
   match b:
-    case Bc{th, ct, fin, tp, fi}:
+    case Bc{th, ct, fin, tp, fi, bf}:
       tp
 
 def bv.go(evs: List<&2, Ev>, +i: U32, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc) -> K.K(Unit):
@@ -780,7 +780,7 @@ def book.valid(+evs: List<&2, Ev>, tl: Map<&2, W.Td>, bc: Bc) -> K.K(Unit):
   st => bv.par(evs, last.go(evs, 0, Map.new(&2, U32)), tl, bc, st)
 
 def bc.nil() -> Bc:
-  Bc{Map.new(&2, W.Td), Map.new(&2, W.Cr), Map.new(&2, W.Td), Map.new(&2, Map<&2, String>), Nil{}}
+  Bc{Map.new(&2, W.Td), Map.new(&2, W.Cr), Map.new(&2, W.Td), Map.new(&2, Map<&2, String>), Nil{}, Nil{}}
 
 def ks.of(tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, fs: List<&2, K.Fi>) -> K.Ks:
   K.Ks{tl, ct, Map.new(&2, Map<&2, String>), Map.new(&2, Bool), 0, fs, 0, W.el.nil()}
@@ -790,17 +790,17 @@ type Br is Data:
   BrOk{bc: Bc}
   BrErr{e: K.Ek, fs: List<&2, K.Fi>}
 
-def base.got(r: K.KR<Unit>, +bb: Bb) -> Br:
+def base.got(r: K.KR<Unit>, +bb: Bb, bf: List<&2, Ld.Fr>) -> Br:
   match r:
     case K.KOk{v, K.Ks{tl, ct, tp, rs, g, fs, hols, el}}:
-      BrOk{Bc{bb.th(bb), bb.ct(bb), tl, tp, bb.fs(bb)}}
+      BrOk{Bc{bb.th(bb), bb.ct(bb), tl, tp, bb.fs(bb), bf}}
     case K.KErr{e}:
       BrErr{e, bb.fs(bb)}
 
 # Base's book, checked once
-def base.check(frs: List<&2, Ld.Fr>, +base: String) -> Br:
+def base.check(+frs: List<&2, Ld.Fr>, +base: String) -> Br:
   +bb = bb.frs(List.reverse(&2, Ld.Fr, frs), base, bb.nil())
-  base.got(book.valid.seq(bb.evs(bb), bb.tl(bb), bc.nil(), ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb))), bb)
+  base.got(book.valid.seq(bb.evs(bb), bb.tl(bb), bc.nil(), ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb))), bb, frs)
 
 # book_promises
 # -------------
@@ -1163,17 +1163,22 @@ def has.base(evs: List<&2, Ev>) -> Bool:
 
 def bc.th(b: Bc) -> Map<&2, W.Td>:
   match b:
-    case Bc{th, ct, fin, tp, fi}:
+    case Bc{th, ct, fin, tp, fi, bf}:
       th
 
 def bc.ct(b: Bc) -> Map<&2, W.Cr>:
   match b:
-    case Bc{th, ct, fin, tp, fi}:
+    case Bc{th, ct, fin, tp, fi, bf}:
       ct
+
+def bc.bf(b: Bc) -> List<&2, Ld.Fr>:
+  match b:
+    case Bc{th, ct, fin, tp, fi, bf}:
+      bf
 
 def bc.fi(b: Bc) -> List<&2, K.Fi>:
   match b:
-    case Bc{th, ct, fin, tp, fi}:
+    case Bc{th, ct, fin, tp, fi, bf}:
       fi
 
 # the book an entry's files make: Base's declarations first where Base is

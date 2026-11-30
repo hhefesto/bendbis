@@ -45,19 +45,19 @@ type Act is Data:
   ActRun{}
   ActC{out: String}
 
-def mode.ld(act: Act, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> V.Rn:
+def mode.ld(act: Act, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> IO(V.Rn):
   match act:
     case ActRun{}:
-      V.run.ld(ld, bp, bc)
+      IO.pure(V.Rn, V.run.ld(ld, bp, bc))
     case ActChk{}:
-      V.RnOut{V.check.ld(ld, bp, bc)}
+      IO.pure(V.Rn, V.RnOut{V.check.ld(ld, bp, bc)})
     case ActC{out}:
-      Cp.emit.ld(ld, bp, bc, out)
+      Cp.emit.io(ld, bp, bc, out)
 
-def proof.fin(z: Bool, act: Act, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> V.Rn:
+def proof.fin(z: Bool, act: Act, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> IO(V.Rn):
   match z:
     case True{}:
-      V.RnOut{V.out.fail("Error: PROOF.bend must import ./LAWS.bend")}
+      IO.pure(V.Rn, V.RnOut{V.out.fail("Error: PROOF.bend must import ./LAWS.bend")})
     case False{}:
       mode.ld(act, ld, bp, bc)
 
@@ -65,12 +65,12 @@ def proof.fin(z: Bool, act: Act, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> V.Rn:
 def proof.at(z: Bool, act: Act, +ld: Ld.Ld, +real: String, +bp: String, +bc: V.Bc) -> IO(V.Rn):
   match z:
     case False{}:
-      IO.pure(V.Rn, mode.ld(act, ld, bp, bc))
+      mode.ld(act, ld, bp, bc)
     case True{}:
       +laws = Pa.p.dir(real) ++ "LAWS.bend"
       do IO<V.Rn>:
         mb : Maybe<&2, List<&2, U32>> <- Ld.slurp(laws)
-        return proof.fin(Bool.and(Maybe.is_some(&2, List<&2, U32>, mb), Nat.is_eq(Ld.ld.seen(laws, ld), 0n)), act, ld, bp, bc)
+        proof.fin(Bool.and(Maybe.is_some(&2, List<&2, U32>, mb), Nat.is_eq(Ld.ld.seen(laws, ld), 0n)), act, ld, bp, bc)
 
 def check.got(r: Ld.LR, act: Act, +real: String, +bp: String, +bc: V.Bc) -> IO(V.Rn):
   match r:
