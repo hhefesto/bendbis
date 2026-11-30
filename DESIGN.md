@@ -1010,6 +1010,22 @@ The port of comp.ts's C half (lines 1-2818 but the JS lane), its design:
 - **Order.** Names (`name_local`, `name_id`), static image slots, tables
   and facts depend on the order comp.ts does things in, so the port keeps
   that order, call for call.
+- **Layers.** comp.ts's functions fall in layers that call only downward,
+  so each layer is its own module and only a layer's own mutual recursion
+  needs a job type: (1) types: ty_wnf, tele_*, ctr_doms, ty_holds with
+  ty_value (one def), ty_srcs; (2) lays: lay_of, lay_node, lay_pack,
+  lay_holds, lay_eq; (3) defs: fun_of, def_raise, brw_of; (4) terms:
+  term_spine, term_kids, term_any, term_uses, loop_of, flat_of, call_eta;
+  (5) the file: file_book, effect_src, facts_hot with facts_ctr; (6) Show
+  (main_pure) and ANF; (7) the emitter (Emit to Compile), one job machine
+  as Check.bend's ck.go; (8) c_ids and the runtime's text.
+
+Status (2026-11-30, milestone 5b): `bendbis FILE -o X.c` reads and checks
+the file as `bend` does (a check's failure, byte for byte), then
+compile_book's start (src/Comp.bend): file_owned, IO and main, and
+main_pure's refusal of a main whose type cannot be printed. Gate: 124 of
+1,037 as upstream (every refusal); the 913 programs upstream compiles wait
+for layers 1-8.
 
 **Milestone 6, GPU, then ana's training.** The CUDA lane, gated like 5 on
 the `!` tests; then ana's dense step with its bulk ops in Bend, gated on
