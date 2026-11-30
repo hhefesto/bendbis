@@ -1109,7 +1109,7 @@ def obs.show(+w: W.W, +fl: S.Fl, +exp: String, o: Maybe<&2, K.Ex>, +n: U32, +rb:
 def ek.show(+fs: List<&2, K.Fi>, e: K.Ek) -> String:
   match e:
     case K.Ek{+bk, +ctx, +exp, obs, +spn, dn, nte, g}:
-      +w : W.W = W.W{bk, bk}
+      +w : W.W = W.W{bk, bk, False{}}
       +fl = K.sp.fl(fs, spn)
       +bnd = K.cx.scope(ctx)
       +n = U32.from_nat(List.length(&2, String, bnd))
@@ -1221,7 +1221,7 @@ def io.one(t: H.H) -> Bool:
 def main.io.at(z: Bool, +tl: Map<&2, W.Td>, +io: W.Td, T: H.H) -> Bool:
   match z:
     case True{}:
-      io.one(W.wnf(W.W{Map.set(&2, W.Td, tl, "IO", td.hide(io)), tl}, T))
+      io.one(W.wnf(W.W{Map.set(&2, W.Td, tl, "IO", td.hide(io)), tl, False{}}, T))
     case False{}:
       False{}
 
@@ -1231,12 +1231,12 @@ def main.io(+tl: Map<&2, W.Td>, T: H.H) -> Bool:
   main.io.at(Bool.and(K.td.is_def(io), K.td.b(io)), tl, io, T)
 
 def run.pure(+tl: Map<&2, W.Td>, v: H.H) -> Rn:
-  RnOut{Out{S.term.show(S.NoFl{}, W.snfl(W.W{tl, tl}, v, 0), 0, Nil{}) ++ "\n", False{}, 0}}
+  RnOut{Out{S.term.show(S.NoFl{}, W.snfl(W.W{tl, tl, False{}}, v, 0), 0, Nil{}) ++ "\n", False{}, 0}}
 
 def run.val(z: Bool, +tl: Map<&2, W.Td>, v: H.H) -> Rn:
   match z:
     case True{}:
-      RnIo{W.W{tl, tl}, v}
+      RnIo{W.W{tl, tl, True{}}, v}
     case False{}:
       run.pure(tl, v)
 

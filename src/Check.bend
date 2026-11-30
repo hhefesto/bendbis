@@ -569,7 +569,7 @@ def K.tl() -> K(Map<&2, W.Td>):
 def K.w.go(st: Ks) -> KR<W.W>:
   match st:
     case Ks{+tl, ct, tp, rs, g, fs, hols}:
-      KOk{W.W{tl, tl}, Ks{tl, ct, tp, rs, g, fs, hols}}
+      KOk{W.W{tl, tl, False{}}, Ks{tl, ct, tp, rs, g, fs, hols}}
 
 def K.w() -> K(W.W):
   st => K.w.go(st)
@@ -1605,7 +1605,7 @@ def ctr.find.adt(z: Bool, +tl: Map<&2, W.Td>, +tw: H.H, +k: String, +n: U32) -> 
       CfNo{}
 
 def ctr.find(+tl: Map<&2, W.Td>, +ty: H.H, +k: String, +n: U32) -> CF:
-  +tw : H.H = W.wnf(W.W{tl, tl}, ty)
+  +tw : H.H = W.wnf(W.W{tl, tl, False{}}, ty)
   ctr.find.adt(h.is_adt(tw), tl, tw, k, n)
 
 def cf.ok(c: CF) -> Bool:
@@ -1640,7 +1640,7 @@ def khead.at(z: Bool, t: H.H, ctx: Cx, dn: Maybe<&2, String>, s: C.Sp, st: Ks) -
 def khead.go(+tel: H.H, +ctx: Cx, +dn: Maybe<&2, String>, +s: C.Sp, st: Ks) -> KR<H.H>:
   match st:
     case Ks{+tl, ct, tp, rs, g, fs, hols}:
-      +t : H.H = W.wnf(W.W{tl, tl}, tel)
+      +t : H.H = W.wnf(W.W{tl, tl, False{}}, tel)
       khead.at(h.is_all(t), t, ctx, dn, s, Ks{tl, ct, tp, rs, g, fs, hols})
 
 def khead(+tel: H.H, +ctx: Cx, +dn: Maybe<&2, String>, +s: C.Sp) -> K(H.H):
@@ -2110,7 +2110,7 @@ def ck.any.at(z: Bool, +xi: KV, +tm: H.H, +lhs: Lhs, +ty: H.H, +g: U32, +ctx: Cx
     case True{}:
       KOk{VU{kv.us(xi), kv.es(xi)}, st}
     case False{}:
-      K.err(KV, ctx, ExH{ty}, Some{ExH{kv.ty(xi)}}, H.h.s(tm), Some{lhs.dn(lhs)}, any.note(W.W{tl, tl}, tl, kv.es(xi), kv.ty(xi), ty, tm), g, st)
+      K.err(KV, ctx, ExH{ty}, Some{ExH{kv.ty(xi)}}, H.h.s(tm), Some{lhs.dn(lhs)}, any.note(W.W{tl, tl, False{}}, tl, kv.es(xi), kv.ty(xi), ty, tm), g, st)
 
 # infer-app: the function type's whnf, none while a ~ argument is pending
 def app.fw(z: Bool, +fi: KV, +tl: Map<&2, W.Td>) -> Maybe<&2, H.H>:
@@ -2118,7 +2118,7 @@ def app.fw(z: Bool, +fi: KV, +tl: Map<&2, W.Td>) -> Maybe<&2, H.H>:
     case True{}:
       None{}
     case False{}:
-      Some{W.wnf(W.W{tl, tl}, kv.ty(fi))}
+      Some{W.wnf(W.W{tl, tl, False{}}, kv.ty(fi))}
 
 # a case's goal: the motive at the constructor, or (with fields) its first
 # field's binder, the rest in a ClMat
@@ -2283,7 +2283,7 @@ def ck.go(+fuel: Nat, j: KJ, kr: KR<KV>) -> KR<KV>:
     # term_check (the term matched in the case, as term_infer)
     # check-lam
     case 1n+p JChk{+lhs, H.HLam{+k, i, +cl, +s, lq}, +qt, +ty, +g, +ctx, +d} KOk{_, Ks{+tl, k1, k2, k3, k4, k5, k6}}:
-      ck.go(p, FLam1{W.wnf(W.W{tl, tl}, ty), tl, k, cl, s, lq, lhs, qt, ty, g, ctx, d}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
+      ck.go(p, FLam1{W.wnf(W.W{tl, tl, False{}}, ty), tl, k, cl, s, lq, lhs, qt, ty, g, ctx, d}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
     # check-let
     case 1n+p JChk{+lhs, H.HLet{+bs, +cl, +s}, +qt, +ty, +g, +ctx, +d} KOk{_, st}:
       ck.go(p, JLet{bs, 0, UsTip{}, ctx, bs, cl, s, lhs, qt, ty, g, ctx, d}, KOk{VN{}, st})
@@ -2342,7 +2342,7 @@ def ck.go(+fuel: Nat, j: KJ, kr: KR<KV>) -> KR<KV>:
       KOk{VU{kv.us(tc), EsNo{}}, ks.ref(ty, st)}
 
     case 1n+p JLit{+lk, +tm, +lhs, +qt, +ty, +g, +ctx, +d} KOk{_, Ks{+tl, k1, k2, k3, k4, k5, k6}}:
-      ck.go(p, FLit{lit.ok(W.wnf(W.W{tl, tl}, ty), lk, tl), tm, lhs, qt, ty, g, ctx, d}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
+      ck.go(p, FLit{lit.ok(W.wnf(W.W{tl, tl, False{}}, ty), lk, tl), tm, lhs, qt, ty, g, ctx, d}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
     case 1n+p FLit{True{}, tm, lhs, qt, +ty, g, ctx, d} KOk{_, st}:
       KOk{VU{UsTip{}, EsNo{}}, ks.ref(ty, st)}
     case 1n+p FLit{False{}, +tm, +lhs, +qt, +ty, +g, +ctx, +d} KOk{_, st}:
@@ -2350,7 +2350,7 @@ def ck.go(+fuel: Nat, j: KJ, kr: KR<KV>) -> KR<KV>:
 
     # (the goal's whnf twice: one matched, one kept whole)
     case 1n+p JMat{+tm, +s, +lhs, +qt, +ty, +g, +ctx, +d} KOk{_, Ks{+tl, k1, k2, k3, k4, k5, k6}}:
-      +tw = W.wnf(W.W{tl, tl}, ty)
+      +tw = W.wnf(W.W{tl, tl, False{}}, ty)
       ck.go(p, FMat1{tw, tw, tl, tm, s, lhs, qt, ty, g, ctx, d}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
     # a - scrutinee in a live region
     case 1n+p FMat1{H.HAll{C.QN{}, ak, ai, aA, acl, asp}, tw, tl0, tm, +s, +lhs, C.QL{}, ty, g, +ctx, d} KOk{_, st}:
@@ -2358,7 +2358,7 @@ def ck.go(+fuel: Nat, j: KJ, kr: KR<KV>) -> KR<KV>:
     case 1n+p FMat1{H.HAll{C.QN{}, ak, ai, aA, acl, asp}, tw, tl0, tm, +s, +lhs, C.QM{}, ty, g, +ctx, d} KOk{_, st}:
       K.err(KV, ctx, ExS{"a live scrutinee (a - scrutinee matches only in a dead region)"}, None{}, s, Some{lhs.dn(lhs)}, None{}, 0, st)
     case 1n+p FMat1{H.HAll{aq, ak, ai, aA, acl, asp}, +tw, +tl0, +tm, +s, +lhs, +qt, +ty, +g, +ctx, +d} KOk{_, st}:
-      +aw = W.wnf(W.W{tl0, tl0}, aA)
+      +aw = W.wnf(W.W{tl0, tl0, False{}}, aA)
       ck.go(p, FMat2{aw, aw, tl0, tw, tm, s, lhs, qt, ty, ctx, d}, KOk{VN{}, st})
     case 1n+p FMat1{tw0, tw, tl0, tm, +s, +lhs, qt, +ty, +g, +ctx, d} KOk{_, st}:
       K.err(KV, ctx, ExH{ty}, Some{ExS{"non-inferrable term"}}, s, Some{lhs.dn(lhs)}, None{}, g, st)
@@ -2402,7 +2402,7 @@ def ck.go(+fuel: Nat, j: KJ, kr: KR<KV>) -> KR<KV>:
     case 1n+p JAny{+tm, +lhs, +qt, +ty, +g, +ctx, +d} KOk{_, st}:
       ck.go(p, FAny{tm, lhs, ty, g, ctx, d}, ck.go(p, JInf{lhs, tm, qt, ctx, d, Nil{}}, KOk{VN{}, st}))
     case 1n+p FAny{+tm, +lhs, +ty, +g, +ctx, +d} KOk{+xi, Ks{+tl, k1, k2, k3, k4, k5, k6}}:
-      ck.any.at(W.compare(False{}, W.W{tl, tl}, kv.ty(xi), ty, d), xi, tm, lhs, ty, g, ctx, tl, Ks{tl, k1, k2, k3, k4, k5, k6})
+      ck.any.at(W.compare(False{}, W.W{tl, tl, False{}}, kv.ty(xi), ty, d), xi, tm, lhs, ty, g, ctx, tl, Ks{tl, k1, k2, k3, k4, k5, k6})
 
     # check-let, binding by binding (each value in the outer context)
     case 1n+p JLet{Nil{}, +j, +us, +fctx, +all, +cl, +s, +lhs, +qt, +ty, +g, +ctx, +d} KOk{_, st}:
@@ -2422,7 +2422,7 @@ def ck.go(+fuel: Nat, j: KJ, kr: KR<KV>) -> KR<KV>:
     case 1n+p JTele{lhs, tel, Nil{}, qt, ctx, d, s, us} KOk{_, st}:
       KOk{VT{us, tel}, st}
     case 1n+p JTele{+lhs, tel, Con{+x, rest}, +qt, +ctx, +d, +s, us} KOk{_, Ks{+tl, k1, k2, k3, k4, k5, k6}}:
-      ck.go(p, FTele1{W.wnf(W.W{tl, tl}, tel), x, rest, lhs, qt, ctx, d, s, us}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
+      ck.go(p, FTele1{W.wnf(W.W{tl, tl, False{}}, tel), x, rest, lhs, qt, ctx, d, s, us}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
     case 1n+p FTele1{H.HAll{+aq, ak, ai, +aA, +acl, asp}, +x, rest, +lhs, +qt, +ctx, +d, +s, us} KOk{_, st}:
       ck.go(p, FTele2{acl, x, rest, lhs, qt, ctx, d, s, us}, ck.go(p, JChk{lhs, x, C.q.dem(aq, qt), aA, 0, ctx, d}, KOk{VN{}, st}))
     case 1n+p FTele1{_, x, rest, +lhs, qt, +ctx, d, +s, us} KOk{_, st}:
@@ -2431,7 +2431,7 @@ def ck.go(+fuel: Nat, j: KJ, kr: KR<KV>) -> KR<KV>:
     case 1n+p FTele2{acl, x, Nil{}, lhs, qt, ctx, d, s, us} KOk{xc, Ks{+tl, k1, k2, k3, k4, k5, k6}}:
       KOk{VT{us.add(us, kv.us(xc)), W.apc(tl, acl, x)}, Ks{tl, k1, k2, k3, k4, k5, k6}}
     case 1n+p FTele2{acl, x, Con{+x2, rest2}, +lhs, +qt, +ctx, +d, +s, us} KOk{xc, Ks{+tl, k1, k2, k3, k4, k5, k6}}:
-      ck.go(p, FTele1{W.wnf(W.W{tl, tl}, W.apc(tl, acl, x)), x2, rest2, lhs, qt, ctx, d, s, us.add(us, kv.us(xc))}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
+      ck.go(p, FTele1{W.wnf(W.W{tl, tl, False{}}, W.apc(tl, acl, x)), x2, rest2, lhs, qt, ctx, d, s, us.add(us, kv.us(xc))}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
 
     # term_check_kind
     case 1n+p JKind{+lhs, T, +q, +k, +ctx, +d, +s} KOk{_, Ks{tl, ct, tp, rs, +g, fs, hols}}:
@@ -2445,7 +2445,7 @@ def ck.go(+fuel: Nat, j: KJ, kr: KR<KV>) -> KR<KV>:
     case 1n+p JDead{Con{An{C.QN{}, k, A}, rest}, ctx} KOk{_, st}:
       ck.go(p, JDead{rest, ctx}, KOk{VN{}, st})
     case 1n+p JDead{Con{An{q, k, A}, rest}, ctx} KOk{_, Ks{+tl, k1, k2, k3, k4, k5, k6}}:
-      ck.go(p, FDead2{W.wnf(W.W{tl, tl}, A), tl, rest, ctx}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
+      ck.go(p, FDead2{W.wnf(W.W{tl, tl, False{}}, A), tl, rest, ctx}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
     case 1n+p FDead2{H.HAdt{+ak, ax, +ar, +asp}, +tl0, +rest, +ctx} KOk{_, st}:
       ck.go(p, FDead3{rest, ctx}, kadt.at(W.td.get(tl0, ak), ak, ar, asp, ctx, None{}, st))
     case 1n+p FDead2{_, tl0, +rest, +ctx} KOk{_, st}:
@@ -2460,7 +2460,7 @@ def ck.go(+fuel: Nat, j: KJ, kr: KR<KV>) -> KR<KV>:
       KOk{VCold{JInst{lhs, k, s, b, td, sp, ctx, d}, Nil{}}, st}
     # def_check (a template's ~ binders as opaque constants: see JDefT)
     case 1n+p JDef{+k, +td, +z} KOk{_, Ks{+tl, k1, k2, k3, k4, k5, k6}}:
-      ck.go(p, FDef1{U32.is_eq(td.x(td), 0), tele.qs(W.W{tl, tl}, td.T(td)), k, td, z}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
+      ck.go(p, FDef1{U32.is_eq(td.x(td), 0), tele.qs(W.W{tl, tl, False{}}, td.T(td)), k, td, z}, KOk{VN{}, Ks{tl, k1, k2, k3, k4, k5, k6}})
     case 1n+p FDef1{True{}, qs, +k, +td, +z} KOk{_, st}:
       ck.go(p, JChk{Lhs{H.HRef{k, C.NoSp{}, False{}}, W.td.n(td), k, qs, td.u(td), z}, td.v(td), C.QL{}, td.T(td), 0, CxTip{}, 0}, KOk{VN{}, st})
     case 1n+p FDef1{False{}, qs, +k, +td, +z} KOk{_, Ks{+tl, k1, k2, k3, k4, k5, k6}}:

@@ -1,6 +1,7 @@
 import Base
 import ./Core.bend as C
 import ./High.bend as H
+import ./Rt.bend as Rt
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -37,17 +38,26 @@ def td.get(m: Map<&2, Td>, +k: String) -> Td:
   C.mp.get(Td, TdNo{}, m, k)
 
 # the evaluator's view: the defs it unfolds (none for term_compare's rigid
-# pass), and the book a check-mat goal reads its fields' types in
+# pass), the book a check-mat goal reads its fields' types in, and whether
+# it runs a program (milestone 4): then Base's laws with no body that
+# comp.ts's runtime answers (Rt.bend) are answered too, as `bend FILE`
+# does; the checker's own evaluation (run False) leaves them stuck, as
+# bend.ts does
 type W is Data:
-  W{bk: Map<&2, Td>, real: Map<&2, Td>}
+  W{bk: Map<&2, Td>, real: Map<&2, Td>, run: Bool}
 
 def w.rigid(+real: Map<&2, Td>) -> W:
-  W{Map.new(&2, Td), real}
+  W{Map.new(&2, Td), real, False{}}
 
 def w.real(w: W) -> Map<&2, Td>:
   match w:
-    case W{bk, real}:
+    case W{bk, real, r}:
       real
+
+def w.run(w: W) -> Bool:
+  match w:
+    case W{bk, real, r}:
+      r
 
 # Applying
 # --------
@@ -722,6 +732,7 @@ type Nx is Data:
   NxShl{}
   NxShr{}
   NxFrom{}
+  NxR{c: U32}
 
 # a native's shape: one U32 (U1), two U32s read a then b (U2),
 # U32.from_nat's Nat (N1)
@@ -730,12 +741,15 @@ type Nk is Data:
   NkU1{}
   NkU2{}
   NkN1{}
+  NkF1{}
+  NkF2{}
 
 # a whnf read: a U32 literal, a Nat literal, another constructor or
 # literal (Base's match reads it), or stuck (Base's match is stuck on it)
 type Nl is Data:
   NlU{v: U32}
   NlN{v: U32}
+  NlF{v: U32}
   NlK{}
   NlS{}
 
@@ -785,10 +799,17 @@ def nx.of(k: String) -> Nx:
     case _:
       NxNo{}
 
+# a run native's shape (rx.tbl's codes): two F32s (1-16), one F32 (21-43),
+# a U32 (50), a Nat (51)
+def rx.kind(+c: U32) -> Nk:
+  Bool.pick(Nk, U32.is_lt(c, 20), NkF2{}, Bool.pick(Nk, U32.is_lt(c, 50), NkF1{}, Bool.pick(Nk, U32.is_eq(c, 50), NkU1{}, NkN1{})))
+
 def nx.kind(o: Nx) -> Nk:
   match o:
     case NxNo{}:
       NkNo{}
+    case NxR{+c}:
+      rx.kind(c)
     case NxNot{}:
       NkU1{}
     case NxInc{}:
@@ -809,6 +830,8 @@ def nk.ar(k: Nk) -> U32:
   match k:
     case NkU2{}:
       2
+    case NkF2{}:
+      2
     case NkNo{}:
       0
     case _:
@@ -823,11 +846,72 @@ def nl.of(h: H.H) -> Nl:
     case H.HCtr{k, x, s}:
       NlK{}
     case H.HF32{v, s}:
-      NlK{}
+      NlF{v}
     case H.HStr{v, s}:
       NlK{}
     case _:
       NlS{}
+
+# Run natives
+# -----------
+# In a run (w.run), a call of one of Base's laws with no body that comp.ts's
+# runtime answers, on literals, is answered by Rt.bend's meaning of it, read
+# as the U32 natives read theirs (one argument's whnf, then the next); a
+# read that is not a literal of its type leaves the call stuck, as bend.ts
+# leaves every call of a law with no body.
+
+def rx.tbl() -> List<&2, Ne>:
+  [Ne{"F32.add", NxR{1}}, Ne{"F32.sub", NxR{2}}, Ne{"F32.mul", NxR{3}}, Ne{"F32.div", NxR{4}},
+   Ne{"F32.mod", NxR{5}}, Ne{"F32.pow", NxR{6}}, Ne{"F32.atan2", NxR{7}},
+   Ne{"F32.is_eq", NxR{11}}, Ne{"F32.is_ne", NxR{12}}, Ne{"F32.is_lt", NxR{13}},
+   Ne{"F32.is_le", NxR{14}}, Ne{"F32.is_gt", NxR{15}}, Ne{"F32.is_ge", NxR{16}},
+   Ne{"F32.neg", NxR{21}}, Ne{"F32.abs", NxR{22}}, Ne{"F32.sqrt", NxR{23}}, Ne{"F32.exp", NxR{24}},
+   Ne{"F32.log", NxR{25}}, Ne{"F32.log2", NxR{26}}, Ne{"F32.log10", NxR{27}}, Ne{"F32.sin", NxR{28}},
+   Ne{"F32.cos", NxR{29}}, Ne{"F32.tan", NxR{30}}, Ne{"F32.asin", NxR{31}}, Ne{"F32.acos", NxR{32}},
+   Ne{"F32.atan", NxR{33}}, Ne{"F32.sinh", NxR{34}}, Ne{"F32.cosh", NxR{35}}, Ne{"F32.tanh", NxR{36}},
+   Ne{"F32.floor", NxR{37}}, Ne{"F32.ceil", NxR{38}}, Ne{"F32.trunc", NxR{39}},
+   Ne{"F32.to_u32", NxR{40}}, Ne{"F32.bits", NxR{41}}, Ne{"F32.show", NxR{42}},
+   Ne{"U32.to_f32", NxR{50}}, Ne{"F32.from_nat", NxR{51}}]
+
+def h.bool(b: Bool, +s: C.Sp) -> H.H:
+  match b:
+    case True{}:
+      H.HCtr{"True", Nil{}, s}
+    case False{}:
+      H.HCtr{"False", Nil{}, s}
+
+# at one F32 a
+def rx.f1(+c: U32, +a: U32, +s: C.Sp) -> H.H:
+  match c:
+    case 40:
+      H.HU32{Rt.to_u32(a), s}
+    case 41:
+      H.HU32{Rt.canon(a), s}
+    case 42:
+      H.HStr{Rt.show(a), s}
+    case _:
+      H.HF32{Rt.f1(c, a), s}
+
+def rx.f1.of(o: Nx, +a: U32, +s: C.Sp) -> H.H:
+  match o:
+    case NxR{+c}:
+      rx.f1(c, a, s)
+    case _:
+      H.HHol{"bendbis: an F32 native's arity", s}
+
+# at two F32s a, b
+def rx.f2(+c: U32, +a: U32, +b: U32, +s: C.Sp) -> H.H:
+  Bool.pick(H.H, U32.is_gt(c, 10), h.bool(Rt.cmp(c, a, b), s), H.HF32{Rt.f2(c, a, b), s})
+
+# after the second read, a run native's
+def rx.two(+c: U32, +a: U32, l: Nl, +s: C.Sp) -> Ns:
+  match l:
+    case NlF{b}:
+      NsDone{rx.f2(c, a, b, s)}
+    case NlS{}:
+      NsStuck{}
+    case _:
+      NsNo{}
 
 def nx.c(c: Cmp, +s: C.Sp) -> H.H:
   match c:
@@ -851,8 +935,18 @@ def nx.u1(o: Nx, +a: U32, +s: C.Sp) -> H.H:
       H.HU32{U32.shl(a), s}
     case NxShr{}:
       H.HU32{U32.shr(a), s}
+    case NxR{c}:
+      H.HF32{Rt.of_u32(a), s}
     case _:
       H.HHol{"bendbis: a U32 native's arity", s}
+
+# a Nat native's value at n: U32.from_nat's, or (in a run) F32.from_nat's
+def nx.n1(o: Nx, +n: U32, +s: C.Sp) -> H.H:
+  match o:
+    case NxR{c}:
+      H.HF32{Rt.of_u32(n), s}
+    case _:
+      H.HU32{n, s}
 
 # a two-argument native's value at (a, b)
 def nx.u2(o: Nx, +a: U32, +b: U32, +s: C.Sp) -> H.H:
@@ -889,8 +983,12 @@ def nx.one.at(k: Nk, o: Nx, l: Nl, +s: C.Sp) -> Ns:
       NsDone{nx.u1(o, a, s)}
     case NkU2{} NlU{a}:
       NsMore{a}
-    case NkN1{} NlN{n}:
-      NsDone{H.HU32{n, s}}
+    case NkN1{} NlN{+n}:
+      NsDone{nx.n1(o, n, s)}
+    case NkF1{} NlF{+a}:
+      NsDone{rx.f1.of(o, a, s)}
+    case NkF2{} NlF{a}:
+      NsMore{a}
     case _ NlS{}:
       NsStuck{}
     case _ _:
@@ -900,7 +998,7 @@ def nx.one(+o: Nx, l: Nl, +s: C.Sp) -> Ns:
   nx.one.at(nx.kind(o), o, l, s)
 
 # after the second read (a, the first, a U32 literal)
-def nx.two(o: Nx, +a: U32, l: Nl, +s: C.Sp) -> Ns:
+def nx.two.u(o: Nx, +a: U32, l: Nl, +s: C.Sp) -> Ns:
   match l:
     case NlU{b}:
       NsDone{nx.u2(o, a, b, s)}
@@ -908,6 +1006,14 @@ def nx.two(o: Nx, +a: U32, l: Nl, +s: C.Sp) -> Ns:
       NsStuck{}
     case _:
       NsNo{}
+
+# (a run native's first read is an F32 literal)
+def nx.two(o: Nx, +a: U32, l: Nl, +s: C.Sp) -> Ns:
+  match o:
+    case NxR{+c}:
+      rx.two(c, a, l, s)
+    case o:
+      nx.two.u(o, a, l, s)
 
 # the i-th argument frame's term (0 the first)
 def nx.arg(i: Nat, frs: List<&2, Fr>) -> H.H:
@@ -959,6 +1065,35 @@ def nx.md.at(z: Bool, o: Nx, v: H.H, +n: U32, s: C.Sp) -> Md:
     case False{}:
       MdRun{True{}, v, n}
 
+# the run native a law with no body names (rx.tbl), else NxNo
+def rx.of(k: String) -> Nx:
+  nx.find(rx.tbl(), NxNo{}, k)
+
+def rx.md.at(z: Bool, o: Nx, v: H.H, +n: U32, s: C.Sp) -> Md:
+  match z:
+    case True{}:
+      MdNx{o, v, n, s}
+    case False{}:
+      MdBack{}
+
+# a law with no body: in a run, a native when it names one and its call has
+# the native's arity (v, the call's head, is what a read gone wrong leaves)
+def rx.md(ok: Bool, +o: Nx, v: H.H, +n: U32, s: C.Sp) -> Md:
+  match ok:
+    case True{}:
+      rx.md.at(Bool.and(Bool.not(U32.is_eq(nk.ar(nx.kind(o)), 0)), U32.is_eq(nk.ar(nx.kind(o)), n)), o, v, n, s)
+    case False{}:
+      MdBack{}
+
+# a read that is not a literal of the native's type: Base's def runs (a U32
+# native), or the call is stuck (a run native: a law with no body)
+def ns.no(o: Nx, v: H.H, +n: U32) -> Md:
+  match o:
+    case NxR{c}:
+      MdBack{}
+    case _:
+      MdRun{True{}, v, n}
+
 # a def unfolding: a native when o is one and the def takes its arity
 def nx.md(ok: Bool, +o: Nx, v: H.H, +n: U32, s: C.Sp) -> Md:
   match ok:
@@ -969,7 +1104,7 @@ def nx.md(ok: Bool, +o: Nx, v: H.H, +n: U32, s: C.Sp) -> Md:
 
 def w.bk(w: W) -> Map<&2, Td>:
   match w:
-    case W{bk, real}:
+    case W{bk, real, r}:
       bk
 
 # the machine, as bend.ts's term_wnf: a cell met unfilled is read with a
@@ -1042,6 +1177,9 @@ def wnf.go(+fuel: Nat, +w: W, cm: Cm, md: Md, tm: H.H, +frs: List<&2, Fr>, lhs: 
         case TdDef{+n, x, T, Some{v}, db, u, ffi, l, rs} tm:
           +m = U32.to_nat(n)
           wnf.go(p, w, cm, MdRun{Nat.is_eq(run.count(m, frs, 0n), m), v, n}, tm, frs, lhs)
+        case TdDef{+n, x, T, None{}, db, u, ffi, l, rs} H.HRef{+k, +s, +b}:
+          +m = U32.to_nat(n)
+          wnf.go(p, w, cm, rx.md(Bool.and(w.run(w), Nat.is_eq(run.count(m, frs, 0n), m)), rx.of(k), H.HRef{k, s, b}, n, s), H.HRef{k, s, b}, frs, lhs)
         case _ tm:
           wnf.go(p, w, cm, MdBack{}, tm, frs, LhNo{})
     case 1n+p MdNx{+o, v, n, s}:
@@ -1061,7 +1199,7 @@ def wnf.go(+fuel: Nat, +w: W, cm: Cm, md: Md, tm: H.H, +frs: List<&2, Fr>, lhs: 
         case NsMore{+x}:
           wnf.go(p, w, cm.off(), MdN2{o, v, n, s, x, wnf.go(p, w, cm, MdMain{}, nx.arg(1n, frs), Nil{}, LhNo{})}, tm, frs, lhs)
         case NsNo{}:
-          wnf.go(p, w, cm, MdRun{True{}, v, n}, tm, frs, lhs)
+          wnf.go(p, w, cm, ns.no(o, v, n), tm, frs, lhs)
         case NsStuck{}:
           wnf.go(p, w, cm, MdBack{}, tm, frs, LhNo{})
     case 1n+p MdRun{ok, v, n}:
@@ -1159,7 +1297,7 @@ def ap.go(+fuel: Nat, +real: Map<&2, Td>, j: Aj) -> H.H:
         case True{}:
           ap.go(p, real, AjCl{tb, H.HCtr{k, List.reverse(&2, H.H, xs), s}})
         case False{}:
-          ap.go(p, real, AjAll{wnf(W{real, real}, cur), n, xs, tq, tb, k, s})
+          ap.go(p, real, AjAll{wnf(W{real, real, False{}}, cur), n, xs, tq, tb, k, s})
     case 1n+p AjAll{c, n, xs, +tq, tb, k, +s}:
       match c:
         case H.HAll{cq, ck, ci, cA, ccl, cs}:
