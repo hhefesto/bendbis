@@ -107,11 +107,33 @@ def word.go(+k: Nat, +n: U32, +s: C.Sp, out: H.H) -> H.H:
 def word(n: U32, +s: C.Sp) -> H.H:
   word.go(32n, n, s, H.HCtr{"WNil", Nil{}, s})
 
+# A run's Nat past 2^32 - 1 (a run native's answer): HBig, up to comp.ts's
+# largest immediate 2^48 - 1; past it the run fails (nat_chk's fail-stop,
+# a hole whose name is the runtime's message, Io.bend says it)
+def NAT_MAX() -> Nat:
+  Nat.add(Nat.mul(16777215n, 16777216n), 16777215n)
+
+def nat.h.at(z: Bool, +v: Nat, +s: C.Sp) -> H.H:
+  match z:
+    case True{}:
+      H.HNat{U32.from_nat(v), s}
+    case False{}:
+      H.HBig{v, s}
+
+# v as a literal (v <= NAT_MAX)
+def nat.h(+v: Nat, +s: C.Sp) -> H.H:
+  nat.h.at(Nat.is_le(v, 4294967295n), v, s)
+
+def NAT_FAIL() -> String:
+  "bend: a Nat past the largest immediate 2^48-1"
+
 # lit_step: a literal's first constructor layer (any other term as is)
 def lit_step(t: H.H) -> H.H:
   match t:
     case H.HNat{+v, +s}:
       Bool.pick(H.H, U32.is_eq(v, 0), H.HCtr{"Zero", Nil{}, s}, H.HCtr{"Succ", [H.HNat{(v - 1 : U32), s}], s})
+    case H.HBig{+v, +s}:
+      H.HCtr{"Succ", [nat.h(Nat.sub(v, 1n), s)], s}
     case H.HU32{v, +s}:
       H.HCtr{"U32", [word(v, s)], s}
     case H.HF32{v, +s}:
@@ -126,6 +148,8 @@ def lit_step(t: H.H) -> H.H:
 def is.lit(t: H.H) -> Bool:
   match t:
     case H.HNat{v, s}:
+      True{}
+    case H.HBig{v, s}:
       True{}
     case H.HU32{v, s}:
       True{}
@@ -685,6 +709,9 @@ type Md is Type:
   MdWd{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: U32, f: Bool, acc: U32, b: U32, d: Wd}
   MdWb{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: U32, f: Bool, acc: U32, b: U32, rest: H.H, rb: Cx}
   MdWv{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: U32, f: Bool, acc: U32, b: U32, rest: H.H, d: Wb}
+  MdM2{o: Nx, v: H.H, n: U32, s: C.Sp, x: Nat, r: Cx}
+  MdSu{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: Nat, k: Nat, r: Cx}
+  MdSv{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: Nat, k: Nat, d: Su}
 
 # U32 natives
 # -----------
@@ -737,6 +764,7 @@ type Nx is Data:
   NxShr{}
   NxFrom{}
   NxR{c: U32}
+  NxB{c: U32}
 
 # a native's shape: one U32 (U1), two U32s read a then b (U2),
 # U32.from_nat's Nat (N1)
@@ -747,6 +775,8 @@ type Nk is Data:
   NkN1{}
   NkF1{}
   NkF2{}
+  NkM1{}
+  NkM2{}
 
 # a whnf read: a U32 literal, a Nat literal, another constructor or
 # literal (Base's match reads it), or stuck (Base's match is stuck on it)
@@ -755,6 +785,9 @@ type Nl is Data:
   NlN{v: U32}
   NlF{v: U32}
   NlW{f: Bool, t: H.H}
+  NlB{v: Nat}
+  NlSu{t: H.H}
+  NlZe{}
   NlK{}
   NlS{}
 
@@ -766,6 +799,15 @@ type Ns is Data:
   NsMore{x: U32}
   NsStuck{}
   NsWord{f: Bool, t: H.H, i: U32, a: U32}
+  NsMoreM{x: Nat}
+  NsSucc{t: H.H, i: U32, a: Nat}
+
+# a Nat run native's argument built as Succ{..Succ{n}..} (Base's `1n+p`):
+# its layers counted, a whnf at a time, down to a literal or Zero
+type Su is Data:
+  SuS{t: H.H}
+  SuN{v: Nat}
+  SuNo{}
 
 # a run native's argument built as F32{word} (f) or U32{word}: its word,
 # read a cell at a time (its whnf, then its bit's), least significant bit
@@ -828,6 +870,8 @@ def nx.kind(o: Nx) -> Nk:
       NkNo{}
     case NxR{+c}:
       rx.kind(c)
+    case NxB{+c}:
+      Bool.pick(Nk, Bool.or(U32.is_eq(c, 61), U32.is_eq(c, 69)), NkM1{}, NkM2{})
     case NxNot{}:
       NkU1{}
     case NxInc{}:
@@ -850,6 +894,8 @@ def nk.ar(k: Nk) -> U32:
       2
     case NkF2{}:
       2
+    case NkM2{}:
+      2
     case NkNo{}:
       0
     case _:
@@ -860,7 +906,9 @@ def nk.ar(k: Nk) -> U32:
 def nl.ctr(+k: String, x: List<&2, H.H>) -> Nl:
   match x:
     case Con{+t, Nil{}}:
-      Bool.pick(Nl, String.eq(k, "F32"), NlW{True{}, t}, Bool.pick(Nl, String.eq(k, "U32"), NlW{False{}, t}, NlK{}))
+      Bool.pick(Nl, String.eq(k, "F32"), NlW{True{}, t}, Bool.pick(Nl, String.eq(k, "U32"), NlW{False{}, t}, Bool.pick(Nl, String.eq(k, "Succ"), NlSu{t}, NlK{})))
+    case Nil{}:
+      Bool.pick(Nl, String.eq(k, "Zero"), NlZe{}, NlK{})
     case _:
       NlK{}
 
@@ -874,6 +922,8 @@ def nl.of(h: H.H) -> Nl:
       nl.ctr(k, x)
     case H.HF32{v, s}:
       NlF{v}
+    case H.HBig{v, s}:
+      NlB{v}
     case H.HStr{v, s}:
       NlK{}
     case _:
@@ -982,6 +1032,131 @@ def nx.c(c: Cmp, +s: C.Sp) -> H.H:
     case GT{}:
       H.HCtr{"GT", Nil{}, s}
 
+# Nat's run natives (comp.ts: a Nat is a host number up to 2^48 - 1): the
+# Base defs Nat.add (code 60), double, mul, sub, cmp, is_lt, min, max,
+# divmod (68), on literals; past 2^48 - 1 the run fails as nat_chk does.
+# Each answers what Base's def answers on the same naturals (their laws).
+
+def rx.nat.tbl() -> List<&2, Ne>:
+  [Ne{"U32.from_nat", NxB{69}}, Ne{"Nat.add", NxB{60}}, Ne{"Nat.double", NxB{61}}, Ne{"Nat.mul", NxB{62}},
+   Ne{"Nat.sub", NxB{63}}, Ne{"Nat.cmp", NxB{64}}, Ne{"Nat.is_lt", NxB{65}},
+   Ne{"Nat.min", NxB{66}}, Ne{"Nat.max", NxB{67}}, Ne{"Nat.divmod", NxB{68}}]
+
+# a + b, a <= NAT_MAX and b <= NAT_MAX (no host sum past it is formed)
+def nat.add.at(z: Bool, +a: Nat, +b: Nat, +s: C.Sp) -> H.H:
+  match z:
+    case True{}:
+      H.HHol{NAT_FAIL(), s}
+    case False{}:
+      nat.h(Nat.add(a, b), s)
+
+def nat.add(+a: Nat, +b: Nat, +s: C.Sp) -> H.H:
+  nat.add.at(Nat.is_gt(a, Nat.sub(NAT_MAX(), b)), a, b, s)
+
+def nat.fst(r: Nat & Nat) -> Nat:
+  (q, m) = r
+  q
+
+def nat.mul.chk(z: Bool, +a: Nat, +b: Nat, +s: C.Sp) -> H.H:
+  match z:
+    case True{}:
+      H.HHol{NAT_FAIL(), s}
+    case False{}:
+      nat.h(Nat.mul(a, b), s)
+
+def nat.mul.at(z: Bool, +a: Nat, +b: Nat, +s: C.Sp) -> H.H:
+  match z:
+    case True{}:
+      nat.h(0n, s)
+    case False{}:
+      nat.mul.chk(Nat.is_gt(a, nat.fst(Nat.divmod(NAT_MAX(), b))), a, b, s)
+
+def nat.mul(+a: Nat, +b: Nat, +s: C.Sp) -> H.H:
+  nat.mul.at(Nat.is_eq(b, 0n), a, b, s)
+
+def nat.dm.q(r: Nat & Nat, +s: C.Sp) -> H.H:
+  (q, m) = r
+  H.HCtr{"Tuple", [nat.h(q, s), nat.h(m, s)], s}
+
+# nat_divmod: (a / b, a % b), and (0, a) for b = 0
+def nat.dm.at(z: Bool, +a: Nat, +b: Nat, +s: C.Sp) -> H.H:
+  match z:
+    case True{}:
+      H.HCtr{"Tuple", [nat.h(0n, s), nat.h(a, s)], s}
+    case False{}:
+      nat.dm.q(Nat.divmod(a, b), s)
+
+def rx.m1(o: Nx, +a: Nat, +s: C.Sp) -> H.H:
+  match o:
+    case NxB{69}:
+      H.HU32{U32.from_nat(a), s}
+    case _:
+      nat.add(a, a, s)
+
+def rx.m2(o: Nx, +a: Nat, +b: Nat, +s: C.Sp) -> H.H:
+  match o:
+    case NxB{60}:
+      nat.add(a, b, s)
+    case NxB{62}:
+      nat.mul(a, b, s)
+    case NxB{63}:
+      nat.h(Nat.sub(a, b), s)
+    case NxB{64}:
+      nx.c(Nat.cmp(a, b), s)
+    case NxB{65}:
+      h.bool(Nat.is_lt(a, b), s)
+    case NxB{66}:
+      nat.h(Nat.min(a, b), s)
+    case NxB{67}:
+      nat.h(Nat.max(a, b), s)
+    case NxB{68}:
+      nat.dm.at(Nat.is_eq(b, 0n), a, b, s)
+    case _:
+      H.HHol{"bendbis: a Nat native's arity", s}
+
+# after the second read, a Nat native's (a, the first, a natural)
+def rx.m2.ns(o: Nx, +a: Nat, l: Nl, +s: C.Sp) -> Ns:
+  match l:
+    case NlN{+b}:
+      NsDone{rx.m2(o, a, U32.to_nat(b), s)}
+    case NlB{+b}:
+      NsDone{rx.m2(o, a, b, s)}
+    case NlZe{}:
+      NsDone{rx.m2(o, a, 0n, s)}
+    case NlSu{t}:
+      NsSucc{t, 1, a}
+    case NlS{}:
+      NsStuck{}
+    case _:
+      NsNo{}
+
+# a def's native: U32's, or in a run Nat's too (and there U32.from_nat
+# reads Succ layers too)
+def nx.of.r(z: Bool, o: Nx, k: String) -> Nx:
+  match z o:
+    case True{} NxNo{}:
+      nx.find(rx.nat.tbl(), NxNo{}, k)
+    case True{} NxFrom{}:
+      NxB{69}
+    case _ o:
+      o
+
+def su.of(h: H.H) -> Su:
+  match h:
+    case H.HNat{+v, s}:
+      SuN{U32.to_nat(v)}
+    case H.HBig{+v, s}:
+      SuN{v}
+    case H.HCtr{+k, Con{t, Nil{}}, s}:
+      Bool.pick(Su, String.eq(k, "Succ"), SuS{t}, SuNo{})
+    case H.HCtr{+k, Nil{}, s}:
+      Bool.pick(Su, String.eq(k, "Zero"), SuN{0n}, SuNo{})
+    case _:
+      SuNo{}
+
+def nl.nat(+v: Nat) -> Nl:
+  Bool.pick(Nl, Nat.is_le(v, 4294967295n), NlN{U32.from_nat(v)}, NlB{v})
+
 # a one-argument native's value at a
 def nx.u1(o: Nx, +a: U32, +s: C.Sp) -> H.H:
   match o:
@@ -1007,6 +1182,14 @@ def nx.n1(o: Nx, +n: U32, +s: C.Sp) -> H.H:
       H.HF32{Rt.of_u32(n), s}
     case _:
       H.HU32{n, s}
+
+# the same at a natural past 2^32 - 1 (U32.from_nat: its low 32 bits)
+def nx.nb1(o: Nx, +n: Nat, +s: C.Sp) -> H.H:
+  match o:
+    case NxR{c}:
+      H.HF32{Rt.of_nat(n), s}
+    case _:
+      H.HU32{U32.from_nat(n), s}
 
 # a two-argument native's value at (a, b)
 def nx.u2(o: Nx, +a: U32, +b: U32, +s: C.Sp) -> H.H:
@@ -1045,6 +1228,24 @@ def nx.one.at(k: Nk, o: Nx, l: Nl, +s: C.Sp) -> Ns:
       NsMore{a}
     case NkN1{} NlN{+n}:
       NsDone{nx.n1(o, n, s)}
+    case NkN1{} NlB{+n}:
+      NsDone{nx.nb1(o, n, s)}
+    case NkM1{} NlN{+v}:
+      NsDone{rx.m1(o, U32.to_nat(v), s)}
+    case NkM1{} NlB{+v}:
+      NsDone{rx.m1(o, v, s)}
+    case NkM2{} NlN{+v}:
+      NsMoreM{U32.to_nat(v)}
+    case NkM2{} NlB{+v}:
+      NsMoreM{v}
+    case NkM1{} NlZe{}:
+      NsDone{rx.m1(o, 0n, s)}
+    case NkM2{} NlZe{}:
+      NsMoreM{0n}
+    case NkM1{} NlSu{t}:
+      NsSucc{t, 0, 0n}
+    case NkM2{} NlSu{t}:
+      NsSucc{t, 0, 0n}
     case NkF1{} NlF{+a}:
       NsDone{rx.f1.of(o, a, s)}
     case NkF2{} NlF{a}:
@@ -1088,6 +1289,14 @@ def wd.fin(+o: Nx, +i: U32, +a: U32, l: Nl, +s: C.Sp) -> Ns:
       nx.one(o, l, s)
     case _:
       nx.two(o, a, l, s)
+
+# a Succ chain read, as the natural it stands for, for argument i
+def su.fin(+o: Nx, +i: U32, +a: Nat, l: Nl, +s: C.Sp) -> Ns:
+  match i:
+    case 0:
+      nx.one(o, l, s)
+    case _:
+      rx.m2.ns(o, a, l, s)
 
 # the i-th argument frame's term (0 the first)
 def nx.arg(i: Nat, frs: List<&2, Fr>) -> H.H:
@@ -1247,7 +1456,7 @@ def wnf.go(+fuel: Nat, +w: W, cm: Cm, md: Md, tm: H.H, +frs: List<&2, Fr>, lhs: 
           wnf.go(p, w, cm, MdBack{}, Bool.pick(H.H, U32.is_eq(n, 0), H.HAdt{k, Nil{}, Nil{}, s}, H.HRef{k, s, b}), frs, LhNo{})
         case TdDef{+n, x, T, Some{v}, db, u, ffi, l, rs} H.HRef{+k, +s, b}:
           +m = U32.to_nat(n)
-          wnf.go(p, w, cm, nx.md(Nat.is_eq(run.count(m, frs, 0n), m), nx.of(k), v, n, s), H.HRef{k, s, b}, frs, lhs)
+          wnf.go(p, w, cm, nx.md(Nat.is_eq(run.count(m, frs, 0n), m), nx.of.r(w.run(w), nx.of(k), k), v, n, s), H.HRef{k, s, b}, frs, lhs)
         case TdDef{+n, x, T, Some{v}, db, u, ffi, l, rs} tm:
           +m = U32.to_nat(n)
           wnf.go(p, w, cm, MdRun{Nat.is_eq(run.count(m, frs, 0n), m), v, n}, tm, frs, lhs)
@@ -1278,6 +1487,26 @@ def wnf.go(+fuel: Nat, +w: W, cm: Cm, md: Md, tm: H.H, +frs: List<&2, Fr>, lhs: 
           wnf.go(p, w, cm, MdBack{}, tm, frs, LhNo{})
         case NsWord{+f, t, +i, +a}:
           wnf.go(p, w, cm.off(), MdWr{o, v, n, s, i, a, f, 0, 0, wnf.go(p, w, cm, MdMain{}, t, Nil{}, LhNo{})}, tm, frs, lhs)
+        case NsSucc{t, +i, +a}:
+          wnf.go(p, w, cm.off(), MdSu{o, v, n, s, i, a, 1n, wnf.go(p, w, cm, MdMain{}, t, Nil{}, LhNo{})}, tm, frs, lhs)
+        case NsMoreM{+x}:
+          wnf.go(p, w, cm.off(), MdM2{o, v, n, s, x, wnf.go(p, w, cm, MdMain{}, nx.arg(1n, frs), Nil{}, LhNo{})}, tm, frs, lhs)
+    case 1n+p MdM2{+o, v, n, +s, +x, r}:
+      match r:
+        case Cx{+h, cm2}:
+          wnf.go(p, w, cm2, MdNs{rx.m2.ns(o, x, nl.of(h), s), o, v, n, s}, tm, nx.set(1n, h, frs), lhs)
+    case 1n+p MdSu{+o, v, +n, +s, +i, +a, +k, r}:
+      match r:
+        case Cx{+h, cm2}:
+          wnf.go(p, w, cm2, MdSv{o, v, n, s, i, a, k, su.of(h)}, tm, frs, lhs)
+    case 1n+p MdSv{+o, v, +n, +s, +i, +a, +k, d}:
+      match d:
+        case SuS{t}:
+          wnf.go(p, w, cm.off(), MdSu{o, v, n, s, i, a, Nat.add(k, 1n), wnf.go(p, w, cm, MdMain{}, t, Nil{}, LhNo{})}, tm, frs, lhs)
+        case SuN{+x}:
+          wnf.go(p, w, cm, MdNs{su.fin(o, i, a, nl.nat(Nat.add(x, k)), s), o, v, n, s}, tm, frs, lhs)
+        case SuNo{}:
+          wnf.go(p, w, cm, ns.no(o, v, n), tm, frs, lhs)
     case 1n+p MdWr{+o, v, +n, +s, +i, +a, +f, +acc, +b, r}:
       match r:
         case Cx{+h, cm2}:
@@ -1560,6 +1789,8 @@ def snf.go(+fuel: Nat, +w: W, cm: Cm, j: Sj) -> Sv:
           SvT{C.TQua{q, s}, cm}
         case H.HNat{v, s}:
           SvT{C.TNat{v, s}, cm}
+        case H.HBig{v, s}:
+          SvT{C.THol{Nat.show(v) ++ "n", s}, cm}
         case H.HU32{v, s}:
           SvT{C.TU32{v, s}, cm}
         case H.HF32{v, s}:

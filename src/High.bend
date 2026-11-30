@@ -28,6 +28,7 @@ type H is Data:
   HAdt{k: String, x: List<&2, H>, r: List<&2, String>, s: C.Sp}
   HCtr{k: String, x: List<&2, H>, s: C.Sp}
   HNat{v: U32, s: C.Sp}
+  HBig{v: Nat, s: C.Sp}
   HU32{v: U32, s: C.Sp}
   HF32{v: U32, s: C.Sp}
   HStr{v: List<&2, U32>, s: C.Sp}
@@ -117,6 +118,8 @@ def h.s(h: H) -> C.Sp:
       s
     case HNat{v, s}:
       s
+    case HBig{v, s}:
+      s
     case HU32{v, s}:
       s
     case HF32{v, s}:
@@ -168,6 +171,8 @@ def h.with_sp(h: H, s: C.Sp) -> H:
       HCtr{k, x, s}
     case HNat{v, u}:
       HNat{v, s}
+    case HBig{v, u}:
+      HBig{v, s}
     case HU32{v, u}:
       HU32{v, s}
     case HF32{v, u}:
@@ -884,6 +889,8 @@ def hm.go(+fuel: Nat, +txt: List<&2, U32>, j: HJ) -> HR:
           hm.go(p, txt, JLk{LAdt{k, r, s}, hm.go(p, txt, JLs{lt.hs(xs, d), Nil{}})})
         case HCtr{k, xs, s}:
           hm.go(p, txt, JLk{LCtr{k, s}, hm.go(p, txt, JLs{lt.hs(xs, d), Nil{}})})
+        case HBig{v, s}:
+          HRT{C.THol{Nat.show(v) ++ "n", s}}
         case HNat{v, s}:
           HRT{C.TNat{v, s}}
         case HU32{v, s}:

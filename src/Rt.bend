@@ -164,6 +164,14 @@ def round32(+s: U32, m: List<&2, U32>, e: U32) -> U32:
     case Con{h, t}:
       F.enc32(s, F.rd(F.fmt32(), Con{h, t}, e))
 
+def of_nat.qr(r: Nat & Nat) -> U32:
+  (q, m) = r
+  round32(0, F.big.of2(U32.from_nat(q), U32.from_nat(m)), F.OFF())
+
+# Math.fround(n), n a Nat up to 2^48 - 1, rounded once
+def of_nat(n: Nat) -> U32:
+  of_nat.qr(Nat.divmod(n, Nat.mul(65536n, 65536n)))
+
 def pow10(+k: Nat) -> List<&2, U32>:
   F.big.mul(F.big.pow5(k, F.big.one()), F.big.shl(U32.from_nat(k), F.big.one()))
 
