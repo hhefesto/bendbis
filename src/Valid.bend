@@ -336,20 +336,23 @@ def bv.ffi(+k: String, T: H.H) -> K.K(Unit):
     K.K.if(Unit, Bool.and(head.io(h.head(tel)), Bool.and(K.td.is_def(io), K.td.b(io))), k.nop(),
       K.K.err(Unit, K.CxTip{}, K.ExS{"a foreign definition returning base IO(...) directly (return type aliases are not unfolded)"}, Some{K.ExS{k}}, H.h.s(tel), Some{k}, None{}, 0))
 
-def td.with_rs(t: W.Td, rs: Map<&2, Bool>) -> W.Td:
+def td.with_rs(t: W.Td, dn: W.Dn) -> W.Td:
   match t:
     case W.TdDef{n, x, T, v, b, u, ffi, l, r0}:
-      W.TdDef{n, x, T, v, b, u, ffi, l, Some{rs}}
+      W.TdDef{n, x, T, v, b, u, ffi, l, Some{dn}}
     case t:
       t
 
-# def_check at a def's last event, its names kept (bend.ts's tld.e)
+# def_check at a def's last event, its names and elaborated body kept
+# (bend.ts's tld.e; its carriers: none before, none after)
 def bv.body(+k: String, +t: W.Td) -> K.K(Unit):
   do K.K<Unit>:
     rs0 : Map<&2, Bool> <- K.K.rs_swap(Map.new(&2, Bool))
+    cs0 : List<&2, W.Car> <- K.K.el_swap(Nil{})
     r : K.KV <- K.ck(K.JDef{k, t, 0})
     rs : Map<&2, Bool> <- K.K.rs_swap(rs0)
-    K.K.set_td(k, td.with_rs(t, rs))
+    cs : List<&2, W.Car> <- K.K.el_swap(Nil{})
+    K.K.set_td(k, td.with_rs(t, W.Dn{rs, K.kv.t(r), cs}))
 
 # a def's event: a law left unfilled counts as a TODO; its type; a foreign
 # def's return; its body at its last event, where it becomes visible
@@ -390,8 +393,8 @@ def tp.into(m: Map<&2, Map<&2, String>>, acc: Map<&2, Map<&2, String>>) -> Map<&
 
 def bv.base.go(fin: Map<&2, W.Td>, tp: Map<&2, Map<&2, String>>, st: K.Ks) -> K.KR<Unit>:
   match st:
-    case K.Ks{tl, ct, tp0, rs, g, fs, hols}:
-      K.KOk{Unit{}, K.Ks{tl.into(fin, tl), ct, tp.into(tp, tp0), rs, g, fs, hols}}
+    case K.Ks{tl, ct, tp0, rs, g, fs, hols, el}:
+      K.KOk{Unit{}, K.Ks{tl.into(fin, tl), ct, tp.into(tp, tp0), rs, g, fs, hols, el}}
 
 def bv.base(fin: Map<&2, W.Td>, tp: Map<&2, Map<&2, String>>) -> K.K(Unit):
   st => bv.base.go(fin, tp, st)
@@ -517,7 +520,7 @@ def pj.go(evs: List<&2, Ev>, +i: U32, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +
     case Con{EvK{+k}, t}:
       +fin = U32.is_eq(last.of(last, k), i)
       +td = W.td.get(tl, k)
-      PjK{k, fin, td, n0, sp, K.Ks{sl, ct, sp, Map.new(&2, Bool), 0, fs, 0}} <> pj.go(t, (i + 1 : U32), last, tl, bc, ct, fs, pj.set(fin, k, td, sl), sp, n0)
+      PjK{k, fin, td, n0, sp, K.Ks{sl, ct, sp, Map.new(&2, Bool), 0, fs, 0, W.el.nil()}} <> pj.go(t, (i + 1 : U32), last, tl, bc, ct, fs, pj.set(fin, k, td, sl), sp, n0)
 
 def pn.put(z: Bool, key: String, o: String, acc: List<&2, Pn>) -> List<&2, Pn>:
   match z:
@@ -590,7 +593,7 @@ def pq.ok(z: Bool, +tl: Map<&2, W.Td>, tp: Map<&2, Map<&2, String>>, +sp: Map<&2
 
 def pq.got(r: K.KR<Unit>, +k: String, +n0: U32, +sp: Map<&2, Map<&2, String>>) -> Pq:
   match r:
-    case K.KOk{v, K.Ks{tl, ct, +tp, rs, g, fs, hols}}:
+    case K.KOk{v, K.Ks{tl, ct, +tp, rs, g, fs, hols, el}}:
       pq.ok(U32.is_eq(tp.count(tp, 0), n0), tl, tp, sp, k, g, hols)
     case K.KErr{e}:
       PqNo{}
@@ -720,15 +723,15 @@ def took.ms(ms: List<&2, Pm>, +tp: Map<&2, Map<&2, String>>) -> Map<&2, Map<&2, 
 
 def took.at(z: Bool, fin: Bool, +k: String, t: W.Td, +dg: U32, +dh: U32, ms: List<&2, Pm>, es: List<&2, Pe>, st: K.Ks) -> K.KR<Bool>:
   match z st:
-    case True{} K.Ks{tl, ct, tp, rs, g, fs, hols}:
-      K.KOk{True{}, K.Ks{took.es(es, took.set(fin, k, t, tl)), ct, took.ms(ms, tp), rs, (g + dg : U32), fs, (hols + dh : U32)}}
+    case True{} K.Ks{tl, ct, tp, rs, g, fs, hols, el}:
+      K.KOk{True{}, K.Ks{took.es(es, took.set(fin, k, t, tl)), ct, took.ms(ms, tp), rs, (g + dg : U32), fs, (hols + dh : U32), el}}
     case False{} st:
       K.KOk{False{}, st}
 
 def took.go(fin: Bool, +k: String, t: W.Td, +dg: U32, +dh: U32, +ms: List<&2, Pm>, es: List<&2, Pe>, st: K.Ks) -> K.KR<Bool>:
   match st:
-    case K.Ks{+tl, ct, +tp, rs, g, fs, hols}:
-      took.at(pm.fits(ms, tp, tl, U32.is_eq(dh, 0)), fin, k, t, dg, dh, ms, es, K.Ks{tl, ct, tp, rs, g, fs, hols})
+    case K.Ks{+tl, ct, +tp, rs, g, fs, hols, el}:
+      took.at(pm.fits(ms, tp, tl, U32.is_eq(dh, 0)), fin, k, t, dg, dh, ms, es, K.Ks{tl, ct, tp, rs, g, fs, hols, el})
 
 # a try kept, if it fits the real state: whether it was
 def took(fin: Bool, k: String, t: W.Td, +dg: U32, +dh: U32, ms: List<&2, Pm>, es: List<&2, Pe>) -> K.K(Bool):
@@ -767,11 +770,11 @@ def bv.par.or(r: K.KR<Unit>, +evs: List<&2, Ev>, tl: Map<&2, W.Td>, bc: Bc, st: 
 
 def bv.par(+evs: List<&2, Ev>, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc, st: K.Ks) -> K.KR<Unit>:
   match st:
-    case K.Ks{+tl0, +ct, +tp0, +rs, +g, +fs, +hols}:
+    case K.Ks{+tl0, +ct, +tp0, +rs, +g, +fs, +hols, +el}:
       +tpm = Map.set(&2, Map<&2, String>, tp0, "~", tp.mark())
       +js = pj.go(evs, 0, last, tl, bc, ct, fs, tl0, tpm, tp.count(tpm, 0))
       +qs = qt.list(pt.run(pt.up(64n, pt.ones(js))), Nil{})
-      bv.par.or(bv.par.go(evs, qs, 0, last, tl, bc)(K.Ks{tl0, ct, tpm, rs, g, fs, hols}), evs, tl, bc, K.Ks{tl0, ct, tp0, rs, g, fs, hols})
+      bv.par.or(bv.par.go(evs, qs, 0, last, tl, bc)(K.Ks{tl0, ct, tpm, rs, g, fs, hols, el}), evs, tl, bc, K.Ks{tl0, ct, tp0, rs, g, fs, hols, el})
 
 def book.valid(+evs: List<&2, Ev>, tl: Map<&2, W.Td>, bc: Bc) -> K.K(Unit):
   st => bv.par(evs, last.go(evs, 0, Map.new(&2, U32)), tl, bc, st)
@@ -780,7 +783,7 @@ def bc.nil() -> Bc:
   Bc{Map.new(&2, W.Td), Map.new(&2, W.Cr), Map.new(&2, W.Td), Map.new(&2, Map<&2, String>), Nil{}}
 
 def ks.of(tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, fs: List<&2, K.Fi>) -> K.Ks:
-  K.Ks{tl, ct, Map.new(&2, Map<&2, String>), Map.new(&2, Bool), 0, fs, 0}
+  K.Ks{tl, ct, Map.new(&2, Map<&2, String>), Map.new(&2, Bool), 0, fs, 0, W.el.nil()}
 
 # what Base's check answers: Base checked, or its error
 type Br is Data:
@@ -789,7 +792,7 @@ type Br is Data:
 
 def base.got(r: K.KR<Unit>, +bb: Bb) -> Br:
   match r:
-    case K.KOk{v, K.Ks{tl, ct, tp, rs, g, fs, hols}}:
+    case K.KOk{v, K.Ks{tl, ct, tp, rs, g, fs, hols, el}}:
       BrOk{Bc{bb.th(bb), bb.ct(bb), tl, tp, bb.fs(bb)}}
     case K.KErr{e}:
       BrErr{e, bb.fs(bb)}
@@ -852,11 +855,11 @@ def crs.refs(cs: List<&2, W.Cr>, acc: List<&2, String>) -> List<&2, String>:
     case Con{W.Cr{k, n, T, f}, t}:
       crs.refs(t, trs(T, acc))
 
-def rs.keys(m: Maybe<&2, Map<&2, Bool>>, acc: List<&2, String>) -> List<&2, String>:
+def rs.keys(m: Maybe<&2, W.Dn>, acc: List<&2, String>) -> List<&2, String>:
   match m:
     case None{}:
       acc
-    case Some{r}:
+    case Some{W.Dn{r, e, cs}}:
       List.append(&2, String, Map.keys(&2, Bool, r), acc)
 
 # the names an entry's type (a datatype's constructors' too) and checked
@@ -1145,7 +1148,7 @@ def out.valid(r: K.KR<Unit>, +hols: U32, evs: List<&2, Ev>, +fs: List<&2, K.Fi>)
   match r:
     case K.KErr{e}:
       out.fail(ek.show(fs, e))
-    case K.KOk{v, K.Ks{tl, ct, tp, rs, g, f2, h}}:
+    case K.KOk{v, K.Ks{tl, ct, tp, rs, g, f2, h, el}}:
       +n = (hols + h : U32)
       Bool.pick(Out, U32.is_gt(n, 0), out.fail(todo.msg(n)), out.verdict(verdict(tl, evs)))
 
@@ -1272,7 +1275,7 @@ def run.valid(r: K.KR<Unit>, +hols: U32, evs: List<&2, Ev>, +fs: List<&2, K.Fi>)
   match r:
     case K.KErr{e}:
       RnOut{out.fail(ek.show(fs, e))}
-    case K.KOk{v, K.Ks{tl, ct, tp, rs, g, f2, h}}:
+    case K.KOk{v, K.Ks{tl, ct, tp, rs, g, f2, h, el}}:
       +n = (hols + h : U32)
       run.ok(U32.is_gt(n, 0), n, tl, evs)
 

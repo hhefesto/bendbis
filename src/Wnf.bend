@@ -27,12 +27,41 @@ type Cr is Data:
 
 # book.tlds[k]: nothing, a datatype (parameter count, leading quantity
 # count, type, constructors, Base's), or a def (arity, template count, type,
-# body when checked, Base's, @unsafe, foreign, a law, and the names its
-# elaborated body refers to once checked)
+# body when checked, Base's, @unsafe, foreign, a law, and once checked the
+# names its elaborated body refers to, and that body)
 type Td is Data:
   TdNo{}
   TdAdt{n: U32, g: U32, T: H.H, c: List<&2, Cr>, b: Bool}
-  TdDef{n: U32, x: U32, T: H.H, v: Maybe<&2, H.H>, b: Bool, u: Bool, ffi: Bool, l: Bool, rs: Maybe<&2, Map<&2, Bool>>}
+  TdDef{n: U32, x: U32, T: H.H, v: Maybe<&2, H.H>, b: Bool, u: Bool, ffi: Bool, l: Bool, rs: Maybe<&2, Dn>}
+
+# The elaborated body
+# -------------------
+# bend.ts's checker answers each term it checks or infers as an LTerm, the
+# elaborated term: each node it built wrapped as Ann(x, Var("_", -1, ty)),
+# a variable that carries the node's type ty, an HTerm, in its v. def_check
+# keeps a def's (tld.e); the compiler reads it as term_higher(tld.e). Here
+# the elaborated term is a C.Tm whose carrier is TVar{"_", CAR + n} and the
+# def's carriers are its list of (n, ty): term_higher on the environment
+# that binds each CAR + n to the cell HVal{"_", -1, ty} is bend.ts's
+# (a cell is returned as it is, so ty keeps the checker's own variables).
+
+type Car is Data:
+  Car{i: U32, h: H.H}
+
+# the carriers made so far: the next number, and the def's (newest first)
+type El is Data:
+  El{n: U32, cs: List<&2, Car>}
+
+# a checked def: the names its elaborated body refers to, that body, and its
+# carriers
+type Dn is Data:
+  Dn{rs: Map<&2, Bool>, e: C.Tm, cs: List<&2, Car>}
+
+def CAR() -> U32:
+  1073741824
+
+def el.nil() -> El:
+  El{0, Nil{}}
 
 def td.get(m: Map<&2, Td>, +k: String) -> Td:
   C.mp.get(Td, TdNo{}, m, k)
