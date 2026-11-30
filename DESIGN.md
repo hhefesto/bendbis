@@ -43,6 +43,26 @@ proven), none of it worse. What was missing, and the gate each closes by:
 The order: R first (a pure `main` costs least, and runs are what the C
 lane is checked against), then V, then C and G; S, F and T between them.
 
+The user, 2026-11-30, fixed the order and each item's bar: (1) R, C and G,
+first; (2) V: "I don't mind it being the same as upstream if it does what
+it is intended to (including with the additions to bendbis). So the whole
+of bendbis should be as 'veridicted' as vanilla bend"; (3) S: "at least
+as fast as vanilla bend. Parallel computing in bendbis should beat
+parallel computing in vanilla bend. Parallel computing should be the
+default"; (4) T: "Should include theorems too"; (5) F, last. "Correctness
+above all. Use Conal Elliott's denotational design."
+
+R so far (2026-11-30, `gate/runfile.sh` on upstream's 1,879 tests): 1,716
+as upstream. The meaning of an IO program is its fold applied to a rigid
+continuation (src/Io.bend: Done, Halt, Exit, a foreign effect, or
+stuck), so running is the one interpretation of that free structure that
+answers each effect as the JS lane does, in its scheduler's order; the
+natives Base declares without a body have their meaning in src/Rt.bend
+(F32 to the bit, f32_show to the byte), and the checker's evaluation never
+uses them (its gate stays 1,880/1,880). Left: TCP/UDP, the tests' own
+.js/.c FFI (they need the C lane, C), F32.read, array limits and
+aliasing, Audio, and the speed of long loops (S).
+
 ## bend and bendbis: the adjunction (the user's goal, 2026-11-27)
 
 The user, 11-27: "apply what you've learned in cata to ~/src/bendbis. I
