@@ -681,6 +681,10 @@ type Md is Type:
   MdN1{o: Nx, v: H.H, n: U32, s: C.Sp, r: Cx}
   MdN2{o: Nx, v: H.H, n: U32, s: C.Sp, x: U32, r: Cx}
   MdNs{ns: Ns, o: Nx, v: H.H, n: U32, s: C.Sp}
+  MdWr{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: U32, f: Bool, acc: U32, b: U32, r: Cx}
+  MdWd{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: U32, f: Bool, acc: U32, b: U32, d: Wd}
+  MdWb{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: U32, f: Bool, acc: U32, b: U32, rest: H.H, rb: Cx}
+  MdWv{o: Nx, v: H.H, n: U32, s: C.Sp, i: U32, a: U32, f: Bool, acc: U32, b: U32, rest: H.H, d: Wb}
 
 # U32 natives
 # -----------
@@ -750,6 +754,7 @@ type Nl is Data:
   NlU{v: U32}
   NlN{v: U32}
   NlF{v: U32}
+  NlW{f: Bool, t: H.H}
   NlK{}
   NlS{}
 
@@ -760,6 +765,19 @@ type Ns is Data:
   NsDone{h: H.H}
   NsMore{x: U32}
   NsStuck{}
+  NsWord{f: Bool, t: H.H, i: U32, a: U32}
+
+# a run native's argument built as F32{word} (f) or U32{word}: its word,
+# read a cell at a time (its whnf, then its bit's), least significant bit
+# first, into the literal it stands for (comp.ts: f32_from_bits(word_to_u32))
+type Wd is Data:
+  WdCon{b: H.H, r: H.H}
+  WdNil{}
+  WdNo{}
+
+type Wb is Data:
+  WbBit{v: U32}
+  WbNo{}
 
 # a native's name past "U32."
 type Ne is Data:
@@ -837,14 +855,23 @@ def nk.ar(k: Nk) -> U32:
     case _:
       1
 
+# F32{w} or U32{w}: its word (a run native reads it), else another
+# constructor
+def nl.ctr(+k: String, x: List<&2, H.H>) -> Nl:
+  match x:
+    case Con{+t, Nil{}}:
+      Bool.pick(Nl, String.eq(k, "F32"), NlW{True{}, t}, Bool.pick(Nl, String.eq(k, "U32"), NlW{False{}, t}, NlK{}))
+    case _:
+      NlK{}
+
 def nl.of(h: H.H) -> Nl:
   match h:
     case H.HU32{v, s}:
       NlU{v}
     case H.HNat{v, s}:
       NlN{v}
-    case H.HCtr{k, x, s}:
-      NlK{}
+    case H.HCtr{+k, x, s}:
+      nl.ctr(k, x)
     case H.HF32{v, s}:
       NlF{v}
     case H.HStr{v, s}:
@@ -903,11 +930,44 @@ def rx.f1.of(o: Nx, +a: U32, +s: C.Sp) -> H.H:
 def rx.f2(+c: U32, +a: U32, +b: U32, +s: C.Sp) -> H.H:
   Bool.pick(H.H, U32.is_gt(c, 10), h.bool(Rt.cmp(c, a, b), s), H.HF32{Rt.f2(c, a, b), s})
 
+def wd.of(h: H.H) -> Wd:
+  match h:
+    case H.HCtr{+k, Con{b, Con{r, Nil{}}}, s}:
+      Bool.pick(Wd, String.eq(k, "WCon"), WdCon{b, r}, WdNo{})
+    case H.HCtr{+k, Nil{}, s}:
+      Bool.pick(Wd, String.eq(k, "WNil"), WdNil{}, WdNo{})
+    case _:
+      WdNo{}
+
+def wb.of(h: H.H) -> Wb:
+  match h:
+    case H.HCtr{+k, Nil{}, s}:
+      Bool.pick(Wb, String.eq(k, "True"), WbBit{1}, Bool.pick(Wb, String.eq(k, "False"), WbBit{0}, WbNo{}))
+    case _:
+      WbNo{}
+
+def wd.nl(f: Bool, +acc: U32) -> Nl:
+  match f:
+    case True{}:
+      NlF{acc}
+    case False{}:
+      NlU{acc}
+
+# a word read for a run native's argument i (a: the first's bits)
+def rx.word(o: Nx, f: Bool, t: H.H, +i: U32, +a: U32) -> Ns:
+  match o:
+    case NxR{c}:
+      NsWord{f, t, i, a}
+    case _:
+      NsNo{}
+
 # after the second read, a run native's
 def rx.two(+c: U32, +a: U32, l: Nl, +s: C.Sp) -> Ns:
   match l:
     case NlF{b}:
       NsDone{rx.f2(c, a, b, s)}
+    case NlW{True{}, t}:
+      NsWord{True{}, t, 1, a}
     case NlS{}:
       NsStuck{}
     case _:
@@ -989,6 +1049,12 @@ def nx.one.at(k: Nk, o: Nx, l: Nl, +s: C.Sp) -> Ns:
       NsDone{rx.f1.of(o, a, s)}
     case NkF2{} NlF{a}:
       NsMore{a}
+    case NkF1{} NlW{True{}, t}:
+      rx.word(o, True{}, t, 0, 0)
+    case NkF2{} NlW{True{}, t}:
+      rx.word(o, True{}, t, 0, 0)
+    case NkU1{} NlW{False{}, t}:
+      rx.word(o, False{}, t, 0, 0)
     case _ NlS{}:
       NsStuck{}
     case _ _:
@@ -1014,6 +1080,14 @@ def nx.two(o: Nx, +a: U32, l: Nl, +s: C.Sp) -> Ns:
       rx.two(c, a, l, s)
     case o:
       nx.two.u(o, a, l, s)
+
+# a word read, as the literal it stands for, for argument i
+def wd.fin(+o: Nx, +i: U32, +a: U32, l: Nl, +s: C.Sp) -> Ns:
+  match i:
+    case 0:
+      nx.one(o, l, s)
+    case _:
+      nx.two(o, a, l, s)
 
 # the i-th argument frame's term (0 the first)
 def nx.arg(i: Nat, frs: List<&2, Fr>) -> H.H:
@@ -1201,6 +1275,30 @@ def wnf.go(+fuel: Nat, +w: W, cm: Cm, md: Md, tm: H.H, +frs: List<&2, Fr>, lhs: 
         case NsNo{}:
           wnf.go(p, w, cm, ns.no(o, v, n), tm, frs, lhs)
         case NsStuck{}:
+          wnf.go(p, w, cm, MdBack{}, tm, frs, LhNo{})
+        case NsWord{+f, t, +i, +a}:
+          wnf.go(p, w, cm.off(), MdWr{o, v, n, s, i, a, f, 0, 0, wnf.go(p, w, cm, MdMain{}, t, Nil{}, LhNo{})}, tm, frs, lhs)
+    case 1n+p MdWr{+o, v, +n, +s, +i, +a, +f, +acc, +b, r}:
+      match r:
+        case Cx{+h, cm2}:
+          wnf.go(p, w, cm2, MdWd{o, v, n, s, i, a, f, acc, b, wd.of(h)}, tm, frs, lhs)
+    case 1n+p MdWd{+o, v, +n, +s, +i, +a, +f, +acc, +b, d}:
+      match d:
+        case WdCon{bt, rest}:
+          wnf.go(p, w, cm.off(), MdWb{o, v, n, s, i, a, f, acc, b, rest, wnf.go(p, w, cm, MdMain{}, bt, Nil{}, LhNo{})}, tm, frs, lhs)
+        case WdNil{}:
+          wnf.go(p, w, cm, MdNs{wd.fin(o, i, a, wd.nl(f, acc), s), o, v, n, s}, tm, frs, lhs)
+        case WdNo{}:
+          wnf.go(p, w, cm, MdBack{}, tm, frs, LhNo{})
+    case 1n+p MdWb{+o, v, +n, +s, +i, +a, +f, +acc, +b, rest, rb}:
+      match rb:
+        case Cx{+hb, cm2}:
+          wnf.go(p, w, cm2, MdWv{o, v, n, s, i, a, f, acc, b, rest, wb.of(hb)}, tm, frs, lhs)
+    case 1n+p MdWv{+o, v, +n, +s, +i, +a, +f, +acc, +b, rest, d}:
+      match d:
+        case WbBit{+bit}:
+          wnf.go(p, w, cm.off(), MdWr{o, v, n, s, i, a, f, (acc .|. (bit << U32.to_nat(b) : U32) : U32), (b + 1 : U32), wnf.go(p, w, cm, MdMain{}, rest, Nil{}, LhNo{})}, tm, frs, lhs)
+        case WbNo{}:
           wnf.go(p, w, cm, MdBack{}, tm, frs, LhNo{})
     case 1n+p MdRun{ok, v, n}:
       match ok:
