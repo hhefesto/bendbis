@@ -285,11 +285,27 @@ type Wr is Data:
 type Row is Data:
   Row{id: U32, room: U32, ring: List<&2, H.H>, wait: List<&2, Wr>, shut: Bool}
 
-# A timer (io_park_on): due at ms at, it resumes k with IO.sleep's Unit, or
-# with a try_'s Wait{rest} (its waiter wr leaves row unwoken)
+# An operation on a socket (or a listener) in slot slot, parked on it
+# (effs/tcp_*.js, udp_*.js): accept, recv (max, bytes), send (the bytes
+# left), recv_from (max, bytes), send_to (to host:port the bytes bs, data
+# as the program gave it)
+type No is Data:
+  NAccept{slot: U32}
+  NRecv{slot: U32, max: U32, bytes: Bool}
+  NSend{slot: U32, rest: List<&2, U32>}
+  NRecvFrom{slot: U32, max: U32, bytes: Bool}
+  NSendTo{slot: U32, host: String, port: U32, bs: List<&2, U32>, data: H.H}
+
+# A wait (io_park_on): due at ms at, it resumes k with IO.sleep's Unit, or
+# with a try_'s Wait{rest} (its waiter wr leaves row unwoken); or a socket
+# operation op (a try_ one when tr) on the handle hand, answered once it
+# goes through, or at its deadline at (a try_'s) with Wait{rest}; or a
+# TCP.connect under way, its answer to come on the host channel ch
 type Mo is Data:
   MoUnit{}
   MoLate{row: U32, wr: U32, rest: H.H}
+  MoFd{op: No, tr: Bool, hand: H.H}
+  MoConn{ch: Chan(Result<&1, &1, U32 & String, Socket>)}
 
 type Wt is Data:
   Wt{at: Nat, k: H.H, mo: Mo}
@@ -1076,8 +1092,505 @@ def proc.run(p: Maybe<&2, List<&2, U32>>, a: Maybe<&1, List<String>>, i: Maybe<&
     case _ _ _:
       er.stuck("Process.run got an argument not in normal form", rs)
 
-# the resource effects: File's (100-110), Process.run (120)
-def res.eff(+n: U32, +xs: List<&2, H.H>, +w: W.W, st: St, rs: Rs) -> IO(Er):
+# Sockets (effs/tcp_*.js, udp_*.js)
+# ---------------------------------
+#
+# The runtime's sockets are non-blocking: an operation that would block
+# parks its computation on the socket (io_park_on), and io_wait's select
+# answers it once the socket is ready (accept and recv_from park first,
+# before any attempt). A run holds the host's own sockets, and where
+# io_wait would select it asks each parked operation again (the host's
+# try_ form, 0 ms): an operation goes through exactly when its socket is
+# ready, so the answers, and their order (the waits' order), are io_wait's.
+
+def SOCK() -> String:
+  "bendbis.socket"
+
+def LIS() -> String:
+  "bendbis.listener"
+
+# an attempt: the operation's own answer, or (it would block) what is left
+# and the operation to ask again
+type Ad is Data:
+  AdDone{x: H.H}
+  AdWait{rest: H.H, op: No}
+
+type At is Type:
+  At{a: Ad, rs: Rs}
+
+# never due: a park with no deadline (io_park_on's Infinity)
+def INF() -> Nat:
+  Nat.add(Nat.mul(16777215n, 16777216n), 16777215n)
+
+# io_bytes: str_out's code points (cp.out) as UTF-8, put in front of acc
+# (reversed)
+def net.utf8.put(+c: U32, +acc: List<&2, U32>) -> List<&2, U32>:
+  Bool.pick(List<&2, U32>, U32.is_lt(c, 128), c <> acc,
+    Bool.pick(List<&2, U32>, U32.is_lt(c, 2048), (128 + (c .&. 63 : U32) : U32) <> (192 + (c >> 6n : U32) : U32) <> acc,
+      Bool.pick(List<&2, U32>, U32.is_lt(c, 65536), (128 + (c .&. 63 : U32) : U32) <> (128 + ((c >> 6n : U32) .&. 63 : U32) : U32) <> (224 + (c >> 12n : U32) : U32) <> acc,
+        (128 + (c .&. 63 : U32) : U32) <> (128 + ((c >> 6n : U32) .&. 63 : U32) : U32) <> (128 + ((c >> 12n : U32) .&. 63 : U32) : U32) <> (240 + (c >> 18n : U32) : U32) <> acc)))
+
+def net.utf8.go(xs: List<&2, U32>, acc: List<&2, U32>) -> List<&2, U32>:
+  match xs:
+    case Nil{}:
+      List.reverse(&2, U32, acc)
+    case Con{+c, t}:
+      net.utf8.go(t, net.utf8.put(cp.out(c), acc))
+
+def net.utf8(cs: List<&2, U32>) -> List<&2, U32>:
+  net.utf8.go(cs, Nil{})
+
+def h.efail(e: U32 & String) -> H.H:
+  (c, m) = e
+  h.pair(h.u32(c), h.str(m))
+
+def h.mstr(m: Maybe<&1, String>) -> H.H:
+  match m:
+    case Some{s}:
+      h.ctr1("Some", h.str(s))
+    case None{}:
+      h.ctr0("None")
+
+def h.mbytes(m: Maybe<&1, List<&2, U32>>) -> H.H:
+  match m:
+    case Some{bs}:
+      h.ctr1("Some", h.u32s(bs))
+    case None{}:
+      h.ctr0("None")
+
+# a slot that holds no socket of the kind (never: a handle is affine, and
+# the slot's kind is the handle's)
+def at.bad(+i: U32, t: Tk) -> At:
+  match t:
+    case Tk{x, rs}:
+      At{AdDone{h.fail(9, "Bad file descriptor")}, rs.put(rs, i, x)}
+
+# accept: the new socket in a fresh slot
+def at.sock(r: U32 & Rs) -> At:
+  (j, rs) = r
+  At{AdDone{h.done(h.hand(SOCK(), j))}, rs}
+
+def at.accept.q(p: Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit>, +i: U32, rs: Rs) -> At:
+  match p:
+    case Ready{Done{s}}:
+      at.sock(rs.add(rs, HrSock{s}))
+    case Ready{Fail{e}}:
+      At{AdDone{h.ctr1("Fail", h.efail(e))}, rs}
+    case Wait{u}:
+      At{AdWait{UNIT(), NAccept{i}}, rs}
+
+def at.accept.p(+i: U32, r: Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit>, rs: Rs) -> At:
+  (l, p) = r
+  at.accept.q(p, i, rs.put(rs, i, HrLis{l}))
+
+def at.accept(+i: U32, t: Tk) -> IO(At):
+  match t:
+    case Tk{HrLis{l}, rs}:
+      do IO<At>:
+        r : Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit> <- TCP.try_accept(l, 0)
+        return at.accept.p(i, r, rs)
+    case t:
+      IO.pure(At, at.bad(i, t))
+
+# recv, recv_bytes
+def at.recv.q(p: Poll<&1, &1, Result<&1, &1, U32 & String, Maybe<&1, String>>, Unit>, op: No, rs: Rs) -> At:
+  match p:
+    case Ready{Done{m}}:
+      At{AdDone{h.done(h.mstr(m))}, rs}
+    case Ready{Fail{e}}:
+      At{AdDone{h.ctr1("Fail", h.efail(e))}, rs}
+    case Wait{u}:
+      At{AdWait{UNIT(), op}, rs}
+
+def at.recv.p(+i: U32, op: No, r: Socket & Poll<&1, &1, Result<&1, &1, U32 & String, Maybe<&1, String>>, Unit>, rs: Rs) -> At:
+  (s, p) = r
+  at.recv.q(p, op, rs.put(rs, i, HrSock{s}))
+
+def at.recvb.q(p: Poll<&1, &1, Result<&1, &1, U32 & String, Maybe<&1, List<&2, U32>>>, Unit>, op: No, rs: Rs) -> At:
+  match p:
+    case Ready{Done{m}}:
+      At{AdDone{h.done(h.mbytes(m))}, rs}
+    case Ready{Fail{e}}:
+      At{AdDone{h.ctr1("Fail", h.efail(e))}, rs}
+    case Wait{u}:
+      At{AdWait{UNIT(), op}, rs}
+
+def at.recvb.p(+i: U32, op: No, r: Socket & Poll<&1, &1, Result<&1, &1, U32 & String, Maybe<&1, List<&2, U32>>>, Unit>, rs: Rs) -> At:
+  (s, p) = r
+  at.recvb.q(p, op, rs.put(rs, i, HrSock{s}))
+
+def at.recv(+i: U32, +max: U32, bytes: Bool, t: Tk) -> IO(At):
+  match bytes t:
+    case False{} Tk{HrSock{s}, rs}:
+      do IO<At>:
+        r : Socket & Poll<&1, &1, Result<&1, &1, U32 & String, Maybe<&1, String>>, Unit> <- TCP.try_recv(s, max, 0)
+        return at.recv.p(i, NRecv{i, max, False{}}, r, rs)
+    case True{} Tk{HrSock{s}, rs}:
+      do IO<At>:
+        r : Socket & Poll<&1, &1, Result<&1, &1, U32 & String, Maybe<&1, List<&2, U32>>>, Unit> <- TCP.try_recv_bytes(s, max, 0)
+        return at.recvb.p(i, NRecv{i, max, True{}}, r, rs)
+    case _ t:
+      IO.pure(At, at.bad(i, t))
+
+# send: the bytes left
+def at.send.q(p: Poll<&1, &1, Result<&1, &1, (U32 & String) & List<&2, U32>, Unit>, List<&2, U32>>, +i: U32, rs: Rs) -> At:
+  match p:
+    case Ready{Done{u}}:
+      At{AdDone{h.done(UNIT())}, rs}
+    case Ready{Fail{(e, bs)}}:
+      At{AdDone{h.ctr1("Fail", h.pair(h.efail(e), h.u32s(bs)))}, rs}
+    case Wait{+rest}:
+      At{AdWait{h.u32s(rest), NSend{i, rest}}, rs}
+
+def at.send.p(+i: U32, r: Socket & Poll<&1, &1, Result<&1, &1, (U32 & String) & List<&2, U32>, Unit>, List<&2, U32>>, rs: Rs) -> At:
+  (s, p) = r
+  at.send.q(p, i, rs.put(rs, i, HrSock{s}))
+
+def at.send(+i: U32, bs: List<&2, U32>, t: Tk) -> IO(At):
+  match t:
+    case Tk{HrSock{s}, rs}:
+      do IO<At>:
+        r : Socket & Poll<&1, &1, Result<&1, &1, (U32 & String) & List<&2, U32>, Unit>, List<&2, U32>> <- TCP.try_send_bytes(s, bs, 0)
+        return at.send.p(i, r, rs)
+    case t:
+      IO.pure(At, at.bad(i, t))
+
+# recv_from, recv_bytes_from: (host, port, data)
+def at.rf.q(p: Poll<&1, &1, Result<&1, &1, U32 & String, String & U32 & String>, Unit>, op: No, rs: Rs) -> At:
+  match p:
+    case Ready{Done{(a, (n, d))}}:
+      At{AdDone{h.done(h.pair(h.str(a), h.pair(h.u32(n), h.str(d))))}, rs}
+    case Ready{Fail{e}}:
+      At{AdDone{h.ctr1("Fail", h.efail(e))}, rs}
+    case Wait{u}:
+      At{AdWait{UNIT(), op}, rs}
+
+def at.rf.p(+i: U32, op: No, r: Socket & Poll<&1, &1, Result<&1, &1, U32 & String, String & U32 & String>, Unit>, rs: Rs) -> At:
+  (s, p) = r
+  at.rf.q(p, op, rs.put(rs, i, HrSock{s}))
+
+def at.rfb.q(p: Poll<&1, &1, Result<&1, &1, U32 & String, String & U32 & List<&2, U32>>, Unit>, op: No, rs: Rs) -> At:
+  match p:
+    case Ready{Done{(a, (n, d))}}:
+      At{AdDone{h.done(h.pair(h.str(a), h.pair(h.u32(n), h.u32s(d))))}, rs}
+    case Ready{Fail{e}}:
+      At{AdDone{h.ctr1("Fail", h.efail(e))}, rs}
+    case Wait{u}:
+      At{AdWait{UNIT(), op}, rs}
+
+def at.rfb.p(+i: U32, op: No, r: Socket & Poll<&1, &1, Result<&1, &1, U32 & String, String & U32 & List<&2, U32>>, Unit>, rs: Rs) -> At:
+  (s, p) = r
+  at.rfb.q(p, op, rs.put(rs, i, HrSock{s}))
+
+def at.rf(+i: U32, +max: U32, bytes: Bool, t: Tk) -> IO(At):
+  match bytes t:
+    case False{} Tk{HrSock{s}, rs}:
+      do IO<At>:
+        r : Socket & Poll<&1, &1, Result<&1, &1, U32 & String, String & U32 & String>, Unit> <- UDP.try_recv_from(s, max, 0)
+        return at.rf.p(i, NRecvFrom{i, max, False{}}, r, rs)
+    case True{} Tk{HrSock{s}, rs}:
+      do IO<At>:
+        r : Socket & Poll<&1, &1, Result<&1, &1, U32 & String, String & U32 & List<&2, U32>>, Unit> <- UDP.try_recv_bytes_from(s, max, 0)
+        return at.rfb.p(i, NRecvFrom{i, max, True{}}, r, rs)
+    case _ t:
+      IO.pure(At, at.bad(i, t))
+
+# send_to, send_bytes_to: a datagram goes whole; a failure, or a try_'s
+# Wait, carries the data as the program gave it
+def at.st.q(p: Poll<&1, &1, Result<&1, &1, (U32 & String) & List<&2, U32>, Unit>, List<&2, U32>>, op: No, +data: H.H, rs: Rs) -> At:
+  match p:
+    case Ready{Done{u}}:
+      At{AdDone{h.done(UNIT())}, rs}
+    case Ready{Fail{(e, bs)}}:
+      At{AdDone{h.ctr1("Fail", h.pair(h.efail(e), data))}, rs}
+    case Wait{x}:
+      At{AdWait{data, op}, rs}
+
+def at.st.p(op: No, +i: U32, +data: H.H, r: Socket & Poll<&1, &1, Result<&1, &1, (U32 & String) & List<&2, U32>, Unit>, List<&2, U32>>, rs: Rs) -> At:
+  (s, p) = r
+  at.st.q(p, op, data, rs.put(rs, i, HrSock{s}))
+
+def at.st(+i: U32, +host: String, +port: U32, +bs: List<&2, U32>, +data: H.H, t: Tk) -> IO(At):
+  match t:
+    case Tk{HrSock{s}, rs}:
+      do IO<At>:
+        r : Socket & Poll<&1, &1, Result<&1, &1, (U32 & String) & List<&2, U32>, Unit>, List<&2, U32>> <- UDP.try_send_bytes_to(s, host, port, bs, 0)
+        return at.st.p(NSendTo{i, host, port, bs, data}, i, data, r, rs)
+    case t:
+      IO.pure(At, at.bad(i, t))
+
+# an operation asked (once more)
+def attempt(op: No, rs: Rs) -> IO(At):
+  match op:
+    case NAccept{+i}:
+      at.accept(i, rs.take(rs, i))
+    case NRecv{+i, +max, b}:
+      at.recv(i, max, b, rs.take(rs, i))
+    case NSend{+i, bs}:
+      at.send(i, bs, rs.take(rs, i))
+    case NRecvFrom{+i, +max, b}:
+      at.rf(i, max, b, rs.take(rs, i))
+    case NSendTo{+i, +host, +port, +bs, +data}:
+      at.st(i, host, port, bs, data, rs.take(rs, i))
+
+# an answer: beside the handle, as Ready for a try_ (io_ready)
+def net.ans(tr: Bool, hand: H.H, x: H.H) -> H.H:
+  match tr:
+    case True{}:
+      h.pair(hand, h.ctr1("Ready", x))
+    case False{}:
+      h.pair(hand, x)
+
+def net.wait(+late: Bool, +tr: Bool, +at: Nat, op: No, rest: H.H, +hand: H.H, kont: H.H, st: St) -> Ef:
+  match late:
+    case True{}:
+      EfGo{h.pair(hand, h.ctr1("Wait", rest)), st}
+    case False{}:
+      EfPark{st.timer(st, Wt{at, kont, MoFd{op, tr, hand}})}
+
+# the first attempt's answer: through, too late (a try_ of 0 ms), or parked
+def net.first(a: At, +at: Nat, +now: Nat, +tr: Bool, +hand: H.H, kont: H.H, st: St) -> Er:
+  match a:
+    case At{AdDone{x}, rs}:
+      Er{EfGo{net.ans(tr, hand, x), st}, rs}
+    case At{AdWait{rest, op}, rs}:
+      Er{net.wait(Bool.and(tr, Nat.is_le(at, now)), tr, at, op, rest, hand, kont, st), rs}
+
+def net.go(pf: Bool, op: No, +tr: Bool, +at: Nat, +now: Nat, +hand: H.H, kont: H.H, st: St, rs: Rs) -> IO(Er):
+  match pf:
+    case True{}:
+      IO.pure(Er, Er{EfPark{st.timer(st, Wt{at, kont, MoFd{op, tr, hand}})}, rs})
+    case False{}:
+      do IO<Er>:
+        a : At <- attempt(op, rs)
+        return net.first(a, at, now, tr, hand, kont, st)
+
+# an operation started: parked first (pf: accept, recv_from), else tried
+# now; a try_ waits ms at most (io_until), the rest for ever
+def net.start(+pf: Bool, op: No, +tr: Bool, +ms: U32, +hand: H.H, kont: H.H, st: St, rs: Rs) -> IO(Er):
+  do IO<Er>:
+    +now : Nat <- IO.now()
+    net.go(pf, op, tr, Bool.pick(Nat, tr, Nat.add(now, U32.to_nat(ms)), INF()), now, hand, kont, st, rs)
+
+# the operation, its slot filled in
+def no.at(op: No, +i: U32) -> No:
+  match op:
+    case NAccept{j}:
+      NAccept{i}
+    case NRecv{j, +max, b}:
+      NRecv{i, max, b}
+    case NSend{j, bs}:
+      NSend{i, bs}
+    case NRecvFrom{j, +max, b}:
+      NRecvFrom{i, max, b}
+    case NSendTo{j, +host, +port, bs, data}:
+      NSendTo{i, host, port, bs, data}
+
+def net.slot(m: Maybe<&2, U32>, +pf: Bool, op: No, +tr: Bool, +ms: U32, +hand: H.H, kont: H.H, st: St, rs: Rs) -> IO(Er):
+  match m:
+    case None{}:
+      er.stuck("a socket operation got a handle that holds no socket", rs)
+    case Some{+i}:
+      net.start(pf, no.at(op, i), tr, ms, hand, kont, st, rs)
+
+# opening: TCP.listen, TCP.connect, UDP.bind (the host's own answer)
+def net.slot2(r: U32 & Rs, +k: String, st: St) -> IO(Er):
+  (i, rs) = r
+  er.go(h.done(h.hand(k, i)), st, rs)
+
+def net.opened(r: Result<&1, &1, U32 & String, Hr>, +k: String, st: St, rs: Rs) -> IO(Er):
+  match r:
+    case Done{x}:
+      net.slot2(rs.add(rs, x), k, st)
+    case Fail{(c, m)}:
+      er.go(h.fail(c, m), st, rs)
+
+def res.lis(r: Result<&1, &1, U32 & String, Listener>) -> Result<&1, &1, U32 & String, Hr>:
+  match r:
+    case Done{l}:
+      Done{HrLis{l}}
+    case Fail{e}:
+      Fail{e}
+
+def res.sock(r: Result<&1, &1, U32 & String, Socket>) -> Result<&1, &1, U32 & String, Hr>:
+  match r:
+    case Done{s}:
+      Done{HrSock{s}}
+    case Fail{e}:
+      Fail{e}
+
+# io_addr: a port at most 65535 and a host that is a canonical decimal
+# quad (four parts, each 0 or 1-9 then at most two digits, under 256); the
+# parts seen, the digits of this one, its value, whether it began with 0
+type Aq is Data:
+  Aq{parts: U32, digits: U32, v: U32, zero: Bool}
+
+def aq.dig(+p: U32, +d: U32, +v: U32, +z: Bool, +x: U32) -> Maybe<&2, Aq>:
+  Bool.pick(Maybe<&2, Aq>, U32.is_eq(d, 0), Some{Aq{p, 1, x, U32.is_eq(x, 0)}},
+    Bool.pick(Maybe<&2, Aq>, Bool.or(z, U32.is_ge(d, 3)), None{}, Some{Aq{p, (d + 1 : U32), ((v * 10 : U32) + x : U32), False{}}}))
+
+def aq.dot(+p: U32, +d: U32, +v: U32) -> Maybe<&2, Aq>:
+  Bool.pick(Maybe<&2, Aq>, Bool.or(U32.is_eq(d, 0), U32.is_gt(v, 255)), None{}, Some{Aq{(p + 1 : U32), 0, 0, False{}}})
+
+def aq.step(+c: U32, q: Aq) -> Maybe<&2, Aq>:
+  match q:
+    case Aq{+p, +d, +v, +z}:
+      Bool.pick(Maybe<&2, Aq>, Bool.and(U32.is_ge(c, 48), U32.is_le(c, 57)), aq.dig(p, d, v, z, (c - 48 : U32)),
+        Bool.pick(Maybe<&2, Aq>, U32.is_eq(c, 46), aq.dot(p, d, v), None{}))
+
+def aq.end(q: Aq) -> Bool:
+  match q:
+    case Aq{+p, +d, +v, z}:
+      Bool.and(Bool.and(U32.is_eq(p, 3), U32.is_gt(d, 0)), U32.is_le(v, 255))
+
+def aq.go(cs: List<&2, U32>, m: Maybe<&2, Aq>) -> Bool:
+  match cs m:
+    case _ None{}:
+      False{}
+    case Nil{} Some{q}:
+      aq.end(q)
+    case Con{+c, t} Some{q}:
+      aq.go(t, aq.step(c, q))
+
+def addr.ok(cs: List<&2, U32>, +port: U32) -> Bool:
+  Bool.and(U32.is_le(port, 65535), aq.go(cs, Some{Aq{0, 0, 0, False{}}}))
+
+# a connect under way: the host's own TCP.connect, in a computation of the
+# host's own (it parks on the socket until the handshake ends, as the
+# runtime parks the program's), its answer sent on ch
+def conn.end(r: Result<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit>) -> IO(Unit):
+  match r:
+    case Done{u}:
+      IO.pure(Unit, Unit{})
+    case Fail{Done{s}}:
+      Socket.close(s)
+    case Fail{Fail{e}}:
+      IO.pure(Unit, Unit{})
+
+def conn.go(ch: Chan(Result<&1, &1, U32 & String, Socket>), +host: String, +port: U32) -> IO(Unit):
+  do IO<Unit>:
+    r : Result<&1, &1, U32 & String, Socket> <- TCP.connect(host, port)
+    x : Result<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit> <- Chan.send(Result<&1, &1, U32 & String, Socket>, ch, r)
+    conn.end(x)
+
+# TCP.connect (effs/tcp_connect.js): a bad address fails at once with
+# EINVAL; else the connect parks its computation (on Linux even loopback's
+# answers EINPROGRESS) until the host's answer comes
+def net.connect(z: Bool, +host: String, +port: U32, kont: H.H, st: St, rs: Rs) -> IO(Er):
+  match z:
+    case False{}:
+      er.go(h.fail(22, "Invalid argument"), st, rs)
+    case True{}:
+      do IO<Er>:
+        +ch : Chan(Result<&1, &1, U32 & String, Socket>) <- Chan.new(Result<&1, &1, U32 & String, Socket>, 1)
+        IO.spawn(Unit, conn.go(ch, host, port))
+        return Er{EfPark{st.timer(st, Wt{INF(), kont, MoConn{ch}})}, rs}
+
+# n: 130 TCP.listen, 133 TCP.connect, else (150) UDP.bind
+def net.open.at(+n: U32, +cs: List<&2, U32>, +port: U32, kont: H.H, st: St, rs: Rs) -> IO(Er):
+  match n:
+    case 130:
+      do IO<Er>:
+        r : Result<&1, &1, U32 & String, Listener> <- TCP.listen(cps.str(cs), port)
+        net.opened(res.lis(r), LIS(), st, rs)
+    case 133:
+      net.connect(addr.ok(cs, port), cps.str(cs), port, kont, st, rs)
+    case _:
+      do IO<Er>:
+        r : Result<&1, &1, U32 & String, Socket> <- UDP.bind(cps.str(cs), port)
+        net.opened(res.sock(r), SOCK(), st, rs)
+
+def net.open(+n: U32, hm: Maybe<&2, List<&2, U32>>, p: Maybe<&2, U32>, kont: H.H, st: St, rs: Rs) -> IO(Er):
+  match hm p:
+    case Some{cs} Some{+port}:
+      net.open.at(n, cs, port, kont, st, rs)
+    case _ _:
+      er.stuck("a socket opening got a host or a port not in normal form", rs)
+
+# Socket.close, Listener.close
+def net.close.at(t: Tk, st: St) -> IO(Er):
+  match t:
+    case Tk{HrSock{s}, rs}:
+      do IO<Er>:
+        Socket.close(s)
+        er.go(UNIT(), st, rs)
+    case Tk{HrLis{l}, rs}:
+      do IO<Er>:
+        Listener.close(l)
+        er.go(UNIT(), st, rs)
+    case Tk{x, rs}:
+      er.go(UNIT(), st, rs)
+
+def net.close(m: Maybe<&2, U32>, st: St, rs: Rs) -> IO(Er):
+  match m:
+    case None{}:
+      er.stuck("a close got a handle that holds no socket", rs)
+    case Some{+i}:
+      net.close.at(rs.take(rs, i), st)
+
+def m.str(m: Maybe<&2, List<&2, U32>>) -> String:
+  cps.str(Maybe.default(&2, List<&2, U32>, m, Nil{}))
+
+# the socket effects (130-161), their args the last one 0: TCP.listen 130,
+# accept 131, try_accept 132, connect 133, send 134, try_send 135,
+# send_bytes 136, try_send_bytes 137, recv 138, try_recv 139, recv_bytes
+# 140, try_recv_bytes 141; UDP.bind 150, send_to 151, try_send_to 152,
+# send_bytes_to 153, try_send_bytes_to 154, recv_from 155, try_recv_from
+# 156, recv_bytes_from 157, try_recv_bytes_from 158; Socket.close 160,
+# Listener.close 161. A receive of at most 0 bytes is tried at once (the
+# host fails it with EINVAL), as recv_from_with checks it before parking.
+def net.eff(+n: U32, +xs: List<&2, H.H>, +w: W.W, kont: H.H, st: St, rs: Rs) -> IO(Er):
+  match n:
+    case 131:
+      net.slot(res.id(w, LIS(), arg(0n, xs)), True{}, NAccept{0}, False{}, 0, arg(0n, xs), kont, st, rs)
+    case 132:
+      net.slot(res.id(w, LIS(), arg(1n, xs)), True{}, NAccept{0}, True{}, m.u32(u32.of(w, arg(0n, xs))), arg(1n, xs), kont, st, rs)
+    case 134:
+      net.slot(res.id(w, SOCK(), arg(1n, xs)), False{}, NSend{0, net.utf8(m.u32s(str.of(w, arg(0n, xs))))}, False{}, 0, arg(1n, xs), kont, st, rs)
+    case 135:
+      net.slot(res.id(w, SOCK(), arg(2n, xs)), False{}, NSend{0, net.utf8(m.u32s(str.of(w, arg(1n, xs))))}, True{}, m.u32(u32.of(w, arg(0n, xs))), arg(2n, xs), kont, st, rs)
+    case 136:
+      net.slot(res.id(w, SOCK(), arg(1n, xs)), False{}, NSend{0, m.u32s(u32s.of(w, arg(0n, xs)))}, False{}, 0, arg(1n, xs), kont, st, rs)
+    case 137:
+      net.slot(res.id(w, SOCK(), arg(2n, xs)), False{}, NSend{0, m.u32s(u32s.of(w, arg(1n, xs)))}, True{}, m.u32(u32.of(w, arg(0n, xs))), arg(2n, xs), kont, st, rs)
+    case 138:
+      net.slot(res.id(w, SOCK(), arg(1n, xs)), False{}, NRecv{0, m.u32(u32.of(w, arg(0n, xs))), False{}}, False{}, 0, arg(1n, xs), kont, st, rs)
+    case 139:
+      net.slot(res.id(w, SOCK(), arg(2n, xs)), False{}, NRecv{0, m.u32(u32.of(w, arg(1n, xs))), False{}}, True{}, m.u32(u32.of(w, arg(0n, xs))), arg(2n, xs), kont, st, rs)
+    case 140:
+      net.slot(res.id(w, SOCK(), arg(1n, xs)), False{}, NRecv{0, m.u32(u32.of(w, arg(0n, xs))), True{}}, False{}, 0, arg(1n, xs), kont, st, rs)
+    case 141:
+      net.slot(res.id(w, SOCK(), arg(2n, xs)), False{}, NRecv{0, m.u32(u32.of(w, arg(1n, xs))), True{}}, True{}, m.u32(u32.of(w, arg(0n, xs))), arg(2n, xs), kont, st, rs)
+    case 151:
+      net.slot(res.id(w, SOCK(), arg(3n, xs)), False{}, NSendTo{0, m.str(str.of(w, arg(2n, xs))), m.u32(u32.of(w, arg(1n, xs))), net.utf8(m.u32s(str.of(w, arg(0n, xs)))), arg(0n, xs)}, False{}, 0, arg(3n, xs), kont, st, rs)
+    case 152:
+      net.slot(res.id(w, SOCK(), arg(4n, xs)), False{}, NSendTo{0, m.str(str.of(w, arg(3n, xs))), m.u32(u32.of(w, arg(2n, xs))), net.utf8(m.u32s(str.of(w, arg(1n, xs)))), arg(1n, xs)}, True{}, m.u32(u32.of(w, arg(0n, xs))), arg(4n, xs), kont, st, rs)
+    case 153:
+      net.slot(res.id(w, SOCK(), arg(3n, xs)), False{}, NSendTo{0, m.str(str.of(w, arg(2n, xs))), m.u32(u32.of(w, arg(1n, xs))), m.u32s(u32s.of(w, arg(0n, xs))), arg(0n, xs)}, False{}, 0, arg(3n, xs), kont, st, rs)
+    case 154:
+      net.slot(res.id(w, SOCK(), arg(4n, xs)), False{}, NSendTo{0, m.str(str.of(w, arg(3n, xs))), m.u32(u32.of(w, arg(2n, xs))), m.u32s(u32s.of(w, arg(1n, xs))), arg(1n, xs)}, True{}, m.u32(u32.of(w, arg(0n, xs))), arg(4n, xs), kont, st, rs)
+    case 155:
+      +max = m.u32(u32.of(w, arg(0n, xs)))
+      net.slot(res.id(w, SOCK(), arg(1n, xs)), U32.is_ne(max, 0), NRecvFrom{0, max, False{}}, False{}, 0, arg(1n, xs), kont, st, rs)
+    case 156:
+      +max = m.u32(u32.of(w, arg(1n, xs)))
+      net.slot(res.id(w, SOCK(), arg(2n, xs)), U32.is_ne(max, 0), NRecvFrom{0, max, False{}}, True{}, m.u32(u32.of(w, arg(0n, xs))), arg(2n, xs), kont, st, rs)
+    case 157:
+      +max = m.u32(u32.of(w, arg(0n, xs)))
+      net.slot(res.id(w, SOCK(), arg(1n, xs)), U32.is_ne(max, 0), NRecvFrom{0, max, True{}}, False{}, 0, arg(1n, xs), kont, st, rs)
+    case 158:
+      +max = m.u32(u32.of(w, arg(1n, xs)))
+      net.slot(res.id(w, SOCK(), arg(2n, xs)), U32.is_ne(max, 0), NRecvFrom{0, max, True{}}, True{}, m.u32(u32.of(w, arg(0n, xs))), arg(2n, xs), kont, st, rs)
+    case 160:
+      net.close(res.id(w, SOCK(), arg(0n, xs)), st, rs)
+    case 161:
+      net.close(res.id(w, LIS(), arg(0n, xs)), st, rs)
+    case _:
+      net.open(n, str.of(w, arg(1n, xs)), u32.of(w, arg(0n, xs)), kont, st, rs)
+
+# the resource effects: File's (100-110), Process.run (120), the sockets'
+# (130-161)
+def res.eff.lo(+n: U32, +xs: List<&2, H.H>, +w: W.W, st: St, rs: Rs) -> IO(Er):
   match n:
     case 100:
       file.open(str.of(w, arg(1n, xs)), str.of(w, arg(0n, xs)), st, rs)
@@ -1087,6 +1600,16 @@ def res.eff(+n: U32, +xs: List<&2, H.H>, +w: W.W, st: St, rs: Rs) -> IO(Er):
       proc.run(str.of(w, arg(4n, xs)), strs.of(w, arg(3n, xs)), str.of(w, arg(2n, xs)), m.u32(u32.of(w, arg(1n, xs))), m.u32(u32.of(w, arg(0n, xs))), st, rs)
     case _:
       file.eff(n, xs, w, st, rs)
+
+def res.eff.at(z: Bool, +n: U32, +xs: List<&2, H.H>, +w: W.W, kont: H.H, st: St, rs: Rs) -> IO(Er):
+  match z:
+    case True{}:
+      net.eff(n, xs, w, kont, st, rs)
+    case False{}:
+      res.eff.lo(n, xs, w, st, rs)
+
+def res.eff(+n: U32, +xs: List<&2, H.H>, +w: W.W, kont: H.H, st: St, rs: Rs) -> IO(Er):
+  res.eff.at(U32.is_ge(n, 130), n, xs, w, kont, st, rs)
 
 # The effects
 # -----------
@@ -1131,7 +1654,14 @@ def eff.tbl() -> List<&2, Ec>:
    Ec{"File.open", 100}, Ec{"File.open_bytes", 101}, Ec{"File.read", 102}, Ec{"File.read_line", 103},
    Ec{"File.read_bytes", 104}, Ec{"File.read_at", 105}, Ec{"File.size", 106}, Ec{"File.write", 107},
    Ec{"File.write_bytes", 108}, Ec{"File.write_at", 109}, Ec{"File.close", 110},
-   Ec{"Process.run", 120}]
+   Ec{"Process.run", 120},
+   Ec{"TCP.listen", 130}, Ec{"TCP.accept", 131}, Ec{"TCP.try_accept", 132}, Ec{"TCP.connect", 133},
+   Ec{"TCP.send", 134}, Ec{"TCP.try_send", 135}, Ec{"TCP.send_bytes", 136}, Ec{"TCP.try_send_bytes", 137},
+   Ec{"TCP.recv", 138}, Ec{"TCP.try_recv", 139}, Ec{"TCP.recv_bytes", 140}, Ec{"TCP.try_recv_bytes", 141},
+   Ec{"UDP.bind", 150}, Ec{"UDP.send_to", 151}, Ec{"UDP.try_send_to", 152}, Ec{"UDP.send_bytes_to", 153},
+   Ec{"UDP.try_send_bytes_to", 154}, Ec{"UDP.recv_from", 155}, Ec{"UDP.try_recv_from", 156},
+   Ec{"UDP.recv_bytes_from", 157}, Ec{"UDP.try_recv_bytes_from", 158},
+   Ec{"Socket.close", 160}, Ec{"Listener.close", 161}]
 
 def eff.find(t: List<&2, Ec>, +k: String) -> U32:
   match t:
@@ -1201,7 +1731,7 @@ def eff.at(+n: U32, +k: String, +xs: List<&2, H.H>, kont: H.H, +w: W.W, +st: St)
 def eff.go(z: Bool, +n: U32, +k: String, +xs: List<&2, H.H>, kont: H.H, +w: W.W, st: St, rs: Rs) -> IO(Er):
   match z:
     case True{}:
-      res.eff(n, xs, w, st, rs)
+      res.eff(n, xs, w, kont, st, rs)
     case False{}:
       do IO<Er>:
         e : Ef <- eff.at(n, k, xs, kont, w, st)
@@ -1287,75 +1817,189 @@ def due.drop(m: Maybe<&2, Row>, +wid: U32, st: St) -> St:
       st
 
 # a due timer's answer to its computation: IO.sleep's Unit, or a try_'s
-# Wait{rest}, its waiter gone from the row
+# Wait{rest}, its waiter gone from the row (a socket's wait is no timer:
+# sc asks it, and it never comes here; were it to, it stays parked)
 def due.one(t: Wt, +st: St) -> St:
   match t:
     case Wt{at, k, MoUnit{}}:
       st.push(st, W.ap(k, UNIT(), C.NoSp{}), 0)
     case Wt{at, k, MoLate{+rid, +wid, rest}}:
       st.push(due.drop(st.row(st, rid), wid, st), W.ap(k, h.ctr1("Wait", rest), C.NoSp{}), 0)
+    case Wt{+at, k, MoFd{op, +tr, +hand}}:
+      st.timer(st, Wt{at, k, MoFd{op, tr, hand}})
+    case Wt{+at, k, MoConn{+ch}}:
+      st.timer(st, Wt{at, k, MoConn{ch}})
 
-def due.le(ts: List<&2, Wt>, +now: Nat) -> Bool:
-  match ts:
-    case Con{t, r}:
-      Nat.is_le(wt.at(t), now)
-    case Nil{}:
-      False{}
-
-# io_wait's end: the timers due by now leave, in order, each answering (z:
-# the first is due)
-def due.go(ts: List<&2, Wt>, +now: Nat, st: St, z: Bool) -> St:
-  match ts z:
-    case Con{t, +r} True{}:
-      due.go(r, now, due.one(t, st), due.le(r, now))
-    case _ _:
-      st
 def st.waits(st: St) -> List<&2, Wt>:
   match st:
     case St{rs, live, ws, ows, n, look, ids, t0}:
       ws
 
-# the timers past now stay
-def wt.keep(ts: List<&2, Wt>, +now: Nat) -> List<&2, Wt>:
-  match ts:
-    case Con{+t, +r}:
-      Bool.pick(List<&2, Wt>, Nat.is_le(wt.at(t), now), wt.keep(r, now), t <> r)
-    case Nil{}:
-      Nil{}
-
-def due(st: St, +now: Nat) -> St:
+def st.waits.set(st: St, ws: List<&2, Wt>) -> St:
   match st:
-    case St{rs, +live, +ws, ows, +n, +look, +ids, +t0}:
-      due.go(ws, now, St{rs, live, wt.keep(ws, now), ows, n, look, ids, t0}, due.le(ws, now))
+    case St{runs, +live, w0, ows, +n, +look, +ids, +t0}:
+      St{runs, live, ws, ows, n, look, ids, t0}
 
-# nothing to run: done, every computation waits on a channel, or the first
-# timer is slept for (io_wait blocking)
-def idle.wait(ts: List<&2, Wt>, st: St) -> IO(Cur):
-  match ts:
-    case Nil{}:
-      say.end("bend: deadlock: every computation waits on a channel", 1)
-    case Con{+t, r}:
-      do IO<Cur>:
-        t0 : Nat <- IO.now()
-        IO.sleep(U32.from_nat(Nat.sub(wt.at(t), t0)))
-        +t1 : Nat <- IO.now()
-        return CTop{st.tick(due(st, t1))}
+# a step's answer: where the run is, and the host resources
+type Sr is Type:
+  Sr{c: Cur, rs: Rs}
 
-def idle(z: Bool, +st: St) -> IO(Cur):
+def sr.io(c: IO(Cur), rs: Rs) -> IO(Sr):
+  do IO<Sr>:
+    c2 : Cur <- c
+    return Sr{c2, rs}
+
+# the run's state and the host resources, between two steps
+type Sw is Type:
+  Sw{st: St, rs: Rs}
+
+def sr.top(sw: Sw) -> Sr:
+  match sw:
+    case Sw{st, rs}:
+      Sr{CTop{st.tick(st)}, rs}
+
+# io_wait's end, at now: the waits in order (ks those kept so far,
+# reversed). A timer due by now answers; a socket's operation is asked
+# again, and answers when it goes through, or (a try_ past its deadline)
+# with Wait{rest}; the rest stay, in their order
+type Sk is Type:
+  Sk{ks: List<&2, Wt>, st: St, rs: Rs}
+
+def sc.tm(z: Bool, +t: Wt, ks: List<&2, Wt>, st: St, rs: Rs) -> Sk:
   match z:
     case True{}:
-      end(0)
+      Sk{ks, due.one(t, st), rs}
     case False{}:
-      idle.wait(st.waits(st), st)
+      Sk{t <> ks, st, rs}
 
-# every 64th turn of the loop, the timers due by now answer (io_wait, not
-# blocking), at most every 10 ms unless the first is due
-def poll.at(z: Bool, +now: Nat, st: St) -> St:
+def sc.late(z: Bool, +at: Nat, k: H.H, +tr: Bool, +hand: H.H, rest: H.H, op: No, ks: List<&2, Wt>, st: St, rs: Rs) -> Sk:
+  match z:
+    case True{}:
+      Sk{ks, st.push(st, W.ap(k, h.pair(hand, h.ctr1("Wait", rest)), C.NoSp{}), 0), rs}
+    case False{}:
+      Sk{Wt{at, k, MoFd{op, tr, hand}} <> ks, st, rs}
+
+def sc.fd(a: At, +at: Nat, k: H.H, +tr: Bool, +hand: H.H, ks: List<&2, Wt>, +now: Nat, st: St) -> Sk:
+  match a:
+    case At{AdDone{x}, rs}:
+      Sk{ks, st.push(st, W.ap(k, net.ans(tr, hand, x), C.NoSp{}), 0), rs}
+    case At{AdWait{rest, op}, rs}:
+      sc.late(Nat.is_le(at, now), at, k, tr, hand, rest, op, ks, st, rs)
+
+# a connect's answer: the socket in a fresh slot, or the host's failure
+# (the channel is bendbis's and never shut, so it never answers None{})
+def sc.sock(r: U32 & Rs, k: H.H, ks: List<&2, Wt>, st: St) -> Sk:
+  (j, rs) = r
+  Sk{ks, st.push(st, W.ap(k, h.done(h.hand(SOCK(), j)), C.NoSp{}), 0), rs}
+
+def sc.conn(p: Poll<&1, &1, Maybe<&1, Result<&1, &1, U32 & String, Socket>>, Unit>, +at: Nat, k: H.H, +ch: Chan(Result<&1, &1, U32 & String, Socket>), ks: List<&2, Wt>, st: St, rs: Rs) -> Sk:
+  match p:
+    case Ready{Some{Done{s}}}:
+      sc.sock(rs.add(rs, HrSock{s}), k, ks, st)
+    case Ready{Some{Fail{(c, m)}}}:
+      Sk{ks, st.push(st, W.ap(k, h.fail(c, m), C.NoSp{}), 0), rs}
+    case Ready{None{}}:
+      Sk{Wt{at, k, MoConn{ch}} <> ks, st, rs}
+    case Wait{u}:
+      Sk{Wt{at, k, MoConn{ch}} <> ks, st, rs}
+
+# one wait asked
+def sc.step(t: Wt, ks: List<&2, Wt>, +now: Nat, st: St, rs: Rs) -> IO(Sk):
+  match t:
+    case Wt{+at, k, MoConn{+ch}}:
+      do IO<Sk>:
+        p : Poll<&1, &1, Maybe<&1, Result<&1, &1, U32 & String, Socket>>, Unit> <- Chan.try_recv(Result<&1, &1, U32 & String, Socket>, ch, 0)
+        return sc.conn(p, at, k, ch, ks, st, rs)
+    case Wt{+at, k, MoFd{op, +tr, +hand}}:
+      do IO<Sk>:
+        a : At <- attempt(op, rs)
+        return sc.fd(a, at, k, tr, hand, ks, now, st)
+    case Wt{+at, k, MoUnit{}}:
+      IO.pure(Sk, sc.tm(Nat.is_le(at, now), Wt{at, k, MoUnit{}}, ks, st, rs))
+    case Wt{+at, k, MoLate{+rid, +wid, rest}}:
+      IO.pure(Sk, sc.tm(Nat.is_le(at, now), Wt{at, k, MoLate{rid, wid, rest}}, ks, st, rs))
+
+def sc(ws: List<&2, Wt>, +now: Nat, s: Sk) -> IO(Sw):
+  match ws s:
+    case Nil{} Sk{ks, st, rs}:
+      IO.pure(Sw, Sw{st.waits.set(st, List.reverse(&2, Wt, ks)), rs})
+    case Con{t, r} Sk{ks, st, rs}:
+      do IO<Sw>:
+        s2 : Sk <- sc.step(t, ks, now, st, rs)
+        sc(r, now, s2)
+
+def wait.scan(st: St, rs: Rs, +now: Nat) -> IO(Sw):
+  match st:
+    case St{runs, +live, ws, ows, +n, +look, +ids, +t0}:
+      sc(ws, now, Sk{Nil{}, St{runs, live, Nil{}, ows, n, look, ids, t0}, rs})
+
+def wt.fd(t: Wt) -> Bool:
+  match t:
+    case Wt{at, k, MoFd{op, tr, hand}}:
+      True{}
+    case Wt{at, k, MoConn{ch}}:
+      True{}
+    case Wt{at, k, mo}:
+      False{}
+
+def has.fd(ts: List<&2, Wt>) -> Bool:
+  match ts:
+    case Nil{}:
+      False{}
+    case Con{t, r}:
+      Bool.or(wt.fd(t), has.fd(r))
+
+# nothing to run: done, every computation waits on a channel, or io_wait
+# blocks: with no socket waiting, the first timer is slept for; with one,
+# the waits are asked, and if none answers, asked again after a nap of 1
+# ms at most (select's wait, by turns)
+def idle.nap(sw: Sw, +soon: Nat, +t0: Nat) -> IO(Sr):
+  match sw:
+    case Sw{St{Nil{}, +live, ws, ows, +n, +look, +ids, +tz}, rs}:
+      +d = Nat.sub(soon, t0)
+      do IO<Sr>:
+        IO.sleep(U32.from_nat(Bool.pick(Nat, Nat.is_le(d, 1n), d, 1n)))
+        return sr.top(Sw{St{Nil{}, live, ws, ows, n, look, ids, tz}, rs})
+    case sw:
+      IO.pure(Sr, sr.top(sw))
+
+def idle.go(z: Bool, +soon: Nat, st: St, rs: Rs) -> IO(Sr):
+  match z:
+    case False{}:
+      do IO<Sr>:
+        t0 : Nat <- IO.now()
+        IO.sleep(U32.from_nat(Nat.sub(soon, t0)))
+        +t1 : Nat <- IO.now()
+        sw : Sw <- wait.scan(st, rs, t1)
+        return sr.top(sw)
+    case True{}:
+      do IO<Sr>:
+        +t0 : Nat <- IO.now()
+        sw : Sw <- wait.scan(st, rs, t0)
+        idle.nap(sw, soon, t0)
+
+def idle.wait(ts: List<&2, Wt>, st: St, rs: Rs) -> IO(Sr):
+  match ts:
+    case Nil{}:
+      sr.io(say.end("bend: deadlock: every computation waits on a channel", 1), rs)
+    case Con{+t, +r}:
+      idle.go(has.fd(t <> r), wt.at(t), st, rs)
+
+def idle(z: Bool, +st: St, rs: Rs) -> IO(Sr):
+  match z:
+    case True{}:
+      sr.io(end(0), rs)
+    case False{}:
+      idle.wait(st.waits(st), st, rs)
+
+# every 64th turn of the loop, the waits are asked (io_wait, not blocking),
+# at most every 10 ms unless the first is due
+def poll.at(z: Bool, +now: Nat, st: St, rs: Rs) -> IO(Sw):
   match z st:
-    case True{} St{rs, +live, ws, ows, +n, +look, +ids, +t0}:
-      due(St{rs, live, ws, ows, n, Nat.add(now, 10n), ids, t0}, now)
+    case True{} St{runs, +live, ws, ows, +n, +look, +ids, +t0}:
+      wait.scan(St{runs, live, ws, ows, n, Nat.add(now, 10n), ids, t0}, rs, now)
     case False{} st:
-      st
+      IO.pure(Sw, Sw{st, rs})
 
 def poll.due(ts: List<&2, Wt>, +now: Nat) -> Bool:
   match ts:
@@ -1364,19 +2008,19 @@ def poll.due(ts: List<&2, Wt>, +now: Nat) -> Bool:
     case Nil{}:
       False{}
 
-def poll.now(st: St, +now: Nat) -> St:
+def poll.now(st: St, rs: Rs, +now: Nat) -> IO(Sw):
   match st:
-    case St{rs, +live, +ws, ows, +n, +look, +ids, +t0}:
-      poll.at(Bool.or(Nat.is_le(look, now), poll.due(ws, now)), now, St{rs, live, ws, ows, n, look, ids, t0})
+    case St{runs, +live, +ws, ows, +n, +look, +ids, +t0}:
+      poll.at(Bool.or(Nat.is_le(look, now), poll.due(ws, now)), now, St{runs, live, ws, ows, n, look, ids, t0}, rs)
 
-def poll(z: Bool, st: St) -> IO(St):
+def poll(z: Bool, st: St, rs: Rs) -> IO(Sw):
   match z:
     case True{}:
-      do IO<St>:
+      do IO<Sw>:
         +now : Nat <- IO.now()
-        return poll.now(st, now)
+        poll.now(st, rs, now)
     case False{}:
-      IO.pure(St, st)
+      IO.pure(Sw, Sw{st, rs})
 
 def has(ts: List<&2, Wt>) -> Bool:
   match ts:
@@ -1393,19 +2037,24 @@ def turn.of(st: St, +w: W.W) -> Cur:
     case st:
       CTop{st}
 
-def top.run(st: St, +w: W.W) -> IO(Cur):
-  match st:
-    case St{rs, +live, +ws, ows, +n, +look, +ids, +t0}:
-      do IO<Cur>:
-        st2 : St <- poll(Bool.and(U32.is_eq(U32.and(n, 63), 0), has(ws)), St{rs, live, ws, ows, n, look, ids, t0})
-        return turn.of(st2, w)
+def sr.turn(sw: Sw, +w: W.W) -> Sr:
+  match sw:
+    case Sw{st, rs}:
+      Sr{turn.of(st, w), rs}
 
-def top(st: St, +w: W.W) -> IO(Cur):
+def top.run(st: St, rs: Rs, +w: W.W) -> IO(Sr):
+  match st:
+    case St{runs, +live, +ws, ows, +n, +look, +ids, +t0}:
+      do IO<Sr>:
+        sw : Sw <- poll(Bool.and(U32.is_eq(U32.and(n, 63), 0), has(ws)), St{runs, live, ws, ows, n, look, ids, t0}, rs)
+        return sr.turn(sw, w)
+
+def top(st: St, rs: Rs, +w: W.W) -> IO(Sr):
   match st:
     case St{Nil{}, +live, ws, ows, +n, +look, +ids, +t0}:
-      idle(U32.is_eq(live, 0), St{Nil{}, live, ws, ows, n, look, ids, t0})
+      idle(U32.is_eq(live, 0), St{Nil{}, live, ws, ows, n, look, ids, t0}, rs)
     case st:
-      top.run(st, w)
+      top.run(st, rs, w)
 
 # after an effect: the computation parks (its turn ends), or its answer goes
 # on in this turn or, the turn's 64 effects spent, at the back of the queue
@@ -1425,19 +2074,10 @@ def next(e: Ef, +w: W.W, kont: H.H, +left: U32) -> Cur:
     case EfGo{x, st}:
       next.go(U32.is_eq(left, 1), w, W.ap(kont, x, C.NoSp{}), left, st)
 
-# a step's answer: where the run is, and the host resources
-type Sr is Type:
-  Sr{c: Cur, rs: Rs}
-
 def sr.of(er: Er, +w: W.W, kont: H.H, +left: U32) -> Sr:
   match er:
     case Er{e, rs}:
       Sr{next(e, w, kont, left), rs}
-
-def sr.io(c: IO(Cur), rs: Rs) -> IO(Sr):
-  do IO<Sr>:
-    c2 : Cur <- c
-    return Sr{c2, rs}
 
 def step.op(op: Op, +left: U32, st: St, rs: Rs, +w: W.W) -> IO(Sr):
   match op:
@@ -1460,7 +2100,7 @@ def step(c: Cur, rs: Rs, +w: W.W) -> IO(Sr):
     case CEnd{+rc}:
       IO.pure(Sr, Sr{CEnd{rc}, rs})
     case CTop{st}:
-      sr.io(top(st, w), rs)
+      top(st, rs, w)
     case COp{op, +left, st}:
       step.op(op, left, st, rs, w)
 
