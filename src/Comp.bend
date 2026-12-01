@@ -10,6 +10,7 @@ import ./Cb.bend as Cb
 import ./Path.bend as Pa
 import ./Lex.bend as L
 import ./Pure.bend as P
+import ./Em5.bend as E5
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -201,6 +202,21 @@ def book.co(+r: Cb.Fl, e: Maybe<&2, String>, lays: Bool, +bk: Cb.Bk) -> Co:
     case None{}:
       CoOk{book.dump(lays, bk, r)}
 
+def c.co(o: E5.Out) -> Co:
+  match o:
+    case E5.OutOk{c}:
+      CoOk{c}
+    case E5.OutErr{m}:
+      CoErr{m}
+
+# the C text: file_book, then the emitter (src/Em1..Em5.bend)
+def c.of(+r: Cb.Fl, e: Maybe<&2, String>, +bk: Cb.Bk) -> Co:
+  match e:
+    case Some{m}:
+      CoErr{m}
+    case None{}:
+      c.co(E5.compile(bk, r))
+
 def compile.book(z: Bool, lays: Bool, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, ef: Map<&2, Cb.Ef>) -> Co:
   match z:
     case True{}:
@@ -208,7 +224,9 @@ def compile.book(z: Bool, lays: Bool, +tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, ef:
       +r = Cb.file.book(bk)
       book.co(r, Cb.fl.err(r), lays, bk)
     case False{}:
-      CoErr{"bendbis: the C emitter is not ported yet"}
+      +bk = Cb.bk.new(W.W{tl, tl, False{}}, ct, ef)
+      +r = Cb.file.book(bk)
+      c.of(r, Cb.fl.err(r), bk)
 
 # what main_pure reads past the checked entries: the checker's state, the
 # parser's tables and its next file id, and Base checked

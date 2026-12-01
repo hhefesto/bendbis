@@ -482,6 +482,10 @@ def rs.go(fuel: Nat, js: List<&2, Rj>, vs: List<&2, Rv>, st: Rs) -> W.Cxs:
           rs.go(f, RjH{t} <> RjB{BClK{}} <> r, ws, s0)
         case H.ClMat{tq, tb, cb, n, +xs, k, sp}:
           rs.go(f, RjCl{tb} <> RjCl{cb} <> hjobs(xs, RjB{BClMat{tq, n, List.length(&2, H.H, xs), k, sp}} <> r), ws, s0)
+        case H.ClO{ps, b}:
+          rs.go(f, r, RvCl{H.ClO{ps, b}} <> ws, s0)
+        case H.ClEta{t, B, n}:
+          rs.go(f, r, RvCl{H.ClEta{t, B, n}} <> ws, s0)
     case 1n+f Con{RjEm{e}, r} ws s0:
       match e:
         case H.EmTip{}:

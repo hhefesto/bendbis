@@ -1717,6 +1717,7 @@ def wnf.c(+w: W, cm: Cm, tm: H.H) -> Cx:
 
 type Aj is Data:
   AjCl{cl: H.Cl, x: H.H}
+  AjEta1{one: Bool, t: H.H, B: H.Cl, n: U32, y: H.H}
   AjGoal{z: Bool, cur: H.H, n: U32, xs: List<&2, H.H>, tq: C.Q, tb: H.Cl, k: String, s: C.Sp}
   AjAll{c: H.H, n: U32, xs: List<&2, H.H>, tq: C.Q, tb: H.Cl, k: String, s: C.Sp}
 
@@ -1731,6 +1732,21 @@ def c.dem(cq: C.Q, +tq: C.Q) -> C.Q:
     case C.QM{}:
       C.q.add(tq, tq)
 
+def wnf.rwt(+fuel: Nat, +real: Map<&2, Td>, t: H.H) -> H.H:
+  match fuel t:
+    case 1n+p H.HRwt{e, q, f, s}:
+      wnf.rwt(p, real, wnf(W{real, real, False{}}, f))
+    case _ t:
+      t
+
+# term_eta's next lambda, over T's codomain (T in whnf: w)
+def eta.lam(w: H.H, T: H.H, t: H.H, n: U32) -> H.H:
+  match w:
+    case H.HAll{q, k, i, A, cl, s}:
+      H.HAnn{H.HLam{"x", 0, H.ClEta{t, cl, n}, C.NoSp{}, C.QM{}}, T, C.NoSp{}}
+    case _:
+      H.HHol{"bendbis: unreachable (term_eta past its telescope)", C.NoSp{}}
+
 def ap.go(+fuel: Nat, +real: Map<&2, Td>, j: Aj) -> H.H:
   match fuel j:
     case 0n _:
@@ -1740,8 +1756,17 @@ def ap.go(+fuel: Nat, +real: Map<&2, Td>, j: Aj) -> H.H:
         case H.ClMat{tq, tb, cb, +n, xs, k, s}:
           +y = x
           ap.go(p, real, AjGoal{U32.is_eq(n, 0), ap.go(p, real, AjCl{cb, y}), n, y <> xs, tq, tb, k, s})
+        case H.ClEta{t, B, +n}:
+          +y = x
+          ap.go(p, real, AjEta1{U32.is_le(n, 1), t, B, n, y})
         case cl:
           ap0(cl, x)
+    # term_eta(t, T, n): Ann(Lam("x", 0, y => term_eta(App(t, y), ty_all(T).B(y), n - 1)), T)
+    case 1n+p AjEta1{True{}, t, B, n, y}:
+      H.HApp{t, y, C.NoSp{}}
+    case 1n+p AjEta1{False{}, t, B, n, +y}:
+      +T = ap.go(p, real, AjCl{B, y})
+      eta.lam(wnf.rwt(p, real, wnf(W{real, real, False{}}, T)), T, H.HApp{t, y, C.NoSp{}}, (n - 1 : U32))
     case 1n+p AjGoal{z, cur, n, xs, tq, tb, k, s}:
       match z:
         case True{}:

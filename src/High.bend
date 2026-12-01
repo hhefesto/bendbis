@@ -55,6 +55,14 @@ type Cl is Data:
   ClRwt{a: H, T: H, s: C.Sp}
   ClK{t: H}
   ClMat{tq: C.Q, tb: Cl, cb: Cl, n: U32, xs: List<&2, H>, k: String, s: C.Sp}
+  ClO{ps: List<&2, U32>, b: H}
+  ClEta{t: H, B: Cl, n: U32}
+
+# ClO and ClEta are the compiler's (src/Em.bend): a binder it builds already
+# open (comp.ts's let_open, arm_self's rebuilt binders), its probes' numbers
+# and its body, applied by substituting; and term_eta's lambda, t waiting
+# for n more arguments (B, the type's codomain): applied to y, t y once n
+# is 1, else (Wnf's apc, which reads the book) another such lambda
 
 # a Let binding's name, index and quantity
 type Bm is Data:
@@ -302,6 +310,150 @@ def em.set.go(fuel: Nat, m: Em, side: Nat, +k: U32, x: Ev) -> Em:
 # m with index k bound to x (list_set: the nearer binding wins)
 def em.set(m: Em, +k: U32, x: Ev) -> Em:
   em.set.go(em.fuel(), m, em.side(k), k, x)
+
+# Substitution (ClO): each probe numbered in ps (a variable whose index is
+# that number) replaced by its term in xs, everywhere in a term, closures'
+# environments included (a probe is a free variable: no closure binds it)
+type Sb is Data:
+  SbH{h: H}
+  SbHs{hs: List<&2, H>}
+  SbCl{c: Cl}
+  SbEm{e: Em}
+  SbEv{v: Ev}
+  SbBs{bs: List<&2, HB>}
+
+def sb.h(r: Sb) -> H:
+  match r:
+    case SbH{h}:
+      h
+    case _:
+      HHol{"bendbis: a substitution's shape", C.NoSp{}}
+
+def sb.hs(r: Sb) -> List<&2, H>:
+  match r:
+    case SbHs{hs}:
+      hs
+    case _:
+      Nil{}
+
+def sb.cl(r: Sb) -> Cl:
+  match r:
+    case SbCl{c}:
+      c
+    case _:
+      ClK{HHol{"bendbis: a substitution's shape", C.NoSp{}}}
+
+def sb.em(r: Sb) -> Em:
+  match r:
+    case SbEm{e}:
+      e
+    case _:
+      EmTip{}
+
+def sb.ev(r: Sb) -> Ev:
+  match r:
+    case SbEv{v}:
+      v
+    case _:
+      EvNo{}
+
+def sb.bs(r: Sb) -> List<&2, HB>:
+  match r:
+    case SbBs{bs}:
+      bs
+    case _:
+      Nil{}
+
+def sb.var(ps: List<&2, U32>, xs: List<&2, H>, k: String, +i: U32, s: C.Sp) -> H:
+  match ps xs:
+    case Con{+p, pr} Con{x, xr}:
+      Bool.pick(H, U32.is_eq(p, i), x, sb.var(pr, xr, k, i, s))
+    case _ _:
+      HVar{k, i, s}
+
+def sb.go(+fuel: Nat, x: Sb, +ps: List<&2, U32>, +xs: List<&2, H>) -> Sb:
+  match fuel x:
+    case 0n x:
+      x
+    case 1n+f SbH{h}:
+      match h:
+        case HVar{k, i, s}:
+          SbH{sb.var(ps, xs, k, i, s)}
+        case HVal{k, i, s, v}:
+          SbH{HVal{k, i, s, sb.h(sb.go(f, SbH{v}, ps, xs))}}
+        case HLet{bs, cl, s}:
+          SbH{HLet{sb.bs(sb.go(f, SbBs{bs}, ps, xs)), sb.cl(sb.go(f, SbCl{cl}, ps, xs)), s}}
+        case HTyp{g, s}:
+          SbH{HTyp{sb.h(sb.go(f, SbH{g}, ps, xs)), s}}
+        case HMin{a, b, s}:
+          SbH{HMin{sb.h(sb.go(f, SbH{a}, ps, xs)), sb.h(sb.go(f, SbH{b}, ps, xs)), s}}
+        case HAll{q, k, i, A, cl, s}:
+          SbH{HAll{q, k, i, sb.h(sb.go(f, SbH{A}, ps, xs)), sb.cl(sb.go(f, SbCl{cl}, ps, xs)), s}}
+        case HLam{k, i, cl, s, q}:
+          SbH{HLam{k, i, sb.cl(sb.go(f, SbCl{cl}, ps, xs)), s, q}}
+        case HApp{g, y, s}:
+          SbH{HApp{sb.h(sb.go(f, SbH{g}, ps, xs)), sb.h(sb.go(f, SbH{y}, ps, xs)), s}}
+        case HAdt{k, y, r, s}:
+          SbH{HAdt{k, sb.hs(sb.go(f, SbHs{y}, ps, xs)), r, s}}
+        case HCtr{k, y, s}:
+          SbH{HCtr{k, sb.hs(sb.go(f, SbHs{y}, ps, xs)), s}}
+        case HMat{k, a, m, s}:
+          SbH{HMat{k, sb.h(sb.go(f, SbH{a}, ps, xs)), sb.h(sb.go(f, SbH{m}, ps, xs)), s}}
+        case HEql{a, b, T, s}:
+          SbH{HEql{sb.h(sb.go(f, SbH{a}, ps, xs)), sb.h(sb.go(f, SbH{b}, ps, xs)), sb.h(sb.go(f, SbH{T}, ps, xs)), s}}
+        case HRwt{e, p, g, s}:
+          SbH{HRwt{sb.h(sb.go(f, SbH{e}, ps, xs)), sb.h(sb.go(f, SbH{p}, ps, xs)), sb.h(sb.go(f, SbH{g}, ps, xs)), s}}
+        case HAnn{y, T, s}:
+          SbH{HAnn{sb.h(sb.go(f, SbH{y}, ps, xs)), sb.h(sb.go(f, SbH{T}, ps, xs)), s}}
+        case h:
+          SbH{h}
+    case 1n+f SbHs{hs}:
+      match hs:
+        case Nil{}:
+          SbHs{Nil{}}
+        case Con{h, r}:
+          SbHs{sb.h(sb.go(f, SbH{h}, ps, xs)) <> sb.hs(sb.go(f, SbHs{r}, ps, xs))}
+    case 1n+f SbBs{bs}:
+      match bs:
+        case Nil{}:
+          SbBs{Nil{}}
+        case Con{HB{k, i, q, v}, r}:
+          SbBs{HB{k, i, q, sb.h(sb.go(f, SbH{v}, ps, xs))} <> sb.bs(sb.go(f, SbBs{r}, ps, xs))}
+    case 1n+f SbEm{m}:
+      match m:
+        case EmTip{}:
+          SbEm{EmTip{}}
+        case EmBin{v, l, r}:
+          SbEm{EmBin{sb.ev(sb.go(f, SbEv{v}, ps, xs)), sb.em(sb.go(f, SbEm{l}, ps, xs)), sb.em(sb.go(f, SbEm{r}, ps, xs))}}
+    case 1n+f SbEv{v}:
+      match v:
+        case EvNo{}:
+          SbEv{EvNo{}}
+        case EvH{h}:
+          SbEv{EvH{sb.h(sb.go(f, SbH{h}, ps, xs))}}
+        case EvP{p, m}:
+          SbEv{EvP{p, sb.em(sb.go(f, SbEm{m}, ps, xs))}}
+    case 1n+f SbCl{c}:
+      match c:
+        case ClH{ev, i, b}:
+          SbCl{ClH{sb.em(sb.go(f, SbEm{ev}, ps, xs)), i, b}}
+        case ClL{ev, ms, b}:
+          SbCl{ClL{sb.em(sb.go(f, SbEm{ev}, ps, xs)), ms, b}}
+        case ClExt{t, k, n, ys}:
+          SbCl{ClExt{sb.h(sb.go(f, SbH{t}, ps, xs)), k, n, sb.hs(sb.go(f, SbHs{ys}, ps, xs))}}
+        case ClRwt{a, T, s}:
+          SbCl{ClRwt{sb.h(sb.go(f, SbH{a}, ps, xs)), sb.h(sb.go(f, SbH{T}, ps, xs)), s}}
+        case ClK{t}:
+          SbCl{ClK{sb.h(sb.go(f, SbH{t}, ps, xs))}}
+        case ClMat{tq, tb, cb, n, ys, k, s}:
+          SbCl{ClMat{tq, sb.cl(sb.go(f, SbCl{tb}, ps, xs)), sb.cl(sb.go(f, SbCl{cb}, ps, xs)), n, sb.hs(sb.go(f, SbHs{ys}, ps, xs)), k, s}}
+        case ClO{qs, b}:
+          SbCl{ClO{qs, sb.h(sb.go(f, SbH{b}, ps, xs))}}
+        case ClEta{t, B, n}:
+          SbCl{ClEta{sb.h(sb.go(f, SbH{t}, ps, xs)), sb.cl(sb.go(f, SbCl{B}, ps, xs)), n}}
+
+def h.sub(t: H, ps: List<&2, U32>, xs: List<&2, H>) -> H:
+  sb.h(sb.go(4294967295n, SbH{t}, ps, xs))
 
 type Fd is Data:
   FdNo{}
@@ -674,10 +826,16 @@ def hm.go(+fuel: Nat, +txt: List<&2, U32>, j: HJ) -> HR:
           HRH{t}
         case ClMat{tq, tb, cb, n, xs, k, s}:
           HRE{C.ErRaw{"bendbis: a check-mat goal opened without the book"}}
+        case ClO{ps, b}:
+          HRH{h.sub(b, ps, [x])}
+        case ClEta{t, B, n}:
+          HRH{HApp{t, x, C.NoSp{}}}
     case 1n+p JApplyL{cl, xs}:
       match cl:
         case ClL{ev, ms, b}:
           hm.go(p, txt, JH{b, let.bind(ms, xs, ev)})
+        case ClO{ps, b}:
+          HRH{h.sub(b, ps, xs)}
         case _:
           HRE{C.ErRaw{"bendbis: a let closure expected"}}
     case 1n+p JExt{one, t, k, n, xs}:
