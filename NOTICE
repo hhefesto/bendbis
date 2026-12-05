@@ -1,0 +1,12 @@
+bendbis, from its laws
+Copyright 2026 hhefesto
+
+This work derives from Bend (https://github.com/bendlang/bend), Copyright
+2026 HigherOrderCO, licensed under the Apache License, Version 2.0 (see
+LICENSE). Spec.bend restates, in Bend, the declarative theory of Bend's
+kernel, bend2/bendtt.lean (its CLAIMS part), from bendlang/bend at commit
+0e2f38f7 (2026-11-18); it was changed in that restating, as its header
+says. flake.nix builds that commit's bend and its kernel.
+
+Bend was created by Victor Taelin and built by the HigherOrderCO team and
+Bend's contributors; README.md, "Credits", names what this takes from Bend.
