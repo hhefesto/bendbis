@@ -4,7 +4,10 @@
 # (P.bend), what bendbis emits for it (P.c, the host's C; P.gpu.cu, the
 # device's file), its answer on one core here (P.one: bendbis's binary,
 # --gpu off --threads 1) and upstream bend's own binary's answer here
-# (P.up); and box.sh, which builds and runs them there. Nothing else goes.
+# (P.up); for the four programs of test/calc, also what the calculus's
+# own machine answers (P.calc, by test/calc.sh) and, for two of them, the
+# lanes their small trees are run with (P.flags); and box.sh, which builds
+# and runs them there. Nothing else goes.
 # Every process is under impl/lim.sh. Needs clang on PATH.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,6 +50,11 @@ one() {
 export -f one; export here out bend bb lim
 # the programs are built and run at once, as many as half the cores: the largest takes one core for a while
 echo "$sizes" | grep . | xargs -P "$(( ($(nproc) + 1) / 2 ))" -L 1 bash -c 'one "$0" "$1" "$2" "$3"' | sort
+# the programs small enough for the calculus's own machine: the same files, and its answer (P.calc), by test/calc.sh
+for n in add sum walk pow2; do one "calc_$n" "../calc/$n" "" ""; done
+"$here/../calc.sh" "$out"
+# these two are small trees of sums: with the default lanes all of them is expanded on the host, so they go with four
+echo "--gpu-lanes 4" > "$out/calc_pow2.flags"; echo "--gpu-lanes 4" > "$out/calc_sum.flags"
 cp "$here/box.sh" "$out/box.sh"
-( cd "$out" && tar czf bundle.tgz box.sh *.bend *.c *.gpu.cu *.one *.up )
+( cd "$out" && tar czf bundle.tgz box.sh *.bend *.c *.gpu.cu *.one *.up *.calc *.flags )
 echo "bundle: $out/bundle.tgz, $(du -k "$out/bundle.tgz" | cut -f1) KB, $(tar tzf "$out/bundle.tgz" | wc -l) files"
