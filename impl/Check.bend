@@ -105,7 +105,7 @@ def dt(+f: Nat, +bk: E.BT, +env: List<&2, E.V>, +tys: List<&2, E.V>, +l: Nat, v:
     case 1n+g E.VEql{a, b, t}:
       True{}
     case 1n+g E.VSig{q, a, c}:
-      Bool.and(sig.a(q, dt(g, bk, env, tys, l, a)), dt(g, bk, Con{E.var(l), env}, Con{a, tys}, 1n+l, E.clo(bk, c, E.var(l))))
+      Bool.and(sig.a(q, dt(g, bk, env, tys, l, E.wake(bk, a))), dt(g, bk, Con{E.var(l), env}, Con{a, tys}, 1n+l, E.wake(bk, E.clo(bk, c, E.var(l)))))
     case 1n+g E.VRef{k, sp}:
       kind.data(E.force(bk, E.ty.app(bk, ref.ty(bk, E.df(bk, k)), List.reverse(&2, E.VArg, sp))))
     case 1n+g E.VVar{k, sp}:
@@ -113,10 +113,10 @@ def dt(+f: Nat, +bk: E.BT, +env: List<&2, E.V>, +tys: List<&2, E.V>, +l: Nat, v:
     case 1n+g o:
       False{}
 
-def is.data(bk: E.BT, cx: Ctx, v: E.V) -> Bool:
+def is.data(+bk: E.BT, cx: Ctx, v: E.V) -> Bool:
   match cx:
     case Ctx{env, tys, l}:
-      dt(1000n, bk, env, tys, l, v)
+      dt(1000n, bk, env, tys, l, E.wake(bk, v))
 
 # a lambda's quantity against its type's: its own where both run or
 # neither does, else the type's
@@ -263,7 +263,7 @@ def tc(+f: Nat, +bk: E.BT, op: TO) -> TR:
     case 1n+g TAp2{cx, x, a, E.VAll{p, d, c}}:
       tc(g, bk, TAp3{cx, a, p, c, tc(g, bk, TC{cx, x, d})})
     case 1n+g TAp3{cx, a, p, c, TOk{x, u}}:
-      TOk{S.Ap{p, a, x}, E.clo(bk, c, E.eval(bk, ctx.env(cx), x))}
+      TOk{S.Ap{p, a, x}, E.clo(bk, c, E.VLazy{ctx.env(cx), x})}
     case 1n+g TI{cx, S.Typ{q}}:
       tc(g, bk, TTy1{tc(g, bk, TC{cx, q, vq()})})
     case 1n+g TTy1{TOk{q, u}}:
@@ -307,9 +307,9 @@ def tc(+f: Nat, +bk: E.BT, op: TO) -> TR:
     case 1n+g TLe1{cx, q, b, ex, TOk{v, vty}}:
       tc(g, bk, TLe2{let.ok(bk, cx, q, vty), cx, q, b, ex, v, vty})
     case 1n+g TLe2{True{}, cx, q, b, None{}, v, vty}:
-      tc(g, bk, TLe3{q, v, tc(g, bk, TI{ctx.let(cx, vty, E.eval(bk, ctx.env(cx), v)), b})})
+      tc(g, bk, TLe3{q, v, tc(g, bk, TI{ctx.let(cx, vty, E.VLazy{ctx.env(cx), v}), b})})
     case 1n+g TLe2{True{}, cx, q, b, Some{ty}, v, vty}:
-      tc(g, bk, TLe3{q, v, tc(g, bk, TC{ctx.let(cx, vty, E.eval(bk, ctx.env(cx), v)), b, ty})})
+      tc(g, bk, TLe3{q, v, tc(g, bk, TC{ctx.let(cx, vty, E.VLazy{ctx.env(cx), v}), b, ty})})
     case 1n+g TLe3{q, v, TOk{b, bty}}:
       TOk{S.Let{q, v, b}, bty}
     case 1n+g TI{cx, S.Rwt{e, p, b}}:
@@ -321,7 +321,7 @@ def tc(+f: Nat, +bk: E.BT, op: TO) -> TR:
     case 1n+g TRw2{cx, p, b, ex, e, E.VEql{x, y, t}}:
       tc(g, bk, TRw3{cx, b, ex, e, x, y, tc(g, bk, TC{ctx.bind(ctx.bind(cx, t), E.VEql{x, E.var(ctx.l(cx)), t}), p, vt1()})})
     case 1n+g TRw3{cx, b, ex, e, x, y, TOk{p, u}}:
-      tc(g, bk, TRw4{cx, b, ex, e, x, p, E.eval(bk, Con{E.eval(bk, ctx.env(cx), e), Con{y, ctx.env(cx)}}, p)})
+      tc(g, bk, TRw4{cx, b, ex, e, x, p, E.eval(bk, Con{E.VLazy{ctx.env(cx), e}, Con{y, ctx.env(cx)}}, p)})
     case 1n+g TRw4{cx, b, ex, e, x, p, pb}:
       tc(g, bk, TRw5{rw.fit(bk, ctx.l(cx), ex, pb), pb, e, p, tc(g, bk, TC{cx, b, E.eval(bk, Con{E.VRfl{}, Con{x, ctx.env(cx)}}, p)})})
     case 1n+g TRw5{True{}, pb, e, p, TOk{b, u}}:
@@ -363,7 +363,7 @@ def tc(+f: Nat, +bk: E.BT, op: TO) -> TR:
     case 1n+g TTc1{cx, a, b, E.VSig{r, t, c}}:
       tc(g, bk, TTc2{cx, b, r, c, tc(g, bk, TC{cx, a, t})})
     case 1n+g TTc2{cx, b, r, c, TOk{a, u}}:
-      tc(g, bk, TTc3{r, a, tc(g, bk, TC{cx, b, E.clo(bk, c, E.eval(bk, ctx.env(cx), a))})})
+      tc(g, bk, TTc3{r, a, tc(g, bk, TC{cx, b, E.clo(bk, c, E.VLazy{ctx.env(cx), a})})})
     case 1n+g TTc3{r, a, TOk{b, u}}:
       TOk{S.Tup{r, a, b}, E.VRfl{}}
     case 1n+g TC{cx, S.Rfl{}, ty}:
@@ -456,47 +456,7 @@ def book(+bk: S.Book) -> List<&2, DR>:
 # -------------
 
 def tm.eq(a: S.Tm, b: S.Tm) -> Bool:
-  match a b:
-    case S.Var{i} S.Var{j}:
-      Nat.is_eq(i, j)
-    case S.Ref{i} S.Ref{j}:
-      Nat.is_eq(i, j)
-    case S.Ann{x, t} S.Ann{y, u}:
-      Bool.and(tm.eq(x, y), tm.eq(t, u))
-    case S.Let{q, v, f} S.Let{p, w, g}:
-      Bool.and(S.q.eq(q, p), Bool.and(tm.eq(v, w), tm.eq(f, g)))
-    case S.Typ{q} S.Typ{p}:
-      tm.eq(q, p)
-    case S.Min{x, t} S.Min{y, u}:
-      Bool.and(tm.eq(x, y), tm.eq(t, u))
-    case S.All{q, v, f} S.All{p, w, g}:
-      Bool.and(S.q.eq(q, p), Bool.and(tm.eq(v, w), tm.eq(f, g)))
-    case S.Lam{q, f} S.Lam{p, g}:
-      Bool.and(S.q.eq(q, p), tm.eq(f, g))
-    case S.Ap{q, v, f} S.Ap{p, w, g}:
-      Bool.and(S.q.eq(q, p), Bool.and(tm.eq(v, w), tm.eq(f, g)))
-    case S.Sig{q, v, f} S.Sig{p, w, g}:
-      Bool.and(S.q.eq(q, p), Bool.and(tm.eq(v, w), tm.eq(f, g)))
-    case S.Tup{q, v, f} S.Tup{p, w, g}:
-      Bool.and(S.q.eq(q, p), Bool.and(tm.eq(v, w), tm.eq(f, g)))
-    case S.Prj{f} S.Prj{g}:
-      tm.eq(f, g)
-    case S.Enu{ks} S.Enu{js}:
-      E.nats.eq(ks, js)
-    case S.Lab{i} S.Lab{j}:
-      Nat.is_eq(i, j)
-    case S.Mat{i, v, f} S.Mat{j, w, g}:
-      Bool.and(Nat.is_eq(i, j), Bool.and(tm.eq(v, w), tm.eq(f, g)))
-    case S.Efq{} S.Efq{}:
-      True{}
-    case S.Eql{x, v, f} S.Eql{y, w, g}:
-      Bool.and(tm.eq(x, y), Bool.and(tm.eq(v, w), tm.eq(f, g)))
-    case S.Rfl{} S.Rfl{}:
-      True{}
-    case S.Rwt{x, v, f} S.Rwt{y, w, g}:
-      Bool.and(tm.eq(x, y), Bool.and(tm.eq(v, w), tm.eq(f, g)))
-    case x y:
-      False{}
+  E.same.tm(a, b)
 
 def def.eq(a: S.Def, b: S.Def) -> Bool:
   match a b:

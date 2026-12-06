@@ -28,6 +28,7 @@ type V is Data:
   VEql{+a: V, +b: V, +t: V}
   VRfl{}
   VRwt{+e: V, +env: List<&2, V>, +p: S.Tm, +f: V, +sp: List<&2, VArg>}
+  VLazy{+env: List<&2, V>, +t: S.Tm}
   VErr{}
 
 # an argument; a spine holds its arguments the last first
@@ -204,6 +205,7 @@ type EO is Data:
   ERw{+e: V, +env: List<&2, V>, +p: S.Tm, +f: V}
   ETy{+ty: V, +sp: List<&2, VArg>}
   ETz{+ty: V, +x: V, +sp: List<&2, VArg>}
+  ELz{+v: V}
 
 def ev(+f: Nat, +bk: BT, op: EO) -> V:
   match f op:
@@ -218,9 +220,9 @@ def ev(+f: Nat, +bk: BT, op: EO) -> V:
     case 1n+g EEv{env, S.Let{q, v, b}}:
       ev(g, bk, EEv{Con{ev(g, bk, EEv{env, v}), env}, b})
     case 1n+g EEv{env, S.Typ{q}}:
-      VTyp{ev(g, bk, EEv{env, q})}
+      VTyp{ev(g, bk, ELz{ev(g, bk, EEv{env, q})})}
     case 1n+g EEv{env, S.Min{a, b}}:
-      vmin(ev(g, bk, EEv{env, a}), ev(g, bk, EEv{env, b}))
+      vmin(ev(g, bk, ELz{ev(g, bk, EEv{env, a})}), ev(g, bk, ELz{ev(g, bk, EEv{env, b})}))
     case 1n+g EEv{env, S.All{q, a, b}}:
       VAll{q, ev(g, bk, EEv{env, a}), CTm{env, b}}
     case 1n+g EEv{env, S.Lam{q, b}}:
@@ -246,9 +248,15 @@ def ev(+f: Nat, +bk: BT, op: EO) -> V:
     case 1n+g EEv{env, S.Rfl{}}:
       VRfl{}
     case 1n+g EEv{env, S.Rwt{e, p, b}}:
-      ev(g, bk, ERw{ev(g, bk, EEv{env, e}), env, p, ev(g, bk, EEv{env, b})})
+      ev(g, bk, ERw{ev(g, bk, ELz{ev(g, bk, EEv{env, e})}), env, p, ev(g, bk, EEv{env, b})})
+    case 1n+g EAp{VLazy{e, t}, q, x}:
+      ev(g, bk, EAp{ev(g, bk, EEv{e, t}), q, x})
     case 1n+g EAp{VFun{env, S.Lam{p, b}}, q, x}:
       ev(g, bk, EEv{Con{x, env}, b})
+    case 1n+g EAp{VFun{env, S.Prj{h}}, q, VLazy{e, t}}:
+      ev(g, bk, EAp{VFun{env, S.Prj{h}}, q, ev(g, bk, EEv{e, t})})
+    case 1n+g EAp{VFun{env, S.Mat{k, h, m}}, q, VLazy{e, t}}:
+      ev(g, bk, EAp{VFun{env, S.Mat{k, h, m}}, q, ev(g, bk, EEv{e, t})})
     case 1n+g EAp{VFun{env, S.Prj{h}}, q, VTup{r, a, b}}:
       ev(g, bk, EAp{ev(g, bk, EAp{ev(g, bk, EEv{env, h}), S.q.fld(r, q), a}), q, b})
     case 1n+g EAp{VFun{env, S.Mat{k, h, m}}, q, VLab{j}}:
@@ -301,6 +309,10 @@ def ev(+f: Nat, +bk: BT, op: EO) -> V:
       ev(g, bk, EWk{k, sp, Con{x, env}, b, r})
     case 1n+g EWk{k, sp, env, S.Lam{p, b}, Nil{}}:
       VRef{k, sp}
+    case 1n+g EWk{k, sp, env, S.Prj{h}, Con{VArg{q, VLazy{e, t}}, s}}:
+      ev(g, bk, EWk{k, sp, env, S.Prj{h}, Con{VArg{q, ev(g, bk, EEv{e, t})}, s}})
+    case 1n+g EWk{k, sp, env, S.Mat{j, h, m}, Con{VArg{q, VLazy{e, t}}, s}}:
+      ev(g, bk, EWk{k, sp, env, S.Mat{j, h, m}, Con{VArg{q, ev(g, bk, EEv{e, t})}, s}})
     case 1n+g EWk{k, sp, env, S.Prj{h}, Con{VArg{q, VTup{r, a, b}}, s}}:
       ev(g, bk, EWk{k, sp, env, h, Con{VArg{S.q.fld(r, q), a}, Con{VArg{q, b}, s}}})
     case 1n+g EWk{k, sp, env, S.Prj{h}, as}:
@@ -323,6 +335,12 @@ def ev(+f: Nat, +bk: BT, op: EO) -> V:
       ev(g, bk, EWk{k, sp, env, h, s})
     case 1n+g EWm{False{}, k, sp, env, h, m, q, i, s}:
       ev(g, bk, EWk{k, sp, env, m, Con{VArg{q, VLab{i}}, s}})
+    case 1n+g ELz{VLazy{e, t}}:
+      ev(g, bk, ELz{ev(g, bk, EEv{e, t})})
+    case 1n+g ELz{v}:
+      v
+    case 1n+g EFo{VLazy{e, t}}:
+      ev(g, bk, EFo{ev(g, bk, EEv{e, t})})
     case 1n+g EFo{VRef{k, sp}}:
       ev(g, bk, EFd{df(bk, k), k, sp})
     case 1n+g EFo{v}:
@@ -353,6 +371,10 @@ def eval(bk: BT, env: List<&2, V>, t: S.Tm) -> V:
 
 def clo(bk: BT, c: Clo, v: V) -> V:
   ev(fuel(), bk, ECl{c, v})
+
+# v computed, if it was put off
+def wake(bk: BT, v: V) -> V:
+  ev(fuel(), bk, ELz{v})
 
 def force(bk: BT, v: V) -> V:
   ev(fuel(), bk, EFo{v})
@@ -409,6 +431,8 @@ def qt(+f: Nat, +bk: BT, op: QO) -> S.Tm:
       S.Rfl{}
     case 1n+g QV{l, VRwt{e, env, p, b, sp}}:
       qt(g, bk, QS{l, S.Rwt{qt(g, bk, QV{l, e}), qt(g, bk, QV{2n+l, eval(bk, Con{var(1n+l), Con{var(l), env}}, p)}), qt(g, bk, QV{l, b})}, List.reverse(&2, VArg, sp)})
+    case 1n+g QV{l, VLazy{e, t}}:
+      qt(g, bk, QV{l, eval(bk, e, t)})
     case 1n+g QV{l, VErr{}}:
       S.Ref{900009n}
     case 1n+g QS{l, h, Nil{}}:
@@ -420,9 +444,6 @@ def qt(+f: Nat, +bk: BT, op: QO) -> S.Tm:
 def quote(bk: BT, l: Nat, v: V) -> S.Tm:
   qt(fuel(), bk, QV{l, v})
 
-# Conversion
-# ----------
-
 def nats.eq(a: List<&2, Nat>, b: List<&2, Nat>) -> Bool:
   match a b:
     case Nil{} Nil{}:
@@ -431,6 +452,56 @@ def nats.eq(a: List<&2, Nat>, b: List<&2, Nat>) -> Bool:
       Bool.and(Nat.is_eq(x, y), nats.eq(r, s))
     case c d:
       False{}
+
+# Terms that are one text
+# -----------------------
+
+def same.tm(a: S.Tm, b: S.Tm) -> Bool:
+  match a b:
+    case S.Var{i} S.Var{j}:
+      Nat.is_eq(i, j)
+    case S.Ref{i} S.Ref{j}:
+      Nat.is_eq(i, j)
+    case S.Ann{x, t} S.Ann{y, u}:
+      Bool.and(same.tm(x, y), same.tm(t, u))
+    case S.Let{q, v, f} S.Let{p, w, g}:
+      Bool.and(S.q.eq(q, p), Bool.and(same.tm(v, w), same.tm(f, g)))
+    case S.Typ{q} S.Typ{p}:
+      same.tm(q, p)
+    case S.Min{x, t} S.Min{y, u}:
+      Bool.and(same.tm(x, y), same.tm(t, u))
+    case S.All{q, v, f} S.All{p, w, g}:
+      Bool.and(S.q.eq(q, p), Bool.and(same.tm(v, w), same.tm(f, g)))
+    case S.Lam{q, f} S.Lam{p, g}:
+      Bool.and(S.q.eq(q, p), same.tm(f, g))
+    case S.Ap{q, v, f} S.Ap{p, w, g}:
+      Bool.and(S.q.eq(q, p), Bool.and(same.tm(v, w), same.tm(f, g)))
+    case S.Sig{q, v, f} S.Sig{p, w, g}:
+      Bool.and(S.q.eq(q, p), Bool.and(same.tm(v, w), same.tm(f, g)))
+    case S.Tup{q, v, f} S.Tup{p, w, g}:
+      Bool.and(S.q.eq(q, p), Bool.and(same.tm(v, w), same.tm(f, g)))
+    case S.Prj{f} S.Prj{g}:
+      same.tm(f, g)
+    case S.Enu{ks} S.Enu{js}:
+      nats.eq(ks, js)
+    case S.Lab{i} S.Lab{j}:
+      Nat.is_eq(i, j)
+    case S.Mat{i, v, f} S.Mat{j, w, g}:
+      Bool.and(Nat.is_eq(i, j), Bool.and(same.tm(v, w), same.tm(f, g)))
+    case S.Efq{} S.Efq{}:
+      True{}
+    case S.Eql{x, v, f} S.Eql{y, w, g}:
+      Bool.and(same.tm(x, y), Bool.and(same.tm(v, w), same.tm(f, g)))
+    case S.Rfl{} S.Rfl{}:
+      True{}
+    case S.Rwt{x, v, f} S.Rwt{y, w, g}:
+      Bool.and(same.tm(x, y), Bool.and(same.tm(v, w), same.tm(f, g)))
+    case x y:
+      False{}
+
+# Conversion
+# ----------
+
 
 type NP is Data:
   NP{+l: Nat, +a: V, +b: V}
@@ -442,6 +513,7 @@ type NO is Data:
   NS{+l: Nat, +a: List<&2, VArg>, +b: List<&2, VArg>}
   NA{+c: Bool, +n: NO}
   NL{+ps: List<&2, NP>}
+  NE{+l: Nat, +a: List<&2, V>, +b: List<&2, V>}
 
 # Whether two values are one: the same folded call on equal arguments,
 # or, once forced, the same shape on equal parts. Quantities on
@@ -452,6 +524,8 @@ def cv(+f: Nat, +bk: BT, op: NO) -> Bool:
       False{}
     case 1n+g NV{l, VRef{k, sp}, VRef{j, sq}}:
       cv(g, bk, NQ{Bool.and(Nat.is_eq(k, j), cv(g, bk, NS{l, sp, sq})), l, VRef{k, sp}, VRef{j, sq}})
+    case 1n+g NV{l, VLazy{e1, t1}, VLazy{e2, t2}}:
+      cv(g, bk, NQ{Bool.and(same.tm(t1, t2), cv(g, bk, NE{l, e1, e2})), l, VLazy{e1, t1}, VLazy{e2, t2}})
     case 1n+g NV{l, a, b}:
       cv(g, bk, NF{l, force(bk, a), force(bk, b)})
     case 1n+g NQ{True{}, l, a, b}:
@@ -466,6 +540,12 @@ def cv(+f: Nat, +bk: BT, op: NO) -> Bool:
       True{}
     case 1n+g NL{Con{NP{l, a, b}, r}}:
       cv(g, bk, NA{cv(g, bk, NV{l, a, b}), NL{r}})
+    case 1n+g NE{l, Nil{}, Nil{}}:
+      True{}
+    case 1n+g NE{l, Con{x, r}, Con{y, s}}:
+      cv(g, bk, NA{cv(g, bk, NV{l, x, y}), NE{l, r, s}})
+    case 1n+g NE{l, a, b}:
+      False{}
     case 1n+g NS{l, Nil{}, Nil{}}:
       True{}
     case 1n+g NS{l, Con{VArg{q, x}, r}, Con{VArg{p, y}, s}}:
