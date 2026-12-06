@@ -1,0 +1,363 @@
+import Base
+import ../Spec.bend as S
+import ./Ast.bend as A
+import ./Parse.bend as P
+import ./Elab.bend as E
+import ./Eval.bend as V
+import ./Check.bend as C
+import ./Show.bend as W
+import ./Map.bend as M
+
+# The command: bendbis FILE.bend [--check-only | -o OUT], bendbis lower FILE.bend.
+# It reads the file and what it imports, makes their book, checks it, and
+# runs main.
+
+# Files and paths
+# ---------------
+
+def cat.fin(r: File & Result<&1, &1, U32 & String, String>) -> IO(String):
+  (f2, res) = r
+  do IO<String>:
+    File.close(f2)
+    IO.pass(String, res)
+
+def cat(path: String) -> IO(String):
+  do IO<String>:
+    f : File <- IO.try(File, File.open(path, "r"))
+    r : File & Result<&1, &1, U32 & String, String> <- File.read(f, 1000000000)
+    cat.fin(r)
+
+def seg.kind(+s: String) -> Nat:
+  E.pkn(Bool.or(String.is_empty(s), String.eq(s, ".")), 0n, E.pkn(String.eq(s, ".."), 1n, 2n))
+
+def seg.push(k: Nat, s: String, acc: List<&2, String>) -> List<&2, String>:
+  match k acc:
+    case 0n a:
+      a
+    case 1n Nil{}:
+      [".."]
+    case 1n Con{+h, +t}:
+      Bool.pick(List<&2, String>, String.eq(h, ".."), Con{"..", Con{h, t}}, t)
+    case j a:
+      Con{s, a}
+
+def segs.norm(xs: List<&2, String>, acc: List<&2, String>) -> List<&2, String>:
+  match xs:
+    case Nil{}:
+      List.reverse(&2, String, acc)
+    case Con{+s, r}:
+      segs.norm(r, seg.push(seg.kind(s), s, acc))
+
+# a path with no "." and no ".." inside
+def norm(+p: String) -> String:
+  Bool.pick(String, String.starts_with(p, "/"), "/", "") ++ String.join(segs.norm(String.split(p, '/'), Nil{}), "/")
+
+def dir(p: String) -> String:
+  norm(p ++ "/..")
+
+def join(d: String, +rel: String) -> String:
+  Bool.pick(String, String.starts_with(rel, "/"), norm(rel), norm(d ++ "/" ++ rel))
+
+# Modules
+# -------
+
+type Imp is Data:
+  Imp{+path: String, +as: String}
+
+# the files seen (a: a path, pre: its names' prefix) and those read, the
+# last first
+type LS is Data:
+  LS{+mods: List<&2, E.Mod>, +seen: List<&2, E.AL>}
+
+def imp.kind(+p: String) -> Nat:
+  E.pkn(Bool.or(String.is_empty(p), String.eq(p, "Base")), 0n, E.pkn(String.eq(p, "F64"), 1n, 2n))
+
+def imp.mk(k: Nat, p: String, as: String, d: String, home: String) -> List<&2, Imp>:
+  match k:
+    case 0n:
+      Nil{}
+    case 1n:
+      [Imp{home ++ "/lib/F64.bend", "F64"}]
+    case j:
+      [Imp{join(d, p), as}]
+
+def imps(ds: List<&2, A.Decl>, +d: String, +home: String) -> List<&2, Imp>:
+  match ds:
+    case Nil{}:
+      Nil{}
+    case Con{A.DImp{+p, as}, r}:
+      List.append(&2, Imp, imp.mk(imp.kind(p), p, as, d, home), imps(r, d, home))
+    case Con{o, r}:
+      imps(r, d, home)
+
+def seen.hit(seen: List<&2, E.AL>, p: String) -> Bool:
+  match seen:
+    case Nil{}:
+      False{}
+    case Con{E.AL{a, pre}, r}:
+      String.eq(a, p)
+
+def seen.pre(seen: List<&2, E.AL>, hit: Bool, +p: String) -> Maybe<&2, String>:
+  match seen hit:
+    case Nil{} h:
+      None{}
+    case Con{E.AL{a, pre}, r} True{}:
+      Some{pre}
+    case Con{e, +r} False{}:
+      seen.pre(r, seen.hit(r, p), p)
+
+def pre.used(seen: List<&2, E.AL>, +p: String) -> Bool:
+  match seen:
+    case Nil{}:
+      False{}
+    case Con{E.AL{a, pre}, r}:
+      Bool.or(String.eq(pre, p), pre.used(r, p))
+
+# a file's prefix: none for the first, its import's name and '~' for
+# another, with a number where that is taken
+def mk.pre(+hint: String, +seen: List<&2, E.AL>) -> String:
+  Bool.pick(String, String.is_empty(hint), "",
+    Bool.pick(String, pre.used(seen, hint ++ "~"), hint ++ "~" ++ Nat.show(List.length(&2, E.AL, seen)) ++ "~", hint ++ "~"))
+
+def als.of(xs: List<&2, Imp>, +seen: List<&2, E.AL>) -> List<&2, E.AL>:
+  match xs:
+    case Nil{}:
+      Nil{}
+    case Con{Imp{+path, as}, r}:
+      Con{E.AL{as ++ ".", Maybe.default(&2, String, seen.pre(seen, seen.hit(seen, path), path), "?")}, als.of(r, seen)}
+
+def ls.has(st: LS, +p: String) -> Bool:
+  match st:
+    case LS{mods, +seen}:
+      Maybe.is_some(&2, String, seen.pre(seen, seen.hit(seen, p), p))
+
+def ls.add(st: LS, pre: String, ds: List<&2, A.Decl>, all: List<&2, Imp>) -> LS:
+  match st:
+    case LS{mods, +seen}:
+      LS{Con{E.Mod{E.FX{pre, als.of(all, seen), False{}}, ds}, mods}, seen}
+
+type LO is Data:
+  LF{+path: String, +hint: String, +st: LS}
+  LG{+seen: Bool, +path: String, +hint: String, +st: LS}
+  LP{+pre: String, +ds: List<&2, A.Decl>, +all: List<&2, Imp>, +todo: List<&2, Imp>, +st: LS}
+
+def lp(+path: String, +hint: String, +ds: List<&2, A.Decl>, st: LS, +home: String) -> LO:
+  match st:
+    case LS{mods, +seen}:
+      LP{mk.pre(hint, seen), ds, imps(ds, dir(path), home), imps(ds, dir(path), home), LS{mods, Con{E.AL{path, mk.pre(hint, seen)}, seen}}}
+
+# Read a file and, before it, the files it imports.
+def load(+fuel: Nat, op: LO, +home: String) -> IO(LS):
+  match fuel op:
+    case 0n LF{path, hint, st}:
+      IO.pure(LS, st)
+    case 0n LG{s, path, hint, st}:
+      IO.pure(LS, st)
+    case 0n LP{pre, ds, all, todo, st}:
+      IO.pure(LS, st)
+    case 1n+f LF{path, hint, st}:
+      load(f, LG{ls.has(st, path), path, hint, st}, home)
+    case 1n+f LG{True{}, path, hint, st}:
+      IO.pure(LS, st)
+    case 1n+f LG{False{}, path, hint, st}:
+      IO.bind(String, LS, cat(path), text => load(f, lp(path, hint, P.parse(text), st, home), home))
+    case 1n+f LP{pre, ds, all, Nil{}, st}:
+      IO.pure(LS, ls.add(st, pre, ds, all))
+    case 1n+f LP{pre, ds, all, Con{Imp{ip, ia}, r}, st}:
+      IO.bind(LS, LS, load(f, LF{ip, ia, st}, home), st2 => load(f, LP{pre, ds, all, r, st2}, home))
+
+# Checking
+# --------
+
+def fails(rs: List<&2, C.DR>, ns: List<&2, String>) -> List<&2, String>:
+  match rs ns:
+    case Con{C.DNo{m}, rr} Con{n, nr}:
+      Con{E.strip(n) ++ " (" ++ Nat.show(m) ++ ")", fails(rr, nr)}
+    case Con{C.DOk{d}, rr} Con{n, nr}:
+      fails(rr, nr)
+    case a b:
+      Nil{}
+
+# the book with the quantities the checker set
+def fixed(rs: List<&2, C.DR>, ds: List<&2, S.Def>) -> List<&2, S.Def>:
+  match rs ds:
+    case Con{C.DOk{e}, rr} Con{d, dr}:
+      Con{e, fixed(rr, dr)}
+    case Con{C.DNo{m}, rr} Con{d, dr}:
+      Con{d, fixed(rr, dr)}
+    case a b:
+      Nil{}
+
+def errs(ds: List<&2, A.Decl>) -> Nat:
+  match ds:
+    case Nil{}:
+      0n
+    case Con{A.DErr{m}, r}:
+      1n+errs(r)
+    case Con{o, r}:
+      errs(r)
+
+def mods.errs(ms: List<&2, E.Mod>) -> Nat:
+  match ms:
+    case Nil{}:
+      0n
+    case Con{E.Mod{fx, ds}, r}:
+      Nat.add(errs(ds), mods.errs(r))
+
+def lines(xs: List<&2, String>) -> String:
+  match xs:
+    case Nil{}:
+      ""
+    case Con{x, r}:
+      "\n- " ++ x ++ lines(r)
+
+# Running
+# -------
+
+def k.of(g: E.Glo, n: String) -> Nat:
+  match g:
+    case E.Glo{names, types, laws, bl}:
+      E.k.of(M.get(E.GE, names, n))
+
+def lab.of(g: E.Glo, n: String) -> Nat:
+  match g:
+    case E.Glo{names, types, laws, bl}:
+      E.lab.of(M.get(E.GE, names, n))
+
+def is.io(v: V.V, io: Nat) -> Bool:
+  match v:
+    case V.VRef{k, sp}:
+      Nat.is_eq(k, io)
+    case o:
+      False{}
+
+def def.ty(d: Maybe<&2, S.Def>) -> S.Tm:
+  match d:
+    case Some{S.Def{t, v}}:
+      t
+    case None{}:
+      S.Rfl{}
+
+# what a trace is at its head: 1 a Print, 2 a Halt, 3 an Exit, 0 its end
+def tr.kind(+t: S.Tm, +g: E.Glo) -> Nat:
+  E.pkn(Nat.is_eq(W.lab(t), lab.of(g, "#Print")), 1n, E.pkn(Nat.is_eq(W.lab(t), lab.of(g, "#Halt")), 2n, E.pkn(Nat.is_eq(W.lab(t), lab.of(g, "#Exit")), 3n, 0n)))
+
+def text.of(+t: S.Tm, +g: E.Glo) -> String:
+  W.str.val(t, lab.of(g, "#SCon"), lab.of(g, "#True"), Nat.is_eq(W.lab(t), lab.of(g, "#SCon")))
+
+def u32.of(t: S.Tm, g: E.Glo) -> U32:
+  U32.from_nat(W.u32.val(t, lab.of(g, "#True")))
+
+# Do what a main's answer says: print each Print's text, in order.
+def trace(t: S.Tm, k: Nat, +g: E.Glo) -> IO(Unit):
+  match t k:
+    case S.Tup{q, l, S.Tup{p, a, S.Tup{r, +b, e}}} 1n:
+      do IO<Unit>:
+        IO.print(text.of(a, g))
+        trace(b, tr.kind(b, g), g)
+    case S.Tup{q, l, S.Tup{p, a, S.Tup{r, b, e}}} 2n:
+      do IO<Unit>:
+        IO.print_err(text.of(b, g))
+        IO.exit(u32.of(a, g))
+    case S.Tup{q, l, S.Tup{p, a, e}} 3n:
+      IO.exit(u32.of(a, g))
+    case o j:
+      IO.pure(Unit, Unit{})
+
+# main on the continuation that ends the program
+def io.tm(k: Nat, g: E.Glo) -> S.Tm:
+  S.Ap{S.Q1{}, S.Ap{S.Q0{}, S.Ref{k}, S.Rfl{}}, S.Lam{S.Q1{}, S.Tup{S.Q1{}, S.Lab{lab.of(g, "#Emit")}, S.Tup{S.Q1{}, S.Var{0n}, S.Lab{0n}}}}}
+
+def run.main(io: Bool, +bt: V.BT, +k: Nat, +g: E.Glo) -> IO(Unit):
+  match io:
+    case True{}:
+      +t = V.quote(bt, 0n, V.eval(bt, Nil{}, io.tm(k, g)))
+      trace(t, tr.kind(t, g), g)
+    case False{}:
+      IO.print(W.show(g, V.quote(bt, 0n, V.eval(bt, Nil{}, S.Ref{k}))))
+
+def run.if(has: Bool, +bt: V.BT, +k: Nat, +g: E.Glo) -> IO(Unit):
+  match has:
+    case True{}:
+      run.main(is.io(V.eval(bt, Nil{}, def.ty(V.df(bt, k))), k.of(g, "IO")), bt, k, g)
+    case False{}:
+      IO.pure(Unit, Unit{})
+
+def fail(+fs: List<&2, String>, +todo: Nat, +perr: Nat) -> IO(Unit):
+  do IO<Unit>:
+    IO.print("SOME PROOFS FAIL" ++ Bool.pick(String, Nat.is_gt(perr, 0n), "\nError: " ++ Nat.show(perr) ++ " declarations could not be read.", "")
+      ++ Bool.pick(String, Nat.is_gt(todo, 0n), "\nError: " ++ Nat.show(todo) ++ " TODOs found.\nThe code is incomplete, and not a valid proof yet.", "")
+      ++ Bool.pick(String, List.is_empty(&2, String, fs), "", "\nError: these defs do not check:" ++ lines(fs)))
+    IO.exit(1)
+
+# mode: 1 run, 2 check only
+def done(ok: Bool, mode: Nat, fs: List<&2, String>, todo: Nat, perr: Nat, +bk: S.Book, +g: E.Glo) -> IO(Unit):
+  match ok mode:
+    case False{} m:
+      fail(fs, todo, perr)
+    case True{} 2n:
+      IO.print("ALL PROOFS CHECK")
+    case True{} m:
+      run.if(Nat.is_lt(k.of(g, "main"), 900000n), V.bt.of(bk), k.of(g, "main"), g)
+
+def go3(mode: Nat, +fs: List<&2, String>, +todo: Nat, +perr: Nat, bk: S.Book, g: E.Glo) -> IO(Unit):
+  done(Bool.and(List.is_empty(&2, String, fs), Bool.and(Nat.is_eq(todo, 0n), Nat.is_eq(perr, 0n))), mode, fs, todo, perr, bk, g)
+
+def go2(mode: Nat, o: E.Out, +rs: List<&2, C.DR>, perr: Nat) -> IO(Unit):
+  match o:
+    case E.Out{bk, dn, g, todo}:
+      go3(mode, fails(rs, dn), todo, perr, fixed(rs, bk), g)
+
+def out.bk(o: E.Out) -> S.Book:
+  match o:
+    case E.Out{bk, dn, g, todo}:
+      bk
+
+def go1(mode: Nat, +o: E.Out, perr: Nat) -> IO(Unit):
+  go2(mode, o, C.book(out.bk(o)), perr)
+
+def go(mode: Nat, base: String, st: LS) -> IO(Unit):
+  match st:
+    case LS{+mods, seen}:
+      go1(mode, E.elab(Con{E.Mod{E.FX{"", Nil{}, True{}}, P.parse(base)}, List.reverse(&2, E.Mod, mods)}), mods.errs(mods))
+
+def start(mode: Nat, file: String, +home: String) -> IO(Unit):
+  do IO<Unit>:
+    base : String <- cat(home ++ "/lib/Base.bend")
+    st : LS <- load(100n, LF{norm(file), "", LS{Nil{}, Nil{}}}, home)
+    go(mode, base, st)
+
+# The command line
+# ----------------
+
+def usage() -> IO(Unit):
+  IO.print("usage: bendbis FILE.bend [--check-only | -o OUT]\n       bendbis lower FILE.bend")
+
+def home.of(r: Result<&1, &1, U32 & String, String>, prog: String) -> String:
+  match r:
+    case Done{h}:
+      h
+    case Fail{e}:
+      dir(prog) ++ "/.."
+
+def cmd(args: List<String>, home: String) -> IO(Unit):
+  match args:
+    case Con{file, Nil{}}:
+      start(1n, file, home)
+    case Con{file, Con{flag, Nil{}}}:
+      start(Bool.pick(Nat, String.eq(flag, "--check-only"), 2n, 0n), file, home)
+    case o:
+      usage()
+
+def main2(args: List<String>, env: Result<&1, &1, U32 & String, String>) -> IO(Unit):
+  match args:
+    case Nil{}:
+      usage()
+    case Con{prog, rest}:
+      cmd(rest, home.of(env, prog))
+
+def main() -> IO(Unit):
+  do IO<Unit>:
+    args : List<String> <- IO.args()
+    env : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_HOME")
+    main2(args, env)

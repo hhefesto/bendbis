@@ -1355,3 +1355,14 @@ def out(+ms: List<&2, Mod>, st: G1) -> Out:
 # The book of some files, each after the files it imports.
 def elab(+ms: List<&2, Mod>) -> Out:
   out(ms, p1.mods(ms, G1{M.TN{}, Nil{}, Nil{}, 0n, 10n, 0n, Nil{}}))
+
+# a name less its file's prefix: what follows the last '~'
+def strip.go(s: String, +acc: String) -> String:
+  match s:
+    case SNil{}:
+      String.reverse(acc)
+    case SCon{Chr{+x}, t}:
+      strip.go(t, Bool.pick(String, U32.is_eq(x, 126), SNil{}, SCon{Chr{x}, acc}))
+
+def strip(s: String) -> String:
+  strip.go(s, SNil{})
