@@ -135,6 +135,14 @@ def if0(c: Bool, n: Nat) -> Nat:
 def hit(a: Nat, b: Nat) -> Nat:
   Bool.pick(Nat, Nat.is_eq(a, b), 1n, 0n)
 
+# a lambda that is a value holds a variable once, however often it uses it
+def cnt.lam(binder: Bool, n: Nat) -> Nat:
+  match binder:
+    case True{}:
+      n
+    case False{}:
+      Nat.min(1n, n)
+
 # The times variable i is used when t runs. A lambda that is a value
 # holds what it uses once; a lambda of a match's tree (tr) is a binder,
 # and a match's branches are alternatives.
@@ -147,7 +155,7 @@ def cnt(t: S.Tm, +i: Nat, +tr: Bool) -> Nat:
     case S.Let{q, a, b}:
       Nat.add(if0(live(q), cnt(a, i, False{})), cnt(b, 1n+i, False{}))
     case S.Lam{q, b}:
-      Bool.pick(Nat, Bool.or(tr, Bool.not(live(q))), cnt(b, 1n+i, tr), Nat.min(1n, cnt(b, 1n+i, False{})))
+      cnt.lam(Bool.or(tr, Bool.not(live(q))), cnt(b, 1n+i, Bool.and(tr, True{})))
     case S.Ap{q, a, x}:
       Nat.add(cnt(a, i, S.takes(S.head(a))), if0(live(q), cnt(x, i, False{})))
     case S.Tup{q, a, b}:
@@ -409,6 +417,8 @@ type GO is Data:
   GMk{+g: GX, +li: LI, +chain: S.Tm, +s: Code, +later: List<&2, S.Arg>, +d0: Nat, +bound: List<&2, S.Arg>}
   GAr{+g: GX, +li: LI, +arm: S.Tm, +s: Code, +later: List<&2, S.Arg>, +d0: Nat, +bound: List<&2, S.Arg>, +lev: List<&2, Nat>}
   GPa{+g: GX, +h: S.Tm, +tup: S.Tm}
+  GPb{+g: GX, +cs: List<&2, S.Tm>, +b: S.Tm, +m: Nat}
+  GPf{+g: GX, +cs: List<&2, S.Tm>, +j: Nat}
 
 # A list of codes is a code with a mark between them: GAs and GFs answer
 # CC{first, CC{CE, rest}}; unl takes them apart.
@@ -563,6 +573,50 @@ def binders(qs: List<&2, S.Q>, +l: Nat) -> List<&2, S.Arg>:
     case Con{q, r}:
       Con{S.Arg{q, S.Var{l}}, binders(r, 1n+l)}
 
+# a parallel let's handler: how many calls it takes, and its body
+def par.n(h: S.Tm) -> Nat:
+  match h:
+    case S.Lam{q, S.Prj{g}}:
+      1n+par.n(g)
+    case S.Lam{q, S.Lam{p, b}}:
+      2n
+    case o:
+      0n
+
+def par.b(h: S.Tm) -> S.Tm:
+  match h:
+    case S.Lam{q, S.Prj{g}}:
+      par.b(g)
+    case S.Lam{q, S.Lam{p, b}}:
+      b
+    case o:
+      S.Rfl{}
+
+# the n calls of a parallel let's pair
+def comps(n: Nat, t: S.Tm) -> List<&2, S.Tm>:
+  match n t:
+    case 2n S.Tup{q, a, b}:
+      [a, b]
+    case 1n+m S.Tup{q, a, b}:
+      Con{a, comps(m, b)}
+    case m o:
+      Nil{}
+
+def qs1(n: Nat) -> List<&2, S.Q>:
+  match n:
+    case 0n:
+      Nil{}
+    case 1n+m:
+      Con{S.Q1{}, qs1(m)}
+
+# the joins of the tasks from j on, into the levels after d
+def joins(cs: List<&2, S.Tm>, +j: Nat, +d: Nat) -> Code:
+  match cs:
+    case Nil{}:
+      CE{}
+    case Con{y, r}:
+      c5(c3(t("V "), v(Nat.add(d, j)), t(" = join_(&t")), CN{j}, t("); "), joins(r, 1n+j, d), CE{})
+
 def alen(xs: List<&2, S.Arg>) -> Nat:
   List.length(&2, S.Arg, xs)
 
@@ -653,6 +707,8 @@ def cg(+f: Nat, op: GO) -> Code:
       cg(n, GAr{g, LI{3n, tag, nl, pr}, h, s, later, d0, bound, Nil{}})
     case 1n+n GMk{g, LI{4n, tag, nl, pr}, S.Mat{k, h, e}, s, later, d0, bound}:
       cg(n, GAr{g, LI{4n, tag, nl, pr}, h, s, later, d0, bound, Nil{}})
+    case 1n+n GMk{g, LI{9n, tag, nl, pr}, S.Efq{}, s, later, d0, bound}:
+      CE{}
     case 1n+n GMk{g, li, S.Efq{}, s, later, d0, bound}:
       t("r_ = IMM(0); ")
     case 1n+n GMk{g, LI{0n, tag, nl, pr}, S.Mat{k, h, m}, s, later, d0, bound}:
@@ -672,14 +728,17 @@ def cg(+f: Nat, op: GO) -> Code:
         t("r_ = "), c2(cg(n, GTm{gx.ups(alen(later), g), lams.bn(alen(later), rest)}), t("; ")))
     case 1n+n GAr{g, li, o, s, later, d0, bound, lev}:
       CE{}
-    case 1n+n GPa{g, S.Lam{q, S.Lam{p, b}}, S.Tup{r, x, y}}:
-      c5(c2(t("Task t_; fork_(&t_, "), c2(cg(n, GTm{gx.at(g, 7n), S.Lam{S.Q1{}, S.shift(y, 0n, 1n)}}), t("); "))),
-        c5(t("V "), v(gx.d(g)), t(" = "), cg(n, GTm{gx.at(g, 8n), x}), t("; ")),
-        c3(t("V "), v(1n+gx.d(g)), t(" = join_(&t_); ")), c2(fix(gx.d(g), cnt(b, 1n, False{})), fix(1n+gx.d(g), cnt(b, 0n, False{}))),
-        c2(cg(n, GTm{gx.at(gx.up(gx.up(g)), 9n), b}), t(";")))
     case 1n+n GPa{g, h, tup}:
-      t("IMM(0); /* a parallel let of more than two calls is not compiled yet */")
-
+      cg(n, GPb{g, comps(par.n(h), tup), par.b(h), par.n(h)})
+    case 1n+n GPb{g, Con{x, r}, b, m}:
+      c5(cg(n, GPf{g, r, 1n}), c5(t("V "), v(gx.d(g)), t(" = "), cg(n, GTm{gx.at(g, 8n), x}), t("; ")), joins(r, 1n, gx.d(g)),
+        fixes(binders(qs1(m), gx.d(g)), b, Nat.add(gx.d(g), m)), c2(cg(n, GTm{gx.at(gx.ups(m, g), 9n), b}), t(";")))
+    case 1n+n GPb{g, Nil{}, b, m}:
+      t("IMM(0);")
+    case 1n+n GPf{g, Nil{}, j}:
+      CE{}
+    case 1n+n GPf{g, Con{y, r}, j}:
+      c5(cg(n, GPf{g, r, 1n+j}), c3(t("Task t"), CN{j}, t("; fork_(&t")), CN{j}, t(", "), c2(cg(n, GTm{gx.at(g, Nat.add(20n, j)), S.Lam{S.Q1{}, S.shift(y, 0n, 1n)}}), t("); ")))
 # Defs
 # ----
 

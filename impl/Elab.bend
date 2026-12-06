@@ -267,9 +267,9 @@ def lb.stop(bs: List<&2, LB>, k: Nat) -> Bool:
     case Nil{}:
       True{}
     case Con{LB{n, q, u, l}, t}:
-      Bool.or(Nat.is_eq(q, 1n), Nat.is_eq(u, k))
+      Bool.or(Bool.not(Nat.is_eq(q, 0n)), Nat.is_eq(u, k))
 
-# bs (the outermost first) from its first plain binder, or from binder k
+# bs (the outermost first) from its first binder that runs, or from binder k
 def tele(bs: List<&2, LB>, stop: Bool, +k: Nat) -> List<&2, LB>:
   match bs stop:
     case Con{b, +t} False{}:
