@@ -67,23 +67,36 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
   (`-! = &3; f(x)`): a dead part, so the book means what it meant, and
   the compiler finds the mark.
 - **The GPU lane** (`Gpu.bend`). A def is fit for the device when its
-  live parameters and its answer are numbers (`U32`, `Nat`, a datatype
-  with no live field) and its body is variables, such numbers, lets,
-  matches on those, calls of fit defs on all their arguments, and
-  parallel lets. For a `f!(x)` whose `f` is fit with every def it may
-  call, three things are emitted: the device's code (`OUT.gpu.cu`: each
-  def a function of untagged words, statements only, a call of itself as
+  live parameters and its answer are the number lane's values (`U32`,
+  `Nat`, `F32`, a datatype with no live field, a record of those, an
+  `Array<F32>` or `Array<U32>`, a pair of two of these) and its body is
+  variables, such values, lets, matches on those, calls of fit defs on
+  all their arguments, and parallel lets; the array operations it may
+  use are get, set, swap, size, fork and join (no array is made on the
+  device). For a `f!(x)` whose `f` is fit with every def it may call,
+  three things are emitted: the device's code (`OUT.gpu.cu`: each def a
+  function of numbers and structs, statements only, a call of itself as
   a loop, a parallel let's calls one after the other on the lane's
-  stack); the expansion, on the host (a parallel let's calls expanded in
-  turn until `--gpu-lanes` are side by side, 16384 by default: those are
-  tasks, and so is any call met of a def that loops and does not fork);
-  and the tables. At run time a round's tasks are run by one CUDA kernel,
-  one task a lane; a task with no answer yet stops the expansion, which
-  starts again with the answers so far (kept by def and arguments), until
-  none is missing. With no nvcc the device's file builds for the CPU and
-  the binary has no device in it; with no device at run time, or with
-  `--gpu off`, the `!` runs on the CPU pool. `--gpu sim` runs the
-  device's code on one core here; `--gpu-stats` says what happened.
+  stack); the expansion, on the host (`x<k>`, typed as the device's: a
+  parallel let's calls expanded in turn until `--gpu-lanes` are side by
+  side, 16384 by default: those are tasks, and so is any call met of a
+  def that loops and does not fork, or that reads or writes a cell);
+  and the tables. A task's arguments and its answer cross as words, a
+  number a word, a record and a pair field by field (`wput`, `wget`).
+  At run time a round's tasks are run by one CUDA kernel, one task a
+  lane; a task with no answer yet sets a flag that stops the expansion,
+  which starts again with the answers so far (kept by def and
+  arguments' words), until none is missing. **Arrays**: when a `!`
+  starts, each array it is given is copied to the device, once, and
+  copied back when the `!` ends; meanwhile the expansion has no cell,
+  only a token for each handle (the array's place, its depth, a
+  version). A task that answers an array answers it one version on and
+  a join one version past both, so two tasks one after the other on an
+  array never have the same words. With no nvcc the device's file
+  builds for the CPU and the binary has no device in it; with no device
+  at run time, or with `--gpu off`, the `!` runs on the CPU pool.
+  `--gpu sim` runs the device's code on one core here, on the host's
+  own cells; `--gpu-stats` says what happened.
 
 ## The laws
 
@@ -157,16 +170,30 @@ Open (14), none found false:
 
 ## Known wrong or missing
 
-- **The GPU lane takes numbers only.** A `!` on a def that makes a node,
-  a closure, or matches a U32's bits runs on the CPU (the build says
-  which). Upstream's shares its heap with the device; this one does not.
+- **What the GPU lane does not take.** A `!` on a def that makes a node
+  or a closure, makes an array (`Array.new`, `Array.clone`), matches a
+  U32's bits, or names a pair of pairs runs on the CPU (the build says
+  which defs are not fit). So does every `!` of a program where a def
+  that forks reads or writes a cell itself: the expansion has no cell.
+  Upstream's shares its heap with the device; this one copies a `!`'s
+  arrays there and back, whole, each `!`.
+- **Two equal tasks on two handles of one fork are run once.** Tasks
+  are kept by their words, and an array's word is its token; two calls
+  of one def on the same arguments and the same version of an array are
+  side by side (neither is before the other), and the lane runs one and
+  gives both its answer. Where each would have written (two lanes
+  adding to one cell without `Array.atomic`), the other's write is
+  missing: an answer the two racing writes could also give, but the
+  CPU's lanes would mostly give the other.
+- **A `!` is given 16 arrays at most**, each of 32-bit cells; more, or
+  an array of wider cells, ends the program with a message.
 - **The GPU lane's limits.** One `!` at a time is on the device (one
   started meanwhile runs on the CPU). The expansion is one thread on the
   host. A small tree with cheap leaves is expanded whole on the host and
   gives the device nothing (`pow2!(13n)`). A join that is itself a task
   costs a round a level (`test/gpu/mix`: the GPU loses). A lane's stack
   is 16 KB (`BENDBIS_GPU_STACK`): a deep recursion that is not a loop
-  would overrun it; a round the device fails is run again on the CPU and
+  would overrun it; a round the device fails is run again here by the device's code (its arrays read back first; a round that failed part way through has then run some tasks twice) and
   counted, but an overrun that does not fault would not be seen. CUDA
   takes 0.2 s to start, once a process. The answers of a `!` are kept
   until it ends: memory grows with its distinct tasks.
@@ -297,5 +324,11 @@ Known wrong or missing here:
 - **Upstream says of a checked file that it relies on `@unsafe`**
   ("5 defs rely on unsafe or foreign code"); bendbis says ALL PROOFS
   CHECK there.
-- **The GPU lane** has none of this: a `!` whose defs use F32, an array
-  or a record runs on the CPU.
+- **The GPU lane** takes all of this since 12-06 (the design, above;
+  what it does not take, under "Known wrong or missing"). Tested here
+  with no device, by the device's code on one core (`--gpu sim`), built
+  both as C by clang and as C++ by nvcc 12.9: `test/f32.sh` (ana's
+  matrix product on its ten shapes and at 256; `test/f32/bang.bend`:
+  the same task twice in a row on one array, a task after a join, tasks
+  that answer a pair and a record) gives upstream's bytes at the default
+  lanes and at 4, where the forks themselves are tasks.

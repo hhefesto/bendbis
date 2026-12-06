@@ -57,7 +57,7 @@ def go.pick(steps: Bool, fx: S.Book, g: E.Glo, k: Nat, n: Nat) -> IO(Unit):
 
 def run2(o: E.Out, n: Nat, name: String, steps: Bool) -> IO(Unit):
   match o:
-    case E.Out{+bk, dn, +g, todo}:
+    case E.Out{+bk, dn, +g, todo, tr}:
       go.pick(steps, C.fixed(C.book(bk), bk), g, k.of(g, name), n)
 
 def run(base: String, src: String, n: Nat, name: String, steps: Bool) -> IO(Unit):
