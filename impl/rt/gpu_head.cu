@@ -2,10 +2,11 @@
 // What the compiler emits: this head, the records and pairs of the
 // program (structs), the defs a `!` call may run (d<k>, each a function
 // of numbers), their table (bb_dispatch), and the tail: the kernel that
-// runs one task on each lane, and what the host calls.
-// nvcc builds it for the device (CUDA); any C compiler with clang's
-// overloadable builds it for the CPU, with no device in it: then
-// --gpu sim runs the same d<k> here.
+// runs one task on each lane (for the device) or, for this machine, the
+// loop that runs them one after another (--gpu sim).
+// nvcc builds it for the device (OUT.gpu.fatbin: rt/runtime.c loads it by
+// the driver's calls); clang, with its overloadable, builds it into the
+// binary for the CPU, where --gpu sim runs the same d<k>.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,9 +24,6 @@
 #define OVL __attribute__((overloadable))
 #endif
 #define BB_FN BB_DEV OVL
-#ifndef BB_STACK
-#define BB_STACK 16384          // bytes of stack a lane has for its calls (BENDBIS_GPU_STACK changes it)
-#endif
 #define BB_MAXB 16              // the arrays one `!` may be given
 // On the device a value is a number as it is, of its C type: a U32 a
 // uint32_t, a Nat a uint64_t of 63 bits, an F32 a float, a constructor

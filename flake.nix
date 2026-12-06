@@ -47,12 +47,45 @@
           export PATH=${pkgs.clang}/bin:$PATH
           exec ${pkgs.bun}/bin/bun ${bend-src}/bend2/main.ts "$@"
         '';
+      # CUDA 12.9 (NVIDIA's, unfree: taken only by what is named cuda below)
+      cudaFor =
+        pkgs:
+        (import nixpkgs {
+          inherit (pkgs.stdenv.hostPlatform) system;
+          config.allowUnfree = true;
+        }).cudaPackages_12_9;
+      # its compiler with its headers: with it on PATH `bendbis FILE -o OUT`
+      # also builds the program's device file (OUT.gpu.fatbin)
+      nvccFor =
+        pkgs:
+        let
+          cu = cudaFor pkgs;
+        in
+        pkgs.writeShellScriptBin "nvcc" ''
+          exec ${cu.cuda_nvcc}/bin/nvcc -I${cu.cuda_cudart}/include -I${cu.cuda_cccl}/include "$@"
+        '';
+      # what upstream bend's -o asks of $CUDA_HOME to build a binary whose
+      # `!` can run on a card: nvrtc.h and cuda.h, libnvrtc, and the
+      # driver's library to link against (a stub: the card's machine has
+      # the real one). test/gpu/bundle.sh: BUNDLE_CUDA_HOME
+      cudaHomeFor =
+        pkgs:
+        let
+          cu = cudaFor pkgs;
+        in
+        pkgs.runCommand "cuda-home" { } ''
+          mkdir -p $out/include $out/lib64
+          ln -s ${cu.cuda_cudart}/include/* ${cu.cuda_nvrtc.include}/include/* $out/include/
+          ln -s ${cu.cuda_cudart}/lib/libcudart* ${cu.cuda_cudart}/lib/stubs/libcuda.so* ${cu.cuda_nvrtc.lib}/lib/* $out/lib64/
+          ln -s lib64 $out/lib
+        '';
     in
     {
       packages = forAllSystems (pkgs: {
         bend = bendFor pkgs;
         bendtt = bendttFor pkgs;
         default = bendFor pkgs;
+        cuda-home = cudaHomeFor pkgs;
       });
 
       # `nix develop`: bend with its kernel, and clang for what bendbis
@@ -62,6 +95,15 @@
           packages = [
             (bendFor pkgs)
             pkgs.clang
+          ];
+          BENDTT = "${bendttFor pkgs}/bin/bendtt";
+        };
+        # `nix develop .#cuda`: the same, and nvcc
+        cuda = pkgs.mkShell {
+          packages = [
+            (bendFor pkgs)
+            pkgs.clang
+            (nvccFor pkgs)
           ];
           BENDTT = "${bendttFor pkgs}/bin/bendtt";
         };

@@ -198,7 +198,10 @@ Open (14), none found false:
   gives the device nothing (`pow2!(13n)`). A join that is itself a task
   costs a round a level (`test/gpu/mix`: the GPU loses). A lane's stack
   is 16 KB (`BENDBIS_GPU_STACK`): a deep recursion that is not a loop
-  would overrun it; a round the device fails is run again here by the device's code (its arrays read back first; a round that failed part way through has then run some tasks twice) and
+  would overrun it; a round the device fails is run again here by the
+  device's code (with arrays, the whole call is, on the cells as it
+  found them: the device's copies may be part of the way through a
+  round) and
   counted, but an overrun that does not fault would not be seen. CUDA
   takes 0.2 s to start, once a process. The answers of a `!` are kept
   until it ends: memory grows with its distinct tasks.
@@ -208,15 +211,45 @@ Open (14), none found false:
   `pow2`'s two equal calls into one. So the device's time on those two
   is not their step count; `collatz` is the one of the three whose lanes
   do all their steps.
-- **`bendbis FILE -o OUT` with nvcc**: since `ee08ad7` it has nvcc
-  build `OUT.gpu.so` alone (`-O3 --fmad=false -shared`) and clang the
-  binary alone (`-DBB_GPU_SO`, `-ldl`), which opens that file beside
-  itself at the first `!` the lane takes; with no such file every `!`
-  runs on the CPU and stderr says so. So OUT is two files where there
-  is nvcc. Those lines were run here (nvcc 12.9 from nixpkgs
-  behind a shim that adds its headers; no device) and not on the box,
-  where bendbis itself cannot run (it is linked against this machine's
-  libc): there `box.sh` built the emitted files with clang and nvcc.
+- **`bendbis FILE -o OUT` with nvcc**: nvcc builds the device's code
+  alone, as `OUT.gpu.fatbin` (`-fatbin -O3 --fmad=false`: the machine's
+  code for the card families 61, 75, 86 and 89, so the driver compiles
+  nothing at a first run on those, and CUDA's portable code, PTX 52,
+  for any other card; the families at once, `--threads 0`), and clang
+  the binary alone, with the device's file in it built for the CPU
+  (`--gpu sim`) and nothing of CUDA's linked (`-ldl`). At the first `!`
+  the lane takes, the binary opens the driver's own library
+  (`libcuda.so.1`) and by its calls (`cuInit`, the primary context,
+  `cuModuleLoadData`, `cuLaunchKernel`) starts the card and loads that
+  file: what upstream's runtime does. From `ee08ad7` until then the
+  device's side was nvcc's C++ over CUDA's runtime library, in
+  `OUT.gpu.so`. The kernel's name carries a key of the device's source
+  (FNV-1a, 32 bits), so a device file left by another build is not
+  taken. With no such file, no driver, no card, or a call of the start
+  that fails, every `!` runs on the CPU; `--gpu-stats` says why, and
+  where there is a card stderr says it once. So OUT is two files where
+  there is nvcc (`nix develop .#cuda` has nvcc 12.9). The device file's
+  bytes depend on the directory it is built in (nvcc puts a hash of the
+  source's path in a name): the same source in the same place gives the
+  same bytes. bendbis itself cannot run on a rented box (it is linked
+  against this machine's libc), so the bundle carries the binaries and
+  device files built here, and the libc they run under.
+- **The driver's place taken by a mock** (`test/gpu/mock.sh`,
+  `mockcuda.c`): with no card here, the host's side of the lane (the
+  start, the device file, the copies to the card and back, the launch,
+  every failure) is run against a library that has the driver's calls
+  and keeps its rules (the context current on the calling thread, a
+  whole fat binary, the kernel named in it, a lane for every task,
+  nothing past what was allocated), and runs a launch by the device's
+  code built for this machine. 12 programs agree in 34 runs each, and
+  four wrong runtimes are refused (`MOCK_MUT`). It showed a fault that
+  had been there since the lane took arrays: after a round that failed
+  on the device once it had started, the arrays were read back and the
+  round run again here, on cells some of its tasks had already
+  written. Now the device's copies are dropped and the whole call
+  starts again on the host's cells, which no round has touched. What
+  the mock cannot show: anything of a card (the device's code there,
+  the times).
 - **F64**: only `lit neg abs is_nan is_eq is_ne is_lt is_le is_gt is_ge
   from_u32`. No `add sub mul div sqrt from_f32 to_f32`, no decimal
   literals, no `+ - * /` through `(.. : F64.F64)` (they would call the

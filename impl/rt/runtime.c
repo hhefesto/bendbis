@@ -58,6 +58,7 @@ typedef struct N { _Atomic uint32_t rc; uint16_t tag; uint16_t n; V f[]; } N;
 static int rt_mt = 0;       // more than one thread
 static int rt_threads = 1;
 static int rt_cells = 0;
+static const char* rt_argv0 = 0;   // what the binary was called with
 static int rt_stats = 0;    // --gpu-stats: say, to stderr, what the GPU lane did
 
 // The heap: one per thread, free lists by size, a chunk to bump from.
@@ -550,47 +551,10 @@ static void* worker(void* arg) {
 #ifdef BB_GPU
 #include <time.h>
 #define BB_MAXB 16              // the arrays one `!` may be given
-#ifdef BB_GPU_SO
-// The device's code is a file of its own beside the binary (OUT.gpu.so,
-// built by nvcc), opened at the first `!` the lane takes: the binary is
-// clang's alone, and what runs before that `!`, or with --gpu off, does
-// not load CUDA's libraries or C++'s. No such file, or one that does not
-// open: every `!` runs on the CPU, and that is said once.
-#include <dlfcn.h>
-static int (*bb_gpu_init)(void);
-static const char* (*bb_gpu_name)(void);
-static int (*bb_gpu_up)(uint32_t nb, void* const* host, const size_t* bytes);
-static int (*bb_gpu_down)(uint32_t nb, void* const* host, const size_t* bytes);
-static int (*bb_gpu_run)(uint32_t n, const uint32_t* fid, const V* args, V* res);
-static void (*bb_gpu_sim)(uint32_t n, const uint32_t* fid, const V* args, V* res, void* const* bk);
-static int g_so = 0;            // 0 not tried; 1 open; -1 not there (asked under g_busy: one thread at a time)
-static int g_open(void) {
-  if (g_so) return g_so > 0;
-  g_so = -1;
-  char p[4200]; ssize_t n = readlink("/proc/self/exe", p, 4096);
-  if (n <= 0) { fprintf(stderr, "bendbis: this binary's own path is not known, so its device file is not found: every ! runs on the CPU\n"); return 0; }
-  memcpy(p + n, ".gpu.so", 8);
-  void* h = dlopen(p, RTLD_NOW | RTLD_LOCAL);
-  if (!h) { fprintf(stderr, "bendbis: the device's file did not open (%s): every ! runs on the CPU\n", dlerror()); return 0; }
-  bb_gpu_init = (int (*)(void))dlsym(h, "bb_gpu_init");
-  bb_gpu_name = (const char* (*)(void))dlsym(h, "bb_gpu_name");
-  bb_gpu_up = (int (*)(uint32_t, void* const*, const size_t*))dlsym(h, "bb_gpu_up");
-  bb_gpu_down = (int (*)(uint32_t, void* const*, const size_t*))dlsym(h, "bb_gpu_down");
-  bb_gpu_run = (int (*)(uint32_t, const uint32_t*, const V*, V*))dlsym(h, "bb_gpu_run");
-  bb_gpu_sim = (void (*)(uint32_t, const uint32_t*, const V*, V*, void* const*))dlsym(h, "bb_gpu_sim");
-  if (!bb_gpu_init || !bb_gpu_name || !bb_gpu_up || !bb_gpu_down || !bb_gpu_run || !bb_gpu_sim) { fprintf(stderr, "bendbis: %s is not this binary's device file: every ! runs on the CPU\n", p); return 0; }
-  g_so = 1;
-  return 1;
-}
-#else
-extern int bb_gpu_init(void);
-extern const char* bb_gpu_name(void);
-extern int bb_gpu_up(uint32_t nb, void* const* host, const size_t* bytes);
-extern int bb_gpu_down(uint32_t nb, void* const* host, const size_t* bytes);
-extern int bb_gpu_run(uint32_t n, const uint32_t* fid, const V* args, V* res);
+// --gpu sim: the device's code built for this machine (OUT.gpu.cu, by clang, in the binary)
 extern void bb_gpu_sim(uint32_t n, const uint32_t* fid, const V* args, V* res, void* const* bk);
-static int g_so = 1;
-static inline int g_open(void) { return 1; }
+#ifndef BB_STACK
+#define BB_STACK 16384          // bytes of stack a lane has for its calls (BENDBIS_GPU_STACK changes it)
 #endif
 static int rt_gpu = 1;          // 0 off; 1 on, where there is a device; 2 sim: the device's code, on one core here
 static uint64_t g_lanes = 16384, g_width = 1;
@@ -604,7 +568,8 @@ static uint32_t g_tcap = 0, g_tn = 0;
 static uint32_t* g_tfid = 0; static V* g_targs = 0; static V* g_tres = 0;   // g_tfid[i] is 0 where slot i is free, else 1 + the task's def
 static _Atomic uint64_t gs_cpu = 0;
 static uint64_t gs_bangs = 0, gs_rounds = 0, gs_tasks = 0, gs_most = 0, gs_fail = 0;
-static double gs_dev_ms = 0, gs_init_ms = 0, gs_copy_ms = 0;
+static double gs_dev_ms = 0, gs_init_ms = 0, gs_copy_ms = 0, gs_first_ms = 0;
+static uint64_t gs_runs = 0;
 static void bb_in(uint32_t fid, V* a, V* w);
 static void bb_x(uint32_t fid, const V* w, V* r);
 static V bb_out(uint32_t fid, const V* r);
@@ -708,14 +673,164 @@ static inline OVL const V* wget(const V* w, uint64_t* x, void* const* bk) { *x =
 static inline OVL const V* wget(const V* w, float* x, void* const* bk) { *x = FB(U(*w)); return w + 1; }
 static inline OVL const V* wget(const V* w, AF* a, void* const* bk) { a->h = (N*)*w; return w + 1; }
 static inline OVL const V* wget(const V* w, AU* a, void* const* bk) { a->h = (N*)*w; return w + 1; }
+// The device. Its code is a file beside the binary, OUT.gpu.fatbin: the
+// defs a `!` may run and the kernel that runs one task on each lane,
+// compiled by nvcc when the binary was built, for each family of cards
+// (Main.bend, ccg). The binary is clang's alone and is linked with
+// nothing of CUDA's. At the first `!` the lane takes it opens the
+// driver's own library (libcuda.so.1) and, by the driver's calls,
+// starts the card, loads that file and asks it for this program's
+// kernel (bb_kernel_<BB_KEY>: the key is of the device's source, so a
+// file left by another build is not taken). No such file, no driver, no
+// card, or a call that fails: every `!` runs on the CPU, --gpu-stats
+// says why, and where there is a card stderr says it once.
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#define BB_S2(x) #x
+#define BB_S1(x) BB_S2(x)
+typedef unsigned long long CUptr;   // an address on the device
+static int (*cu_init)(unsigned);
+static int (*cu_dev)(int*, int);
+static int (*cu_name)(char*, int, int);
+static int (*cu_ctx)(void**, int);
+static int (*cu_cur)(void*);
+static int (*cu_limit)(int, size_t);
+static int (*cu_sync)(void);
+static int (*cu_load)(void**, const void*);
+static int (*cu_fn)(void**, void*, const char*);
+static int (*cu_alloc)(CUptr*, size_t);
+static int (*cu_free)(CUptr);
+static int (*cu_up)(CUptr, const void*, size_t);
+static int (*cu_down)(void*, CUptr, size_t);
+static int (*cu_launch)(void*, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, void*, void**, void**);
+static int (*cu_err)(int, const char**);
+static int bb_ready = -1;       // -1 not asked yet; 1 the card is started; 0 there is none (asked under g_busy: one thread at a time)
+static char bb_name[256] = "none";
+static char bb_why[400] = "";   // why there is none
+static void* bb_ctx = 0; static void* bb_kern = 0;
+// the start's parts, ms: opening the device's file and the driver's library; cuInit and the card's name; the context; loading the device's file; a lane's stack
+static double gs_ph[5] = {0, 0, 0, 0, 0};
+static CUptr bb_dfid = 0, bb_dargs = 0, bb_dres = 0; static uint32_t bb_dcap = 0;
+static CUptr bb_dblk[BB_MAXB]; static size_t bb_dblkcap[BB_MAXB];   // the device's copies of a `!`'s arrays, kept from one `!` to the next
+// there is none: what failed (e: the driver's error, 0 where it is not the driver's); said on stderr where say
+static int bb_no(const char* what, int e, int say) {
+  const char* s = 0;
+  if (e && cu_err && cu_err(e, &s) == 0 && s) snprintf(bb_why, sizeof bb_why, "%s failed, %s", what, s);
+  else if (e) snprintf(bb_why, sizeof bb_why, "%s failed, error %d", what, e);
+  else snprintf(bb_why, sizeof bb_why, "%s", what);
+  if (say) fprintf(stderr, "bendbis: no GPU lane (%s): every ! runs on the CPU\n", bb_why);
+  bb_ready = 0;
+  return 0;
+}
+// is there a device: 1, and it is started; 0, none
+static int bb_gpu_init(void) {
+  if (bb_ready >= 0) return bb_ready;
+  double t = now_ms(), u;
+#define BB_PH(k) (u = now_ms(), gs_ph[k] = u - t, t = u)
+  for (int i = 0; i < BB_MAXB; i++) { bb_dblk[i] = 0; bb_dblkcap[i] = 0; }
+  // beside the binary: by the path the system has of this process's file or, where that has none (the binary run by
+  // a loader named on the command line is the loader's process), by the path it was called with
+  char p[4200]; ssize_t n = readlink("/proc/self/exe", p, 4096);
+  int fd = -1;
+  if (n > 0) { memcpy(p + n, ".gpu.fatbin", 12); fd = open(p, O_RDONLY); }
+  if (fd < 0 && rt_argv0 && strchr(rt_argv0, '/') && strlen(rt_argv0) < 4096) { strcpy(p, rt_argv0); strcat(p, ".gpu.fatbin"); fd = open(p, O_RDONLY); }
+  if (fd < 0) return bb_no("no device file beside the binary", 0, 0);
+  struct stat st;
+  void* img = fstat(fd, &st) || st.st_size < 16 ? MAP_FAILED : mmap(0, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (img == MAP_FAILED) return bb_no("the device file beside the binary could not be read", 0, 0);
+  void* h = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
+  if (!h) h = dlopen("libcuda.so", RTLD_NOW | RTLD_LOCAL);
+  if (!h) { munmap(img, (size_t)st.st_size); return bb_no("no CUDA driver here: libcuda.so.1 did not open", 0, 0); }
+  cu_init = (int (*)(unsigned))dlsym(h, "cuInit");
+  cu_dev = (int (*)(int*, int))dlsym(h, "cuDeviceGet");
+  cu_name = (int (*)(char*, int, int))dlsym(h, "cuDeviceGetName");
+  cu_ctx = (int (*)(void**, int))dlsym(h, "cuDevicePrimaryCtxRetain");
+  cu_cur = (int (*)(void*))dlsym(h, "cuCtxSetCurrent");
+  cu_limit = (int (*)(int, size_t))dlsym(h, "cuCtxSetLimit");
+  cu_sync = (int (*)(void))dlsym(h, "cuCtxSynchronize");
+  cu_load = (int (*)(void**, const void*))dlsym(h, "cuModuleLoadData");
+  cu_fn = (int (*)(void**, void*, const char*))dlsym(h, "cuModuleGetFunction");
+  cu_alloc = (int (*)(CUptr*, size_t))dlsym(h, "cuMemAlloc_v2");
+  cu_free = (int (*)(CUptr))dlsym(h, "cuMemFree_v2");
+  cu_up = (int (*)(CUptr, const void*, size_t))dlsym(h, "cuMemcpyHtoD_v2");
+  cu_down = (int (*)(void*, CUptr, size_t))dlsym(h, "cuMemcpyDtoH_v2");
+  cu_launch = (int (*)(void*, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, void*, void**, void**))dlsym(h, "cuLaunchKernel");
+  cu_err = (int (*)(int, const char**))dlsym(h, "cuGetErrorName");
+  if (!cu_init || !cu_dev || !cu_name || !cu_ctx || !cu_cur || !cu_limit || !cu_sync || !cu_load || !cu_fn || !cu_alloc || !cu_free || !cu_up || !cu_down || !cu_launch) {
+    munmap(img, (size_t)st.st_size);
+    return bb_no("the CUDA driver here (libcuda.so.1) lacks a call the lane needs", 0, 1);
+  }
+  BB_PH(0);
+  setenv("CUDA_DEVICE_MAX_CONNECTIONS", "1", 0);   // one queue to the card, as upstream's runtime asks: the lane sends it one thing at a time (kept where the environment already says)
+  int e, dev = 0;
+  // (100: the driver is here and no card is: as with no driver, not said)
+  if ((e = cu_init(0))) { munmap(img, (size_t)st.st_size); return bb_no("cuInit", e, e != 100); }
+  if ((e = cu_dev(&dev, 0))) { munmap(img, (size_t)st.st_size); return bb_no("cuDeviceGet", e, e != 100); }
+  if (cu_name(bb_name, (int)sizeof bb_name - 1, dev)) strcpy(bb_name, "a CUDA device");
+  bb_name[sizeof bb_name - 1] = 0;
+  BB_PH(1);
+  if ((e = cu_ctx(&bb_ctx, dev))) { munmap(img, (size_t)st.st_size); return bb_no("cuDevicePrimaryCtxRetain", e, 1); }
+  if ((e = cu_cur(bb_ctx))) { munmap(img, (size_t)st.st_size); return bb_no("cuCtxSetCurrent", e, 1); }
+  BB_PH(2);
+  void* mod = 0;
+  e = cu_load(&mod, img);
+  munmap(img, (size_t)st.st_size);
+  if (e) return bb_no("loading the device file beside the binary (cuModuleLoadData)", e, 1);
+  if ((e = cu_fn(&bb_kern, mod, "bb_kernel_" BB_S1(BB_KEY)))) return bb_no("the device file beside the binary is not this binary's: asking it for bb_kernel_" BB_S1(BB_KEY), e, 1);
+  BB_PH(3);
+  { const char* s = getenv("BENDBIS_GPU_STACK"); size_t sz = s ? (size_t)strtoull(s, 0, 10) : (size_t)BB_STACK; if ((e = cu_limit(0, sz))) return bb_no("a lane's stack (cuCtxSetLimit)", e, 1); }
+  BB_PH(4);
+#undef BB_PH
+  bb_ready = 1;
+  return 1;
+}
+// the card is started and this thread may call it (a context is a thread's)
+static int bb_gpu_on(void) { return bb_gpu_init() && cu_cur(bb_ctx) == 0; }
+// a `!`'s arrays to the device: 0 when all are there
+static int bb_gpu_up(uint32_t nb, void* const* host, const size_t* bytes) {
+  for (uint32_t i = 0; i < nb && i < BB_MAXB; i++) {
+    if (bytes[i] > bb_dblkcap[i]) {
+      if (bb_dblkcap[i]) { cu_free(bb_dblk[i]); bb_dblk[i] = 0; bb_dblkcap[i] = 0; }
+      if (cu_alloc(&bb_dblk[i], bytes[i])) return 7;
+      bb_dblkcap[i] = bytes[i];
+    }
+    if (cu_up(bb_dblk[i], host[i], bytes[i])) return 8;
+  }
+  return 0;
+}
+// and back: 0 when the host has every cell as the device left it
+static int bb_gpu_down(uint32_t nb, void* const* host, const size_t* bytes) {
+  for (uint32_t i = 0; i < nb && i < BB_MAXB; i++)
+    if (cu_down(host[i], bb_dblk[i], bytes[i])) return 9;
+  return 0;
+}
+// n tasks, one a lane; 0 when all are answered
+static int bb_gpu_run(uint32_t n, const uint32_t* fid, const V* args, V* res) {
+  if (n > bb_dcap) {
+    if (bb_dcap) { cu_free(bb_dfid); cu_free(bb_dargs); cu_free(bb_dres); }
+    bb_dcap = n < 16384 ? 16384 : n;
+    if (cu_alloc(&bb_dfid, (size_t)bb_dcap * sizeof(uint32_t))) { bb_dcap = 0; return 2; }
+    if (cu_alloc(&bb_dargs, (size_t)bb_dcap * BB_MAXA * sizeof(V))) { cu_free(bb_dfid); bb_dcap = 0; return 2; }
+    if (cu_alloc(&bb_dres, (size_t)bb_dcap * BB_MAXR * sizeof(V))) { cu_free(bb_dfid); cu_free(bb_dargs); bb_dcap = 0; return 2; }
+  }
+  if (cu_up(bb_dfid, fid, (size_t)n * sizeof(uint32_t))) return 3;
+  if (cu_up(bb_dargs, args, (size_t)n * BB_MAXA * sizeof(V))) return 3;
+  // the kernel's arguments, each by its address: how many tasks, where they and their answers are, the arrays' cells (gpu_tail.cu)
+  void* kp[5] = { &n, &bb_dfid, &bb_dargs, &bb_dres, bb_dblk };
+  if (cu_launch(bb_kern, (n + 255) / 256, 1, 1, 256, 1, 1, 0, 0, kp, 0)) return 4;
+  if (cu_sync()) return 5;
+  if (cu_down(res, bb_dres, (size_t)n * BB_MAXR * sizeof(V))) return 6;
+  return 0;
+}
 static void g_die(const char* what, int e) { fprintf(stderr, "bendbis: the device failed (%d) and %s\n", e, what); exit(1); }
 static V rt_bang(uint32_t fid, uint32_t n, V* a) {
   int mode = rt_gpu, z = 0;
   (void)n;
   if (mode && !atomic_compare_exchange_strong(&g_busy, &z, 1)) mode = 0;
-  if (mode) { double t0 = now_ms(); int o = g_open(); gs_init_ms += now_ms() - t0; if (!o) { mode = 0; atomic_store(&g_busy, 0); } }   // (the time to open the device's file is its start's too)
-  if (mode == 1) {
-    double t0 = now_ms(); int ok = bb_gpu_init(); gs_init_ms += now_ms() - t0;
+  if (mode == 1) {              // (the first time, this is the card's start: gs_ph has its parts)
+    double t0 = now_ms(); int ok = bb_gpu_on(); gs_init_ms += now_ms() - t0;
     if (!ok) { mode = 0; atomic_store(&g_busy, 0); }
   }
   if (!mode) { atomic_fetch_add(&gs_cpu, 1); return bb_f(fid, a); }
@@ -737,11 +852,13 @@ static V rt_bang(uint32_t fid, uint32_t n, V* a) {
     if (mode == 1) {
       int e = 0;
       if (!up && g_nblk) { double t0 = now_ms(); e = bb_gpu_up(g_nblk, bk, bb); gs_copy_ms += now_ms() - t0; up = !e; }
-      if (!e) { double t0 = now_ms(); e = bb_gpu_run(g_n, g_fid, g_args, g_res); gs_dev_ms += now_ms() - t0; }
-      if (e) {                  // the device did not run them: its code here, then, on the cells as the device left them
-        gs_fail++;
-        if (up && bb_gpu_down(g_nblk, bk, bb)) g_die("its arrays could not be read back", e);
-        up = 0; mode = 2;
+      if (!e) { double t0 = now_ms(); e = bb_gpu_run(g_n, g_fid, g_args, g_res); double d = now_ms() - t0; gs_dev_ms += d; if (!gs_runs++) gs_first_ms = d; }
+      if (e) {                  // the device did not run them: its code here, then
+        gs_fail++; mode = 2;
+        // Its copies of the arrays are as the rounds before left them, or as a part of this one did: they are not
+        // read back. The host's cells are still as the call found them (no round was run on them), so the call
+        // starts again here with no answer kept: an answer with an array in it is of the device's cells.
+        if (up) { up = 0; if (g_tcap) { memset(g_tfid, 0, (size_t)g_tcap * sizeof(uint32_t)); g_tn = 0; } continue; }
       }
     }
     if (mode == 2) { double t0 = now_ms(); bb_gpu_sim(g_n, g_fid, g_args, g_res, bk); gs_dev_ms += now_ms() - t0; }
@@ -760,10 +877,14 @@ static V rt_bang(uint32_t fid, uint32_t n, V* a) {
   return r;
 }
 static void rt_gpu_report(void) {
-  const char* what = rt_gpu == 0 ? "off" : g_so < 0 ? "none (the device's file did not open)" : rt_gpu == 2 ? "sim (the device's code, on one core here)" : gs_bangs ? bb_gpu_name() : "none";
+  char none[440]; snprintf(none, sizeof none, bb_why[0] ? "none (%s)" : "none", bb_why);
+  const char* what = rt_gpu == 0 ? "off" : rt_gpu == 2 ? "sim (the device's code, on one core here)" : bb_ready == 1 ? bb_name : none;
   fprintf(stderr, "gpu: %s; ! calls on it %llu, on the CPU %llu; rounds %llu, tasks %llu, most in a round %llu, rounds the device failed %llu; device %.3f ms, its start %.3f ms, arrays to it and back %.3f ms\n",
     what, (unsigned long long)gs_bangs, (unsigned long long)atomic_load(&gs_cpu), (unsigned long long)gs_rounds, (unsigned long long)gs_tasks,
     (unsigned long long)gs_most, (unsigned long long)gs_fail, gs_dev_ms, gs_init_ms, gs_copy_ms);
+  // where the card was started: what its start was made of, and how much of the device's time was its first round's
+  if (bb_ready == 1) fprintf(stderr, "gpu start: the device's file and the driver's library opened %.3f ms, cuInit %.3f ms, the context %.3f ms, the device's file loaded %.3f ms, a lane's stack %.3f ms; first round on the device %.3f ms\n",
+    gs_ph[0], gs_ph[1], gs_ph[2], gs_ph[3], gs_ph[4], gs_first_ms);
 }
 #endif
 
@@ -798,6 +919,7 @@ static void rt_args(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+  rt_argv0 = argc > 0 ? argv[0] : 0;
   rt_args(argc, argv);
   rt_mt = rt_threads > 1;
   rt_w = (Worker*)calloc((size_t)rt_threads, sizeof(Worker));

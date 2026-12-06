@@ -352,40 +352,62 @@ def cc(+out: String) -> IO(Unit):
     r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-o", out, out ++ ".c", "-lpthread", "-lm"])), "", 100000000, 600000))
     cc.fin(r)
 
-# The device's file is there: nvcc builds both, where there is one; else
-# clang builds the device's file for the CPU (no device in the binary:
-# `!` runs on the CPU, and --gpu sim runs the device's code here).
+# The device's file is there. clang builds the binary, with the device's
+# file in it built for the CPU (--gpu sim runs the device's code here);
+# the binary opens the driver's library itself, when a `!` first goes to
+# the lane (rt/runtime.c), so it is linked with nothing of CUDA's. (It
+# exports the loop --gpu sim runs, bb_gpu_sim: test/gpu/mockcuda.c, a
+# driver for a machine with no card, runs a launch by it.)
 def ccs(+out: String) -> IO(Unit):
   do IO<Unit>:
     pe : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_PORTABLE")
-    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-o", out, out ++ ".c", "-lpthread", "-x", "c", out ++ ".gpu.cu", "-lm"])), "", 100000000, 600000))
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-Wl,--export-dynamic-symbol=bb_gpu_sim", "-o", out, out ++ ".c", "-lpthread", "-x", "c", out ++ ".gpu.cu", "-lm", "-ldl"])), "", 100000000, 600000))
     cc.fin(r)
 
-# nvcc built the device's file, as OUT.gpu.so: clang builds the binary as
-# it does where there is no device, alone, and the binary opens
-# OUT.gpu.so (the file beside it) at the first `!` that goes to the lane
-# (rt/runtime.c, BB_GPU_SO). So what runs before that, or with --gpu off,
-# does not load CUDA's libraries and C++'s (about 1 ms at each start).
-def ccg.host(+out: String) -> IO(Unit):
-  do IO<Unit>:
-    pe : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_PORTABLE")
-    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-DBB_GPU_SO", "-o", out, out ++ ".c", "-lpthread", "-lm", "-ldl"])), "", 100000000, 600000))
-    cc.fin(r)
-
+# nvcc ran (what it said is said, and a failure ends the build), or there
+# is none: then there is no OUT.gpu.fatbin, and every `!` runs on the CPU
 def ccg.end(r: Result<&1, &1, U32 & String, U32 & (String & String)>, +out: String) -> IO(Unit):
   match r:
     case Done{x}:
       do IO<Unit>:
         cc.fin(x)
-        ccg.host(out)
+        ccs(out)
     case Fail{e}:
       ccs(out)
 
-# (--fmad=false: no multiply joined to an add on the device either)
+# Where there is nvcc it builds the device's code alone, as
+# OUT.gpu.fatbin, the file the binary loads on the card: the machine's
+# code for each family of cards since 2016 (Pascal 61, Turing 75, Ampere
+# 86, Ada 89), so the driver compiles nothing at a program's first run,
+# and CUDA's portable code (PTX, 52) for any other card, which the
+# driver compiles there. The families are compiled at once (--threads
+# 0). --fmad=false: no multiply joined to an add on the device either.
+def ccg.nvcc(r: Result<&1, &1, U32 & String, U32 & (String & String)>, +out: String) -> IO(Unit):
+  IO.bind(Result<&1, &1, U32 & String, U32 & (String & String)>, Unit,
+    Process.run("nvcc", ["--threads", "0", "-O3", "-w", "--fmad=false", "-Wno-deprecated-gpu-targets", "-fatbin",
+      "-gencode", "arch=compute_61,code=sm_61", "-gencode", "arch=compute_75,code=sm_75", "-gencode", "arch=compute_86,code=sm_86", "-gencode", "arch=compute_89,code=sm_89",
+      "-gencode", "arch=compute_52,code=compute_52", "-o", out ++ ".gpu.fatbin", out ++ ".gpu.cu"], "", 100000000, 600000),
+    r2 => ccg.end(r2, out))
+
+# (first, no file of an earlier build is left beside the binary)
 def ccg(+out: String) -> IO(Unit):
   IO.bind(Result<&1, &1, U32 & String, U32 & (String & String)>, Unit,
-    Process.run("nvcc", ["-O3", "-w", "--fmad=false", "-Wno-deprecated-gpu-targets", "-shared", "-Xcompiler", "-fPIC", "-o", out ++ ".gpu.so", out ++ ".gpu.cu"], "", 100000000, 600000),
-    r => ccg.end(r, out))
+    Process.run("rm", ["-f", out ++ ".gpu.fatbin"], "", 1000000, 60000),
+    r => ccg.nvcc(r, out))
+
+# The key of the device's source: the binary and the device's file are
+# two files, and the binary takes only the file built from the same
+# source as itself (the kernel's name has the key: rt/gpu_tail.cu,
+# rt/runtime.c). FNV-1a, 32 bits.
+def key.go(s: String, +h: U32) -> U32:
+  match s:
+    case SNil{}:
+      h
+    case SCon{Chr{x}, t}:
+      key.go(t, ((h .^. x : U32) * 16777619 : U32))
+
+def key(s: String) -> String:
+  "#define BB_KEY " ++ U32.show(key.go(s, 2166136261)) ++ "\n"
 
 def names(ks: List<&2, Nat>, +dn: List<&2, String>) -> String:
   match ks:
@@ -424,8 +446,8 @@ def build2(p: G.Plan, np: G.NPlan, rt: String, +bk: S.Book, +dn: List<&2, String
     case G.Plan{devs, pre, extra, +gpu, cpu, unfit} G.NPlan{nums, ntext}:
       do IO<Unit>:
         note(cpu, unfit, dn)
-        put(out ++ ".c", K.program(rt, bk, dn, g, k, is.io(V.eval(V.bt.of(bk), Nil{}, def.ty(List.get(&2, S.Def, bk, k))), k.of(g, "IO")), devs, pre, ntext ++ extra, nums))
-        build3(String.is_empty(gpu), gpu, out)
+        put(out ++ ".c", K.program(rt, bk, dn, g, k, is.io(V.eval(V.bt.of(bk), Nil{}, def.ty(List.get(&2, S.Def, bk, k))), k.of(g, "IO")), devs, key(gpu) ++ pre, ntext ++ extra, nums))
+        build3(String.is_empty(gpu), key(gpu) ++ gpu, out)
 
 def build(+bk: S.Book, +dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String, +home: String) -> IO(Unit):
   do IO<Unit>:
