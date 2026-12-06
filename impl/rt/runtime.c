@@ -20,6 +20,7 @@
 #include <unistd.h>
 #include <sched.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <math.h>
 
 typedef uint64_t V;
@@ -73,14 +74,20 @@ static void heap_end(void) { atomic_fetch_add(&rt_taken, H.taken); atomic_fetch_
 // Memory for the heap and for the main stack, in huge pages where the
 // kernel gives them on request (transparent huge pages, madvise): a
 // program that builds much, or recurs deep, then takes a page fault
-// every 2 MB and not every 4 KB.
+// every 2 MB and not every 4 KB. Not the 2 MB a thread uses first, of
+// its stack and of its heap (small: 1 the first 2 MB, 2 the last, 0
+// none): a program of a millisecond touches a few KB of each, and a
+// huge page asked for costs it more than all it does (calc_add on two
+// cores here, the median of 300 runs: 1.77 ms before, 1.49 now,
+// upstream's 1.42; MEASURED.md).
 #define HUGE ((size_t)1 << 21)
-static char* big_map(size_t len) {
+static char* big_map(size_t len, int small) {
   char* p = (char*)mmap(0, len + HUGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   if (p == MAP_FAILED) return 0;
   p = (char*)(((uintptr_t)p + HUGE - 1) & ~(uintptr_t)(HUGE - 1));
 #ifdef MADV_HUGEPAGE
-  madvise(p, len, MADV_HUGEPAGE);
+  if (!small) madvise(p, len, MADV_HUGEPAGE);
+  else if (len > HUGE) madvise(small == 1 ? p + HUGE : p, len - HUGE, MADV_HUGEPAGE);
 #endif
   return p;
 }
@@ -88,7 +95,7 @@ static char* big_map(size_t len) {
 static __attribute__((noinline)) N* heap_more(size_t size) {
   size_t chunk = (size_t)1 << 24;
   if (size > chunk) chunk = (size + HUGE - 1) & ~(HUGE - 1);
-  char* p = big_map(chunk);
+  char* p = big_map(chunk, H.end ? 0 : 1);   // (H.end is 0 before a thread's first chunk)
   if (!p) { fprintf(stderr, "bendbis: out of memory\n"); exit(1); }
   H.bump = p + size; H.end = p + chunk;
   return (N*)p;
@@ -335,7 +342,7 @@ static V f32_read(V s) {
 #define A_W(p) ((V*)(p)->f[2])
 #define IS32(v) (ISI(v) && (uint32_t)(v) == 1)
 static void* arr_mem(size_t bytes) {
-  void* m = bytes >= HUGE ? (void*)big_map(bytes) : aligned_alloc(64, (bytes + 63) & ~(size_t)63);
+  void* m = bytes >= HUGE ? (void*)big_map(bytes, 0) : aligned_alloc(64, (bytes + 63) & ~(size_t)63);
   if (!m) { fprintf(stderr, "bendbis: out of memory\n"); exit(1); }
   return m;
 }
@@ -928,7 +935,11 @@ static int rt_code = 0;
 static void* rt_run(void* a) { (void)a; rt_self = &rt_w[0]; rt_main(); heap_end(); atomic_store(&rt_done, 1); return 0; }
 
 static void rt_args(int argc, char** argv) {
+  // a thread a core this process may run on (taskset, a container's set: fewer than the machine's, then)
   long n = sysconf(_SC_NPROCESSORS_ONLN);
+  // (the kernel's call itself: glibc's name for it comes with others this file has its own of)
+  unsigned long cs[128]; long got = syscall(SYS_sched_getaffinity, 0, sizeof cs, cs);
+  if (got > 0) { long k = 0; for (long i = 0; i < got / (long)sizeof cs[0]; i++) k += __builtin_popcountl(cs[i]); if (k > 0 && (n <= 0 || k < n)) n = k; }
   rt_threads = n > 0 ? (int)n : 1;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--threads") && i + 1 < argc) rt_threads = atoi(argv[++i]);
@@ -957,7 +968,7 @@ int main(int argc, char** argv) {
   rt_mt = rt_threads > 1;
   rt_w = (Worker*)calloc((size_t)rt_threads, sizeof(Worker));
   pthread_attr_t at, aw; pthread_attr_init(&at);
-  { char* st = big_map((size_t)1 << 30); if (st) pthread_attr_setstack(&at, st, (size_t)1 << 30); else pthread_attr_setstacksize(&at, (size_t)1 << 30); }
+  { char* st = big_map((size_t)1 << 30, 2); if (st) pthread_attr_setstack(&at, st, (size_t)1 << 30); else pthread_attr_setstacksize(&at, (size_t)1 << 30); }
   pthread_attr_init(&aw); pthread_attr_setstacksize(&aw, (size_t)1 << 28);
   pthread_t th[1024];
   // the program starts at once, on a thread of its own stack; the other

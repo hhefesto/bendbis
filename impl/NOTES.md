@@ -472,8 +472,27 @@ two-core i3); the tables are in `MEASURED.md`.
   millisecond or two on every program that takes under 10 ms (0.003 to
   0.004 s against 0.002), which here it is not. So the second box's
   loss on ana's product was its clang 14, and the millisecond is the
-  machine or its two cores, not the libc (the same under both now).
-  Not looked into further.
+  machine or its two cores, not the libc (the same under both now):
+  the next point.
+- **The millisecond of a short program: found here, cut here, not run
+  on the box since.** On two of this machine's cores the bundle's
+  binaries lost it too (`MEASURED.md` has the table). It was the huge
+  pages the runtime asked for under the program's stack and each
+  thread's heap, which a program pays for at its first touch (and a
+  short one touches a few KB), and, where a process is given fewer
+  cores than the machine has, a thread for each of the machine's. Now
+  the first 2 MB of a stack and of a thread's heap are small pages
+  (what is past them is still asked for huge), and the threads are as
+  many as the cores the process may run on (a container's quota of
+  time is not read: `box.sh` gives `--threads` there). Left: 0.05 to
+  0.08 ms on a program that does nothing, the program's own thread and
+  the first other one. Running the program on the first thread, on the
+  big stack (swapcontext), would take the first away; it was not done:
+  the driver's calls would then come from a stack that is not the
+  thread's own, and no card is here to try that on. Waiting 20 or 60
+  microseconds before the other threads are made was tried: nothing
+  for a program that does nothing, 0.03 to 0.04 ms lost on those that
+  fork.
 - **`calc_add`** is still sent no task.
 - **What is known to be weak in the new start**: the arrays read back
   at the end of a call are written over the host's cells as they come,

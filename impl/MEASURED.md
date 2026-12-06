@@ -303,8 +303,38 @@ gives the lane no task):
 - The millisecond or two that every short program loses is bendbis's
   start on that box (here the same binary's start is under upstream's:
   0.76 ms against 1.23 ms for `bang`, `NOTES.md`). What it is was not
-  looked into; a guess is the gigabyte of stack mapped for the
-  program's thread, or the threads made at the start, on two cores.
+  looked into there. Looked into here since, on two of this machine's
+  cores (`taskset -c 0,1`), the bundle's binaries under the bundle's
+  loader, 300 runs each in turn, least and median, ms:
+
+  | | upstream | bendbis then, `--threads 2` | bendbis then, as it started | bendbis now |
+  |---|---|---|---|---|
+  | `calc_add` | 1.22, 1.42 | 1.52, 1.77 | 1.52, 2.13 | 1.29, 1.49 |
+  | `calc_walk` | 1.25, 1.46 | 1.50, 1.79 | 1.50, 2.19 | 1.30, 1.51 |
+  | `tree` 2^8 | 1.35, 1.56 | 1.48, 1.80 | 1.53, 2.36 | 1.31, 1.53 |
+  | `two` | 1.37, 1.58 | 1.53, 1.79 | 1.57, 2.82 | 1.31, 1.54 |
+  | `bang` | 1.38, 1.55 | 1.46, 1.73 | 1.48, 2.41 | 1.36, 1.52 |
+  | `collatz` 2^14 | 2.03, 2.16 | 2.13, 2.32 | 2.21, 3.26 | 1.95, 2.14 |
+  | `mix` 3^7 | 2.45, 2.68 | 2.55, 2.83 | 2.66, 3.70 | 2.38, 2.60 |
+
+  (1.2 ms of each is the run of any program: `true` under the same
+  loader.) Two things, each measured apart on `calc_add`: the huge
+  pages asked for under the stack and the heap, which a short program
+  pays for at its first touch of each (the median 2.6 ms with them,
+  1.7 without, there with 16 threads on the 2 cores), and a thread
+  made for every core of the machine where the process is given two
+  (with one thread and no huge page asked for: upstream's time). Now
+  the 2 MB a thread uses first of its stack and of its heap are in
+  small pages, and the threads are as many as the cores the process
+  may run on (`rt/runtime.c`, `big_map`, `rt_args`). What is left
+  over upstream on a program that does nothing, 0.05 to 0.08 ms here,
+  is the program's own thread and the other core's (upstream makes
+  none until it forks); on every core of this machine the same
+  binaries: `calc_add` 0.81, 0.91 against upstream's 0.74, 0.81, the
+  six others under upstream's least time by 0.3 to 0.7 ms. Longer programs (the
+  bundle's `tree` to 2^24, `collatz` to 2^22, `gemmf` 512, `mix`
+  3^10) are not slower than they were, on one core or on all. Not run
+  on the box.
 - GPU: for a small program bendbis's lane takes 0.059 to 0.079 s and
   upstream's 0.069 to 0.082 s; bendbis is under on 20 rows, by 3 to
   24% on the small ones and by up to 12 times where there is work
