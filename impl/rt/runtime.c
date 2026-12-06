@@ -346,7 +346,17 @@ static void* arr_mem(size_t bytes) {
   if (!m) { fprintf(stderr, "bendbis: out of memory\n"); exit(1); }
   return m;
 }
-static void arr_unmem(void* m, size_t bytes) { if (bytes >= HUGE) munmap(m, bytes); else free(m); }
+#ifdef BB_GPU
+static _Atomic int g_nkeep;     // the arrays the device keeps cells of (The device, below)
+static void bb_forget(void* m);
+#endif
+static void arr_unmem(void* m, size_t bytes) {
+  if (bytes < HUGE) { free(m); return; }
+#ifdef BB_GPU
+  if (unlikely(atomic_load_explicit(&g_nkeep, memory_order_relaxed))) bb_forget(m);
+#endif
+  munmap(m, bytes);
+}
 static V arr_new(V d, V v) {
   uint64_t dep = NUM(d);
   if (dep > 31) { fprintf(stderr, "bendbis: an Array of depth %llu\n", (unsigned long long)dep); exit(1); }
@@ -571,12 +581,25 @@ static _Atomic int g_busy = 0;
 // times a common one's): g_hd has three numbers a task, its def, where its arguments' words start in g_args and
 // where its answer's start in g_res.
 static uint32_t g_n = 0, g_cap = 0;
-static uint32_t* g_hd = 0; static V* g_args = 0; static V* g_res = 0;
-static uint32_t g_an = 0, g_acap = 0, g_rn = 0, g_rcap = 0;   // words
-// the answers so far: a table by task, open, a power of two wide; a task's words are in g_tw, its arguments', then its answer's
-typedef struct GT { uint32_t fid, off, na, nr; } GT;   // fid: 0 where the slot is free, else 1 + the task's def
-static uint32_t g_tcap = 0, g_tn = 0;
-static GT* g_t = 0; static V* g_tw = 0; static uint32_t g_twn = 0, g_twcap = 0;
+static uint32_t* g_hd = 0; static V* g_res = 0;
+static uint32_t g_an = 0, g_rn = 0, g_rcap = 0;   // words
+#define g_args (g_tw + g_twn)   // (a round's arguments are written where they are kept: after the answers so far, below)
+// The answers so far, in the order they came (g_rec): a task's def, where its arguments' words are in g_tw, how many,
+// and where its answer's are (a round's arguments' words are written there as the expansion meets its tasks, and
+// its answers' copied after them when it has been run).
+typedef struct GT { uint32_t fid, off, na, ro; } GT;
+static GT* g_rec = 0; static uint32_t g_nrec = 0, g_reccap = 0;
+static V* g_tw = 0; static uint32_t g_twn = 0, g_twcap = 0;
+// An answer is found by its place first: an expansion asks for what the one before it asked for, in that order, with
+// more in between (what a task that had no answer then leads to now). g_was: what the expansion before asked for,
+// each its place in g_rec (a task of its round: the place its answer then took); g_wc: the next of them not met yet;
+// g_now: this expansion's.
+static uint32_t* g_was = 0; static uint32_t g_wasn = 0, g_wascap = 0, g_wc = 0;
+static uint32_t* g_now = 0; static uint32_t g_nown = 0, g_nowcap = 0;
+// Then by its words: a table, open, a power of two wide (a slot: 0 free, else 1 + the answer's place in g_rec). It
+// has the first g_tdone answers: it is brought up to date when it is asked, so a `!` whose expansions each ask for
+// what the one before asked (a matrix product's) hashes nothing.
+static uint32_t* g_t = 0; static uint32_t g_tcap = 0, g_tdone = 0;
 static _Atomic uint64_t gs_cpu = 0;
 static uint64_t gs_bangs = 0, gs_rounds = 0, gs_tasks = 0, gs_most = 0, gs_fail = 0;
 static double gs_dev_ms = 0, gs_init_ms = 0, gs_copy_ms = 0, gs_first_ms = 0, gs_x_ms = 0, gs_put_ms = 0;
@@ -603,43 +626,82 @@ static uint64_t g_hash(uint32_t fid, const V* a, uint32_t na) {
   return h;
 }
 // (a def's tasks all have its type's words: na is the same where fid is)
-static int g_same(uint32_t i, uint32_t fid, const V* a, uint32_t na) {
-  return g_t[i].fid == fid + 1 && !memcmp(g_tw + g_t[i].off, a, na * sizeof(V));
+static inline int g_same(uint32_t r, uint32_t fid, const V* a, uint32_t na) {
+  return g_rec[r].fid == fid && !memcmp(g_tw + g_rec[r].off, a, na * sizeof(V));
 }
-static void g_grow(void) {
-  uint32_t oc = g_tcap; GT* o = g_t;
-  g_tcap = oc ? oc * 2 : 1u << 12;
-  g_t = (GT*)g_alloc(0, (size_t)g_tcap * sizeof(GT));
-  memset(g_t, 0, (size_t)g_tcap * sizeof(GT));
-  for (uint32_t i = 0; i < oc; i++) if (o[i].fid) {
-    uint32_t j = (uint32_t)g_hash(o[i].fid - 1, g_tw + o[i].off, o[i].na) & (g_tcap - 1);
-    while (g_t[j].fid) j = (j + 1) & (g_tcap - 1);
-    g_t[j] = o[i];
+// no answer is kept (a `!` starts, or starts again)
+static void g_none(void) {
+  if (g_tdone) memset(g_t, 0, (size_t)g_tcap * sizeof(uint32_t));
+  g_tdone = 0; g_nrec = 0; g_twn = 0; g_wasn = 0; g_wc = 0; g_nown = 0;
+}
+// the table has every answer (of two with the same words, the first)
+static __attribute__((noinline)) void g_sync(void) {
+  if (2 * ((uint64_t)g_nrec + 1) > g_tcap) {
+    uint64_t c = g_tcap ? g_tcap : 1u << 12;
+    while (2 * ((uint64_t)g_nrec + 1) > c) c *= 2;
+    if (c > 0x80000000ull) g_over();
+    free(g_t); g_tcap = (uint32_t)c;
+    g_t = (uint32_t*)g_alloc(0, (size_t)g_tcap * sizeof(uint32_t));
+    memset(g_t, 0, (size_t)g_tcap * sizeof(uint32_t));
+    g_tdone = 0;
   }
-  free(o);
+  for (; g_tdone < g_nrec; g_tdone++) {
+    const GT* t = g_rec + g_tdone;
+    uint32_t i = (uint32_t)g_hash(t->fid, g_tw + t->off, t->na) & (g_tcap - 1);
+    while (g_t[i] && !g_same(g_t[i] - 1, t->fid, g_tw + t->off, t->na)) i = (i + 1) & (g_tcap - 1);
+    if (!g_t[i]) g_t[i] = g_tdone + 1;
+  }
 }
-static void g_put(uint32_t fid, const V* a, uint32_t na, const V* res, uint32_t nr) {
-  if (2 * (g_tn + 1) > g_tcap) g_grow();
-  uint32_t i = (uint32_t)g_hash(fid, a, na) & (g_tcap - 1);
-  while (g_t[i].fid) { if (g_same(i, fid, a, na)) return; i = (i + 1) & (g_tcap - 1); }
-  g_twcap = g_room(&g_tw, g_twcap, g_twn, na + nr);
-  g_t[i] = (GT){ fid + 1, g_twn, na, nr }; g_tn++;
-  memcpy(g_tw + g_twn, a, na * sizeof(V));
-  memcpy(g_tw + g_twn + na, res, nr * sizeof(V));
-  g_twn += na + nr;
+// a round's answers kept: their words copied after its tasks', each task's places noted
+static void g_keep_round(void) {
+  if ((uint64_t)g_twn + g_an + g_rn > 0xFFFFFFFFull || (uint64_t)g_nrec + g_n > 0x7FFFFFFFull) g_over();
+  g_twcap = g_room(&g_tw, g_twcap, g_twn + g_an, g_rn);
+  memcpy(g_tw + g_twn + g_an, g_res, (size_t)g_rn * sizeof(V));
+  if ((uint64_t)g_nrec + g_n > g_reccap) {
+    uint64_t c = g_reccap ? g_reccap : 1u << 12;
+    while ((uint64_t)g_nrec + g_n > c) c *= 2;
+    g_reccap = (uint32_t)c; g_rec = (GT*)g_alloc(g_rec, (size_t)g_reccap * sizeof(GT));
+  }
+  for (uint32_t i = 0; i < g_n; i++) {      // (a task's words end where the next one's start)
+    const uint32_t* h = g_hd + (size_t)i * 3;
+    uint32_t ae = i + 1 < g_n ? h[4] : g_an;
+    g_rec[g_nrec + i] = (GT){ h[0], g_twn + h[1], ae - h[1], g_twn + g_an + h[2] };
+  }
+  g_nrec += g_n; g_twn += g_an + g_rn;
+}
+// this expansion asked for the answer at r
+static inline void g_note(uint32_t r) {
+  if (unlikely(g_nown == g_nowcap)) {
+    if (g_nowcap > 0x40000000u) g_over();
+    g_nowcap = g_nowcap ? g_nowcap * 2 : 1u << 12; g_now = (uint32_t*)g_alloc(g_now, (size_t)g_nowcap * sizeof(uint32_t));
+  }
+  g_now[g_nown++] = r;
+}
+// an expansion is over: what it asked for is what the next one is expected to ask for
+static void g_turn(void) {
+  uint32_t* p = g_was; uint32_t c = g_wascap;
+  g_was = g_now; g_wasn = g_nown; g_wascap = g_nowcap; g_wc = 0;
+  g_now = p; g_nowcap = c; g_nown = 0;
 }
 // a task met by the expansion (a: its na words; its answer has nr): its
 // answer's words if it has one, else 0, and it is one of this round's
 static const V* bb_task(uint32_t fid, const V* a, uint32_t na, uint32_t nr) {
-  if (g_tcap) {
-    uint32_t i = (uint32_t)g_hash(fid, a, na) & (g_tcap - 1);
-    while (g_t[i].fid) { if (g_same(i, fid, a, na)) return g_tw + g_t[i].off + na; i = (i + 1) & (g_tcap - 1); }
+  if (g_wc < g_wasn) {          // by its place: what the expansion before asked for next
+    uint32_t r = g_was[g_wc];
+    if (g_same(r, fid, a, na)) { g_wc++; g_note(r); return g_tw + g_rec[r].ro; }
   }
+  if (g_nrec) {                 // by its words
+    if (g_tdone < g_nrec) g_sync();
+    uint32_t i = (uint32_t)g_hash(fid, a, na) & (g_tcap - 1);
+    while (g_t[i]) { if (g_same(g_t[i] - 1, fid, a, na)) { g_note(g_t[i] - 1); return g_tw + g_rec[g_t[i] - 1].ro; } i = (i + 1) & (g_tcap - 1); }
+  }
+  g_note(g_nrec + g_n);         // (where its answer will be, once the round is run)
   if (g_n >= g_cap) {
     g_cap = g_cap ? g_cap * 2 : 1u << 12;
     g_hd = (uint32_t*)g_alloc(g_hd, (size_t)g_cap * 3 * sizeof(uint32_t));
   }
-  g_acap = g_room(&g_args, g_acap, g_an, na);
+  if ((uint64_t)g_twn + g_an + na > 0xFFFFFFFFull) g_over();
+  g_twcap = g_room(&g_tw, g_twcap, g_twn + g_an, na);
   if ((uint64_t)g_rn + nr > 0xFFFFFFFFull) g_over();
   uint32_t* h = g_hd + (size_t)g_n * 3;
   h[0] = fid; h[1] = g_an; h[2] = g_rn;
@@ -731,6 +793,8 @@ static int (*cu_up)(CUptr, const void*, size_t);
 static int (*cu_down)(void*, CUptr, size_t);
 static int (*cu_launch)(void*, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, void*, void**, void**);
 static int (*cu_err)(int, const char**);
+static int (*cu_dd)(CUptr, CUptr, size_t);   // (the device to the device: for the arrays it keeps, below)
+static int bb_keep_on = 1;      // it keeps the big arrays (BENDBIS_GPU_KEEP=0: none; fresh: 2, and what is read back goes into fresh pages)
 static int bb_ready = -1;       // -1 not asked yet; 1 the card is started; 0 there is none (asked under g_busy: one thread at a time)
 static char bb_name[256] = "none";
 static char bb_why[400] = "";   // why there is none
@@ -750,7 +814,7 @@ static int bb_no(const char* what, int e, int say) {
   return 0;
 }
 // is there a device: 1, and it is started; 0, none
-static int bb_gpu_init(void) {
+static int bb_gpu_init0(void) {
   if (bb_ready >= 0) return bb_ready;
   double t = now_ms(), u;
 #define BB_PH(k) (u = now_ms(), gs_ph[k] = u - t, t = u)
@@ -784,6 +848,8 @@ static int bb_gpu_init(void) {
   cu_down = (int (*)(void*, CUptr, size_t))dlsym(h, "cuMemcpyDtoH_v2");
   cu_launch = (int (*)(void*, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, void*, void**, void**))dlsym(h, "cuLaunchKernel");
   cu_err = (int (*)(int, const char**))dlsym(h, "cuGetErrorName");
+  cu_dd = (int (*)(CUptr, CUptr, size_t))dlsym(h, "cuMemcpyDtoD_v2");   // (without it no array is kept)
+  { const char* s = getenv("BENDBIS_GPU_KEEP"); if (s && !strcmp(s, "0")) bb_keep_on = 0; else if (s && !strcmp(s, "fresh")) bb_keep_on = 2; }
   if (!cu_init || !cu_dev || !cu_name || !cu_ctx || !cu_cur || !cu_limit || !cu_sync || !cu_load || !cu_fn || !cu_alloc || !cu_free || !cu_up || !cu_down || !cu_launch) {
     munmap(img, (size_t)st.st_size);
     return bb_no("the CUDA driver here (libcuda.so.1) lacks a call the lane needs", 0, 1);
@@ -812,25 +878,248 @@ static int bb_gpu_init(void) {
   bb_ready = 1;
   return 1;
 }
+// One thread starts the card, once: the first `!` the lane takes or, where
+// the binary has a device file beside it, a thread made when the program
+// starts (bb_early_start). The card's start is tens of milliseconds of
+// the driver's; what the program does before its first `!` (ana's product
+// fills its matrices) then goes on meanwhile, and the first `!` waits for
+// what is left of the start. A program that ends without a `!` waits for
+// it too (the driver is not left in the middle of its start).
+// BENDBIS_GPU_EARLY=0: the card is started at the first `!` only.
+static pthread_mutex_t bb_init_mu = PTHREAD_MUTEX_INITIALIZER;
+static double gs_start_ms = 0;  // what the start took, on the thread that made it
+static int bb_gpu_init(void) {
+  pthread_mutex_lock(&bb_init_mu);
+  if (bb_ready < 0) { double t0 = now_ms(); bb_gpu_init0(); gs_start_ms = now_ms() - t0; }
+  pthread_mutex_unlock(&bb_init_mu);
+  return bb_ready;
+}
+static pthread_t bb_early_th; static int bb_early = 0;
+static void* bb_early_fn(void* a) { (void)a; bb_gpu_init(); return 0; }
+static void bb_early_start(void) {
+  const char* s = getenv("BENDBIS_GPU_EARLY");
+  if (rt_gpu != 1 || (s && !strcmp(s, "0"))) return;
+  // (the device file is looked for where bb_gpu_init0 looks for it)
+  char p[4200]; ssize_t n = readlink("/proc/self/exe", p, 4096); int there = 0;
+  if (n > 0) { memcpy(p + n, ".gpu.fatbin", 12); there = !access(p, R_OK); }
+  if (!there && rt_argv0 && strchr(rt_argv0, '/') && strlen(rt_argv0) < 4096) { strcpy(p, rt_argv0); strcat(p, ".gpu.fatbin"); there = !access(p, R_OK); }
+  if (!there) return;
+  setenv("CUDA_DEVICE_MAX_CONNECTIONS", "1", 0);   // (here, while this is the only thread: bb_gpu_init0 says why)
+  bb_early = !pthread_create(&bb_early_th, 0, bb_early_fn, 0);
+}
+static void bb_early_end(void) { if (bb_early) { pthread_join(bb_early_th, 0); bb_early = 0; } }
 // the card is started and this thread may call it (a context is a thread's)
 static int bb_gpu_on(void) { return bb_gpu_init() && cu_cur(bb_ctx) == 0; }
-// a `!`'s arrays to the device: 0 when all are there
-static int bb_gpu_up(uint32_t nb, void* const* host, const size_t* bytes) {
-  for (uint32_t i = 0; i < nb && i < BB_MAXB; i++) {
-    if (bytes[i] > bb_dblkcap[i]) {
-      if (bb_dblkcap[i]) { cu_free(bb_dblk[i]); bb_dblk[i] = 0; bb_dblkcap[i] = 0; }
-      if (cu_alloc(&bb_dblk[i], bytes[i])) return 7;
-      bb_dblkcap[i] = bytes[i];
+static void g_die(const char* what, int e) { fprintf(stderr, "bendbis: the device failed (%d) and %s\n", e, what); exit(1); }
+// Arrays the device keeps. An array of 2 MB or more (its cells are a
+// map of whole huge pages: arr_mem) is not copied to the device and back
+// at each `!`: the device keeps its copy from one `!` to the next, and
+// the host reads back a part when it first touches it. The array is cut
+// in chunks of 2 MB. A chunk is the host's (its cells here are the
+// array's; the device's copy of it is not known to be) or the device's
+// (the cells are there; the host's pages of it are closed, PROT_NONE). A
+// `!` sends the host's chunks at its first round and, when it is over,
+// closes every chunk: all the cells are then the device's. A touch of a
+// closed page here is a fault (SIGSEGV), whatever code touches it:
+// the handler reads the chunk back into fresh pages and puts them in the
+// closed ones' place in one step (mremap), so another thread sees the
+// chunk closed or whole, and the touch is made again. Nothing is asked
+// of the code that reads an array; a program whose arrays are small, or
+// that has no `!` on the device, never comes here.
+//   A round that fails is made up for as before (the call starts again
+// here, on the cells as it found them), so what the device alone had
+// when the call started is first copied on the device itself (a second
+// block as big as the array, kept while the array is), and read back
+// from there if a round fails. Where the device has no room for the
+// second block the chunks are read back before the call instead.
+// BENDBIS_GPU_KEEP=0: no array is kept (each is copied whole to the
+// device at a call's first round and back at its end, as a small one is);
+// =fresh: what is read back goes into fresh pages (as on a kernel before
+// 5.7: bb_home).
+#include <signal.h>
+#define BB_CH HUGE
+#define BB_MAXK 64              // the arrays the device keeps at a time (one more is copied each call)
+typedef struct BKeep { char* m; size_t bytes; CUptr d, snap; uint8_t* st; uint8_t* st0; } BKeep;   // st: a chunk is the device's; st0: it was when the call under way started
+static BKeep g_keep[BB_MAXK];
+static _Atomic int g_klock = 0;
+static __thread int g_kmine = 0;   // this thread has the lock (a fault it takes then is no array's)
+static BKeep* g_kp[BB_MAXB];    // the call's arrays the device keeps (0: one copied there and back)
+static CUptr g_dv[BB_MAXB];     // where each one's cells are on the device
+static uint64_t gs_kept = 0, gs_sent = 0, gs_back = 0, gs_touch = 0;   // arrays kept; bytes sent to the device; bytes read back; chunks read back at a touch
+static double gs_touch_ms = 0;
+static struct sigaction bb_segv_was;
+static inline void klock(void) { int z = 0; while (!atomic_compare_exchange_weak_explicit(&g_klock, &z, 1, memory_order_acquire, memory_order_relaxed)) { z = 0; __builtin_ia32_pause(); } g_kmine = 1; }
+static inline void kunlock(void) { g_kmine = 0; atomic_store_explicit(&g_klock, 0, memory_order_release); }
+static BKeep* keep_of(const char* a) {
+  for (int i = 0; i < BB_MAXK; i++) if (g_keep[i].m && a >= g_keep[i].m && a < g_keep[i].m + g_keep[i].bytes) return &g_keep[i];
+  return 0;
+}
+// chunk c of k read back from `from` (the device's copy, or the second block) into the host's cells: 0 when it is the host's
+static char* keep_map(int prot) {     // 2 MB at an address of a huge page's
+  char* t = (char*)mmap(0, 2 * BB_CH, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (t == MAP_FAILED) return 0;
+  char* u = (char*)(((uintptr_t)t + BB_CH - 1) & ~(uintptr_t)(BB_CH - 1));
+  if (u > t) munmap(t, (size_t)(u - t));
+  munmap(u + BB_CH, (size_t)(t + BB_CH - u));
+  return u;
+}
+static int bb_home(BKeep* k, size_t c, CUptr from) {
+  static char* sc = 0; static int move = 1;
+  char* at = k->m + c * BB_CH;
+  if (bb_keep_on == 2) move = 0;
+  if (!k->st[c] && mprotect(at, BB_CH, PROT_NONE)) return 10;   // (an open chunk written over, after a round failed: closed while it is)
+  // By the chunk's own pages (they are there, closed; a fresh page costs a fault and is zeroed first: 1.0 to 1.6 ms
+  // a chunk here against 0.2): moved to an address kept for it (mremap with MREMAP_MAYMOVE | MREMAP_FIXED |
+  // MREMAP_DONTUNMAP, by the kernel's call: the chunk's own address stays mapped, closed, with no page), opened,
+  // written, moved back.
+  if (move && !sc) sc = keep_map(PROT_NONE);
+  if (move && sc) {
+    if ((void*)syscall(SYS_mremap, at, BB_CH, BB_CH, 7, sc) == MAP_FAILED) move = 0;   // (a kernel before 5.7 has no MREMAP_DONTUNMAP)
+    else if (!mprotect(sc, BB_CH, PROT_READ | PROT_WRITE)) {
+      if (cu_down(sc, from + c * BB_CH, BB_CH)) return 9;
+      if ((void*)syscall(SYS_mremap, sc, BB_CH, BB_CH, 7, at) != MAP_FAILED) { k->st[c] = 0; gs_back += BB_CH; return 0; }
     }
-    if (cu_up(bb_dblk[i], host[i], bytes[i])) return 8;
+  }
+  // or into fresh pages, put in the closed ones' place (MREMAP_MAYMOVE | MREMAP_FIXED)
+  char* u = keep_map(PROT_READ | PROT_WRITE);
+  if (!u) return 10;
+#ifdef MADV_HUGEPAGE
+  madvise(u, BB_CH, MADV_HUGEPAGE);
+#endif
+  int e = cu_down(u, from + c * BB_CH, BB_CH);
+  if (e || (void*)syscall(SYS_mremap, u, BB_CH, BB_CH, 3, at) == MAP_FAILED) { munmap(u, BB_CH); return e ? 9 : 10; }
+  k->st[c] = 0; gs_back += BB_CH;
+  return 0;
+}
+// a touch of a closed page
+static void bb_segv(int sig, siginfo_t* si, void* uc) {
+  (void)sig; (void)uc;
+  if (!g_kmine && bb_ready == 1) {
+    char* a = (char*)si->si_addr;
+    klock();
+    BKeep* k = keep_of(a);
+    if (k) {
+      size_t c = (size_t)(a - k->m) / BB_CH; int e = 0;
+      if (k->st[c]) { double t0 = now_ms(); e = cu_cur(bb_ctx); if (!e) e = bb_home(k, c, k->d); gs_touch++; gs_touch_ms += now_ms() - t0; }
+      kunlock();
+      if (e) g_die("its arrays could not be read back", e);
+      return;                   // (the chunk is the host's: the touch is made again)
+    }
+    kunlock();
+  }
+  sigaction(SIGSEGV, &bb_segv_was, 0);   // no array's: what it would have been, when the touch is made again
+}
+// m is an array the device keeps from now on (the lock is held): 0 where it has no room, or there are BB_MAXK
+static BKeep* keep_new(char* m, size_t bytes) {
+  static int handler = 0;
+  int i = 0;
+  while (i < BB_MAXK && g_keep[i].m) i++;
+  if (i == BB_MAXK) return 0;
+  if (!handler) {
+    struct sigaction sa; memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = bb_segv; sa.sa_flags = SA_SIGINFO; sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGSEGV, &sa, &bb_segv_was)) return 0;
+    handler = 1;
+  }
+  BKeep* k = &g_keep[i]; size_t nc = bytes / BB_CH;
+  uint8_t* st = (uint8_t*)calloc(2, nc);
+  if (!st) return 0;
+  CUptr d = 0;
+  if (cu_alloc(&d, bytes)) { free(st); return 0; }
+  k->bytes = bytes; k->d = d; k->snap = 0; k->st = st; k->st0 = st + nc; k->m = m;
+  atomic_fetch_add(&g_nkeep, 1); gs_kept++;
+  return k;
+}
+// an array's cells are let go (arr_unmem): what the device kept of it too
+static void bb_forget(void* m) {
+  klock();
+  BKeep* k = keep_of((const char*)m);
+  if (k && k->m == (char*)m) {
+    CUptr d = k->d, s = k->snap;
+    free(k->st); memset(k, 0, sizeof *k); atomic_fetch_sub(&g_nkeep, 1);
+    if (cu_cur(bb_ctx) == 0) { cu_free(d); if (s) cu_free(s); }
+  }
+  kunlock();
+}
+// what f does (0: done) to each run of k's chunks whose st is `is`, given where the run starts and how long it is
+static int keep_runs(BKeep* k, const uint8_t* st, int is, int (*f)(BKeep*, size_t, size_t)) {
+  size_t nc = k->bytes / BB_CH;
+  for (size_t c = 0; c < nc; ) {
+    if (!st[c] != !is) { c++; continue; }
+    size_t b = c; while (c < nc && !st[c] == !is) c++;
+    int e = f(k, b * BB_CH, (c - b) * BB_CH);
+    if (e) return e;
   }
   return 0;
 }
-// and back: 0 when the host has every cell as the device left it
-static int bb_gpu_down(uint32_t nb, void* const* host, const size_t* bytes) {
-  for (uint32_t i = 0; i < nb && i < BB_MAXB; i++)
-    if (cu_down(host[i], bb_dblk[i], bytes[i])) return 9;
+static int keep_send(BKeep* k, size_t off, size_t len) { gs_sent += len; return cu_up(k->d + off, k->m + off, len) ? 8 : 0; }
+static int keep_snap(BKeep* k, size_t off, size_t len) { return cu_dd(k->snap + off, k->d + off, len) ? 11 : 0; }
+// a run of the host's chunks is the device's from now on; where its pages can not be closed it is read back instead and stays the host's
+static int keep_close(BKeep* k, size_t off, size_t len) {
+  if (mprotect(k->m + off, len, PROT_NONE)) { gs_back += len; return cu_down(k->m + off, k->d + off, len) ? 9 : 0; }
+  memset(k->st + off / BB_CH, 1, len / BB_CH);
   return 0;
+}
+// a `!`'s arrays to the device: 0 when all are there
+static int bb_gpu_up(uint32_t nb, void* const* host, const size_t* bytes) {
+  int e = 0;
+  klock();
+  for (uint32_t i = 0; i < nb && i < BB_MAXB && !e; i++) {
+    BKeep* k = 0;
+    if (bb_keep_on && cu_dd && bytes[i] >= BB_CH && !(bytes[i] & (BB_CH - 1)) && !((uintptr_t)host[i] & (BB_CH - 1))) {
+      k = keep_of((const char*)host[i]);
+      if (!k) k = keep_new((char*)host[i], bytes[i]);
+      else if (k->m != (char*)host[i] || k->bytes != bytes[i]) { e = 12; break; }   // (what is kept there is no array of this call: not met)
+    }
+    if (!k) {                   // copied whole, to a block that is its place's among a call's arrays
+      if (bytes[i] > bb_dblkcap[i]) {
+        if (bb_dblkcap[i]) { cu_free(bb_dblk[i]); bb_dblk[i] = 0; bb_dblkcap[i] = 0; }
+        if (cu_alloc(&bb_dblk[i], bytes[i])) { e = 7; break; }
+        bb_dblkcap[i] = bytes[i];
+      }
+      g_dv[i] = bb_dblk[i]; gs_sent += bytes[i];
+      if (cu_up(bb_dblk[i], host[i], bytes[i])) e = 8;
+      continue;
+    }
+    size_t nc = k->bytes / BB_CH; int any = 0;
+    memcpy(k->st0, k->st, nc);
+    g_kp[i] = k; g_dv[i] = k->d;
+    for (size_t c = 0; c < nc; c++) any |= k->st[c];
+    if (any) {                  // what the device alone has, kept as the call found it
+      if (!k->snap && cu_alloc(&k->snap, k->bytes)) k->snap = 0;
+      if (k->snap) e = keep_runs(k, k->st, 1, keep_snap);
+      else for (size_t c = 0; c < nc && !e; c++) if (k->st[c]) { e = bb_home(k, c, k->d); if (!e) k->st0[c] = 0; }
+    }
+    if (!e) e = keep_runs(k, k->st, 0, keep_send);
+  }
+  kunlock();
+  return e;
+}
+// and back: 0 when the host has every cell as the device left it, or will at its first touch
+static int bb_gpu_down(uint32_t nb, void* const* host, const size_t* bytes) {
+  int e = 0;
+  for (uint32_t i = 0; i < nb && i < BB_MAXB; i++)
+    if (!g_kp[i]) { gs_back += bytes[i]; if (cu_down(host[i], bb_dblk[i], bytes[i])) return 9; }
+  klock();
+  for (uint32_t i = 0; i < nb && i < BB_MAXB && !e; i++) if (g_kp[i]) e = keep_runs(g_kp[i], g_kp[i]->st, 0, keep_close);
+  kunlock();
+  return e;
+}
+// A round failed. The host's cells of the arrays the device keeps are again as the call found them: a chunk the
+// device had then is read back, from the second block where rounds were run (ran), else from the device's copy,
+// which no round touched. Every chunk is then the host's.
+static void bb_keep_back(int ran) {
+  int e = 0;
+  klock();
+  for (uint32_t i = 0; i < BB_MAXB && !e; i++) {
+    BKeep* k = g_kp[i];
+    if (!k) continue;
+    size_t nc = k->bytes / BB_CH;
+    for (size_t c = 0; c < nc && !e; c++) if (k->st0[c] && (ran || k->st[c])) e = bb_home(k, c, ran ? k->snap : k->d);
+    g_kp[i] = 0;
+  }
+  kunlock();
+  if (e) g_die("its arrays could not be read back", e);
 }
 // room on the device for `need` bytes at *p (it has *cap): 0 when it is there
 static int bb_droom(CUptr* p, size_t* cap, size_t need) {
@@ -848,13 +1137,12 @@ static int bb_gpu_run(uint32_t n, const uint32_t* hd, const V* args, uint32_t an
   if (cu_up(bb_dhd, hd, (size_t)n * 3 * sizeof(uint32_t))) return 3;
   if (an && cu_up(bb_dargs, args, (size_t)an * sizeof(V))) return 3;
   // the kernel's arguments, each by its address: how many tasks, where they and their answers are, the arrays' cells (gpu_tail.cu)
-  void* kp[5] = { &n, &bb_dhd, &bb_dargs, &bb_dres, bb_dblk };
+  void* kp[5] = { &n, &bb_dhd, &bb_dargs, &bb_dres, g_dv };
   if (cu_launch(bb_kern, (n + 255) / 256, 1, 1, 256, 1, 1, 0, 0, kp, 0)) return 4;
   if (cu_sync()) return 5;
   if (rn && cu_down(res, bb_dres, (size_t)rn * sizeof(V))) return 6;
   return 0;
 }
-static void g_die(const char* what, int e) { fprintf(stderr, "bendbis: the device failed (%d) and %s\n", e, what); exit(1); }
 static V rt_bang(uint32_t fid, uint32_t n, V* a) {
   int mode = rt_gpu, z = 0;
   (void)n;
@@ -865,9 +1153,9 @@ static V rt_bang(uint32_t fid, uint32_t n, V* a) {
   }
   if (!mode) { atomic_fetch_add(&gs_cpu, 1); return bb_f(fid, a); }
   gs_bangs++;
-  if (g_tn) { memset(g_t, 0, (size_t)g_tcap * sizeof(GT)); g_tn = 0; }
-  g_twn = 0;
+  g_none();
   g_nblk = 0;
+  for (uint32_t i = 0; i < BB_MAXB; i++) { g_kp[i] = 0; g_dv[i] = 0; }
   V w[BB_MAXA], rw[BB_MAXR];
   memset(w, 0, sizeof w); memset(rw, 0, sizeof rw);
   bb_in(fid, a, w);             // the call's words taken apart: from here on it is the lane's
@@ -877,7 +1165,7 @@ static V rt_bang(uint32_t fid, uint32_t n, V* a) {
   int up = 0;                   // the arrays' cells are on the device
   for (;;) {
     g_n = 0; g_an = 0; g_rn = 0; g_width = 1; g_pend = 0;
-    double tx = now_ms(); bb_x(fid, w, rw); gs_x_ms += now_ms() - tx;
+    double tx = now_ms(); bb_x(fid, w, rw); g_turn(); gs_x_ms += now_ms() - tx;
     if (!g_pend) break;
     if (!g_n) { fprintf(stderr, "bendbis: a ! call waits for no task\n"); exit(1); }
     g_rcap = g_room(&g_res, g_rcap, 0, g_rn);
@@ -888,19 +1176,17 @@ static V rt_bang(uint32_t fid, uint32_t n, V* a) {
       if (e) {                  // the device did not run them: its code here, then
         gs_fail++; mode = 2;
         // Its copies of the arrays are as the rounds before left them, or as a part of this one did: they are not
-        // read back. The host's cells are still as the call found them (no round was run on them), so the call
+        // read back. The host's cells are still as the call found them (no round was run on them; what the device
+        // alone had of an array it keeps comes back as the call found it: bb_keep_back), so the call
         // starts again here with no answer kept: an answer with an array in it is of the device's cells.
-        if (up) { up = 0; if (g_tn) { memset(g_t, 0, (size_t)g_tcap * sizeof(GT)); g_tn = 0; } g_twn = 0; continue; }
+        { double t0 = now_ms(); bb_keep_back(up); gs_copy_ms += now_ms() - t0; }
+        if (up) { up = 0; g_none(); continue; }
       }
     }
     if (mode == 2) { double t0 = now_ms(); bb_gpu_sim(g_n, g_hd, g_args, g_res, bk); gs_dev_ms += now_ms() - t0; }
     gs_rounds++; gs_tasks += g_n; if (g_n > gs_most) gs_most = g_n; gs_wa += g_an; gs_wr += g_rn;
     double tp = now_ms();
-    for (uint32_t i = 0; i < g_n; i++) {      // each answer kept by its task (a task's words end where the next one's start)
-      const uint32_t* h = g_hd + (size_t)i * 3;
-      uint32_t ae = i + 1 < g_n ? h[4] : g_an, re = i + 1 < g_n ? h[5] : g_rn;
-      g_put(h[0], g_args + h[1], ae - h[1], g_res + h[2], re - h[2]);
-    }
+    g_keep_round();             // each answer kept by its task
     gs_put_ms += now_ms() - tp;
   }
   if (up) { double t0 = now_ms(); int e = bb_gpu_down(g_nblk, bk, bb); gs_copy_ms += now_ms() - t0; if (e) g_die("its arrays could not be read back", e); }
@@ -919,10 +1205,13 @@ static void rt_gpu_report(void) {
   const char* what = rt_gpu == 0 ? "off" : rt_gpu == 2 ? "sim (the device's code, on one core here)" : bb_ready == 1 ? bb_name : none;
   fprintf(stderr, "gpu: %s; ! calls on it %llu, on the CPU %llu; rounds %llu, tasks %llu, most in a round %llu, rounds the device failed %llu; device %.3f ms, its start %.3f ms, arrays to it and back %.3f ms\n",
     what, (unsigned long long)gs_bangs, (unsigned long long)atomic_load(&gs_cpu), (unsigned long long)gs_rounds, (unsigned long long)gs_tasks,
-    (unsigned long long)gs_most, (unsigned long long)gs_fail, gs_dev_ms, gs_init_ms, gs_copy_ms);
+    (unsigned long long)gs_most, (unsigned long long)gs_fail, gs_dev_ms, gs_start_ms, gs_copy_ms + gs_touch_ms);
+  // the arrays: how many the device kept from one ! to the next, what was sent and read back in all, and how much of that at a touch here
+  if (gs_sent || gs_kept) fprintf(stderr, "gpu arrays: kept on the device %llu; sent %.1f MB, read back %.1f MB, of which at a touch here %llu chunks of 2 MB in %.3f ms\n",
+    (unsigned long long)gs_kept, gs_sent / 1048576.0, gs_back / 1048576.0, (unsigned long long)gs_touch, gs_touch_ms);
   // where the card was started: what its start was made of, and how much of the device's time was its first round's
-  if (bb_ready == 1) fprintf(stderr, "gpu start: the device's file and the driver's library opened %.3f ms, cuInit %.3f ms, the context %.3f ms, the device's file loaded %.3f ms, a lane's stack %.3f ms; first round on the device %.3f ms\n",
-    gs_ph[0], gs_ph[1], gs_ph[2], gs_ph[3], gs_ph[4], gs_first_ms);
+  if (bb_ready == 1) fprintf(stderr, "gpu start: the device's file and the driver's library opened %.3f ms, cuInit %.3f ms, the context %.3f ms, the device's file loaded %.3f ms, a lane's stack %.3f ms; first round on the device %.3f ms; the ! calls waited %.3f ms for the start\n",
+    gs_ph[0], gs_ph[1], gs_ph[2], gs_ph[3], gs_ph[4], gs_first_ms, gs_init_ms);
   // the host's part of the lane: the calls expanded into tasks (each ! once a round and once more), the answers kept
   if (gs_bangs) fprintf(stderr, "gpu host: the expansions %.3f ms, the answers kept %.3f ms; the tasks' words: %llu of arguments, %llu of answers\n", gs_x_ms, gs_put_ms, (unsigned long long)gs_wa, (unsigned long long)gs_wr);
 }
@@ -977,10 +1266,16 @@ int main(int argc, char** argv) {
   // use for), and are not waited for at the end (but to count their
   // cells). Making them only at the first parallel let was tried and
   // costs the programs that fork about 0.3 ms: MEASURED.md.
+#ifdef BB_GPU
+  bb_early_start();
+#endif
   if (pthread_create(&th[0], &at, rt_run, 0)) { fprintf(stderr, "bendbis: no thread\n"); return 1; }
   int made = 1;
   for (int i = 1; i < rt_threads && !atomic_load(&rt_done); i++) { if (pthread_create(&th[i], &aw, worker, (void*)(intptr_t)i)) break; made = i + 1; }
   pthread_join(th[0], 0);
+#ifdef BB_GPU
+  bb_early_end();
+#endif
   atomic_store(&rt_stop, 1);
   if (rt_cells) for (int i = 1; i < made; i++) pthread_join(th[i], 0);
   fflush(stdout);

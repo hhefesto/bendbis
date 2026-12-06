@@ -12,12 +12,15 @@
 //   MOCK_FAIL=<call>: that call fails (cuInit: with 100, no device);
 //   MOCK_AFTER=<k>: once it has been made k times
 //   MOCK_LOG=1: each call is said on stderr
+//   MOCK_SLOW=<ms>: cuInit takes that long (the card's start, begun when
+//     the program starts, is then not over at its first `!`)
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 typedef unsigned long long CUptr;
 static int ctx0;
 static __thread void* cur = 0;
@@ -35,7 +38,7 @@ static int within(CUptr a, size_t n) {
   for (int i = 0; i < nblk; i++) if (blk[i].p && (uintptr_t)a >= (uintptr_t)blk[i].p && (uintptr_t)a + n <= (uintptr_t)blk[i].p + blk[i].n) return 1;
   return 0;
 }
-int cuInit(unsigned f) { if (fails("cuInit")) return 100; return f ? 1 : 0; }
+int cuInit(unsigned f) { const char* s = getenv("MOCK_SLOW"); if (s) usleep((unsigned)atoi(s) * 1000); if (fails("cuInit")) return 100; return f ? 1 : 0; }
 int cuDeviceGet(int* d, int ord) { if (fails("cuDeviceGet")) return 101; if (ord) return 101; *d = 0; return 0; }
 int cuDeviceGetName(char* s, int n, int d) { if (fails("cuDeviceGetName") || d) return 101; snprintf(s, (size_t)n, "mock (no card: the tasks are run here, by the device's code built for this machine)"); return 0; }
 int cuDevicePrimaryCtxRetain(void** c, int d) { if (fails("cuDevicePrimaryCtxRetain")) return 2; if (d) return 101; *c = &ctx0; return 0; }
@@ -76,6 +79,7 @@ int cuMemFree_v2(CUptr p) {
   return 1;
 }
 int cuMemcpyHtoD_v2(CUptr d, const void* s, size_t n) { if (fails("cuMemcpyHtoD")) return 999; NEED_CTX; if (!within(d, n)) return 1; memcpy((void*)(uintptr_t)d, s, n); return 0; }
+int cuMemcpyDtoD_v2(CUptr d, CUptr s, size_t n) { if (fails("cuMemcpyDtoD")) return 999; NEED_CTX; if (!within(d, n) || !within(s, n)) return 1; memmove((void*)(uintptr_t)d, (void*)(uintptr_t)s, n); return 0; }
 int cuMemcpyDtoH_v2(void* d, CUptr s, size_t n) { if (fails("cuMemcpyDtoH")) return 999; NEED_CTX; if (!within(s, n)) return 1; memcpy(d, (void*)(uintptr_t)s, n); return 0; }
 // the kernel's arguments as the runtime gives them: n, the tasks' three numbers each (def, where its arguments start, where its answer does),
 // their arguments, their answers (addresses on the device), the arrays' cells (16 addresses)

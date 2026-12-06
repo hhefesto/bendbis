@@ -29,6 +29,8 @@ up() { local b="$1"; shift; timeout "$T" ./nixlib/ld-linux-x86-64.so.2 --library
 run() { "$@"; }
 # B, with the variable $v says (NAME=value), where it says one
 Bv() { ( [ -n "${v:-}" ] && export "$v"; B "$@" ); }
+# B, with the variables $v says (NAME=value NAME=value)
+Bk() { ( for x in ${v:-}; do export "$x"; done; B "$@" ); }
 threads="$(nproc)"
 gflags="${BOX_GPUFLAGS:-}"    # a dry run gives "--gpu sim" here: then the GPU lane's runs are that, and say so
 # the cores this box may use: fewer than nproc where a container has a quota (then every run is given --threads)
@@ -129,6 +131,25 @@ for p in ${BOX_START:-pow2_22 tree_16 gemmf_256}; do
       sg="$(first Bv "$p" $gflags $tf --gpu-stats)"; s="$(stat "$p.err")"
       tgv="$(more "$sg" Bv "$p" $gflags $tf)"
       echo "$p, ${v:-as it is}: $tgv   [$(same "$(cat "$p.out")" "$(cat "$p.one")"); device $(echo "$s" | cut -d'|' -f6) ms, start $(echo "$s" | cut -d'|' -f7) ms: $(grep '^gpu start:' "$p.err" | cut -d: -f2- | sed 's/^ //')]"
+    done
+  else
+    echo "$p: NO GPU"
+  fi
+done
+
+echo
+echo "== the arrays and when the card is started: wall seconds of the GPU lane, best of (runs), and what the run says of itself"
+echo "==   (as it is: the device keeps an array of 2 MB or more from one ! to the next and the host reads a chunk back when it touches it; the card is started when the program starts)"
+echo "==   (BENDBIS_GPU_KEEP=0: each array copied to the device and back at each !; =fresh: what is read back goes into fresh pages; BENDBIS_GPU_EARLY=0: the card started at the first !)"
+for p in ${BOX_KEEP:-gemmf_512 gemmf_1024 gemmf_2048 keep}; do
+  [ -x "./$p" ] || continue
+  first B "$p" $gflags $tf --gpu-stats >/dev/null
+  if ongpu "$p.err"; then
+    for v in "" "BENDBIS_GPU_KEEP=0" "BENDBIS_GPU_KEEP=fresh" "BENDBIS_GPU_EARLY=0" "BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0"; do
+      sg="$(first Bk "$p" $gflags $tf --gpu-stats)"; cp "$p.err" "$p.kerr"
+      tgv="$(more "$sg" Bk "$p" $gflags $tf)"
+      echo "$p, ${v:-as it is}: $tgv   [$(same "$(cat "$p.out")" "$(cat "$p.one")")]"
+      grep -E '^gpu( arrays| host| start)?:' "$p.kerr" | sed -e 's/^gpu: [^;]*; /gpu: /' -e 's/^gpu start: .*; first round/gpu start: first round/' -e "s/^/$p, ${v:-as it is}:   /"
     done
   else
     echo "$p: NO GPU"

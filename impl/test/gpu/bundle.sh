@@ -62,6 +62,7 @@ gemmf_2048|../ana/gemm_f32|run(18n, 256, 6n, 4n)|run(24n, 2048, 16n, 1n)
 gemm_cases|../ana/gemm_f32_cases||
 bang|../f32/bang||
 threads|threads||
+keep|keep||
 '
 one() {
   local p="$1" src="$2" from="$3" to="$4"

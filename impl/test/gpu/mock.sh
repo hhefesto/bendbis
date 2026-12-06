@@ -13,10 +13,16 @@
 #   each call of the start failing in turn: no lane, said why, the CPU's
 #     answer; with no card (cuInit: 100) nothing on stderr;
 #   each call of a round failing in turn, at its first time and once it
-#     has been made 1, 2 and 3 times: the round is run here instead
-#     (with arrays: the whole call, on the cells as it found them; or,
-#     where it is the arrays read back at the end of a call that fail,
-#     the program stops and says so);
+#     has been made 1, 2, 3, 4, 5 and 7 times: the round is run here
+#     instead (with arrays: the whole call, on the cells as it found
+#     them; or, where it is the arrays read back that fail, at the end
+#     of a call or when the host touches a chunk the device keeps, the
+#     program stops and says so);
+#   no array kept on the device (BENDBIS_GPU_KEEP=0), what is read back
+#     put in fresh pages (=fresh), the card started at the first `!`
+#     only (BENDBIS_GPU_EARLY=0), and a start that is not over when the
+#     first `!` comes (MOCK_SLOW): every `!` on the mock, no round
+#     failed; keep.bend's array (8 MB) must be one the device keeps;
 #   another program's device file beside it, a file that is no device
 #     file, no file, no driver: no lane, the CPU's answer.
 # It does not run the device's code on a device: no number or answer
@@ -29,18 +35,27 @@ out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 export BENDBIS_MEM=2G BENDBIS_TIME=300 NIX_HARDENING_ENABLE=
 mkdir -p "$out/lib"
 clang -O1 -w -shared -fPIC -o "$out/lib/libcuda.so.1" "$here/mockcuda.c" -ldl || { echo "mock.sh: mockcuda.c did not build"; exit 2; }
-# MOCK_MUT=grid|key|keep|thread: the runtime with one thing wrong (a
-# launch one block short; the kernel's name without the source's key;
-# after a failed round with arrays the round alone run again, on answers
-# kept; the context made current only on the thread that started the
-# card). Each must give DIFFER: the script then exits 1.
+# MOCK_MUT=grid|key|keep|thread|place|stale|snap|send: the runtime with
+# one thing wrong (a launch one block short; the kernel's name without
+# the source's key; after a failed round with arrays the round alone run
+# again, on answers kept; the context made current only on the thread
+# that started the card; an answer taken by its place in the expansion
+# before, its words not compared; an array the device keeps left open
+# here when a call ends; after a failed round the device's chunks read
+# back as the rounds left them, not as the call found them; the host's
+# chunks not sent where the device has others). Each must give DIFFER:
+# the script then exits 1.
 if [ -n "${MOCK_MUT:-}" ]; then
   mkdir -p "$out/home" && cp -r "$here/../../rt" "$here/../../lib" "$out/home/" || exit 2
   r="$out/home/rt/runtime.c"; t="$out/home/rt/gpu_tail.cu"; cp "$r" "$r.was"; cp "$t" "$t.was"
   case "$MOCK_MUT" in
     grid) sed -i 's|cu_launch(bb_kern, (n + 255) / 256,|cu_launch(bb_kern, n / 256,|' "$r" ;;
     key) sed -i 's|"bb_kernel_" BB_S1(BB_KEY)|"bb_kernel_0"|g' "$r"; sed -i 's|BB_K1(BB_KEY)(uint32_t n,|bb_kernel_0(uint32_t n,|' "$t" ;;
-    keep) sed -i 's|if (up) { up = 0; if (g_tn) { memset(g_t, 0, (size_t)g_tcap \* sizeof(GT)); g_tn = 0; } g_twn = 0; continue; }|up = 0;|' "$r" ;;
+    keep) sed -i 's|if (up) { up = 0; g_none(); continue; }|up = 0;|' "$r" ;;
+    place) sed -i 's|if (g_same(r, fid, a, na)) { g_wc++;|if (g_rec[r].fid == fid) { g_wc++;|' "$r" ;;
+    stale) sed -i 's|if (mprotect(k->m + off, len, PROT_NONE)) { gs_back += len;|if (0) { gs_back += len;|' "$r" ;;
+    snap) sed -i 's|ran ? k->snap : k->d|k->d|' "$r" ;;
+    send) sed -i 's|if (!e) e = keep_runs(k, k->st, 0, keep_send);|if (!e \&\& !any) e = keep_runs(k, k->st, 0, keep_send);|' "$r" ;;
     thread) sed -i 's|return bb_gpu_init() \&\& cu_cur(bb_ctx) == 0;|return bb_gpu_init();|' "$r" ;;
     *) echo "mock.sh: no such mutant: $MOCK_MUT"; exit 2 ;;
   esac
@@ -79,11 +94,22 @@ one() {
   done
   # (a round's failure is made up for; that of reading the arrays back when the call is done is not: the program then stops and says so)
   dead() { [ "$(cat "$1.rc")" != 0 ] && grep -q 'its arrays could not be read back' "$1.err"; }
-  for c in cuMemAlloc cuMemcpyHtoD cuLaunchKernel cuCtxSynchronize cuMemcpyDtoH; do
-    run "$c" "$L" "MOCK_FAIL=$c" --; same "$c"; [ "$(failed "$c")" -ge 1 ] 2>/dev/null || bad="$bad $c failing: rounds failed $(failed "$c");"
-    # and failing only once it has been made 1, 2 or 3 times: rounds before it were the device's
-    for a in 1 2 3; do run "$c$a" "$L" "MOCK_FAIL=$c" "MOCK_AFTER=$a" --; { [ $c = cuMemcpyDtoH ] && dead "$c$a"; } || same "$c$a"; done
+  kept="$(grep '^gpu arrays:' on.err | sed -n 's/.*kept on the device \([0-9]*\);.*/\1/p')"; kept="${kept:-0}"
+  for c in cuMemAlloc cuMemcpyHtoD cuMemcpyDtoD cuLaunchKernel cuCtxSynchronize cuMemcpyDtoH; do
+    # (the device copies to itself only what it keeps of an array from a call before: a program with none never asks it to)
+    run "$c" "$L" "MOCK_FAIL=$c" --; same "$c"; [ "$(failed "$c")" -ge 1 ] 2>/dev/null || { [ $c = cuMemcpyDtoD ] && [ "$kept" = 0 ]; } || bad="$bad $c failing: rounds failed $(failed "$c");"
+    # and failing only once it has been made 1, 2, 3, 4, 5 or 7 times: rounds before it were the device's
+    for a in 1 2 3 4 5 7; do run "$c$a" "$L" "MOCK_FAIL=$c" "MOCK_AFTER=$a" --; { [ $c = cuMemcpyDtoH ] && dead "$c$a"; } || same "$c$a"; done
   done
+  # the arrays not kept on the device, what is read back put in fresh pages, the card started at the first ! only, and a start that is not over at the first !
+  for e in BENDBIS_GPU_KEEP=0 BENDBIS_GPU_KEEP=fresh BENDBIS_GPU_EARLY=0 MOCK_SLOW=30; do
+    k="v${e%%=*}${e##*=}"; run "$k" "$L" "$e" --; same "$k"; [ "$(on "$k")" -ge 1 ] 2>/dev/null && [ "$(failed "$k")" = 0 ] || bad="$bad $e: ! calls on it $(on "$k"), rounds failed $(failed "$k");"
+  done
+  [ "$(grep '^gpu arrays:' vBENDBIS_GPU_KEEP0.err | sed -n 's/.*kept on the device \([0-9]*\);.*/\1/p')" = "" ] || [ "$(grep '^gpu arrays:' vBENDBIS_GPU_KEEP0.err | sed -n 's/.*kept on the device \([0-9]*\);.*/\1/p')" = 0 ] || bad="$bad BENDBIS_GPU_KEEP=0: an array was kept;"
+  # keep.bend's array is one the device keeps, and the host reads chunks of it back at a touch
+  if [ "$n" = keep ]; then
+    [ "$kept" = 1 ] && [ "$(grep '^gpu arrays:' on.err | sed -n 's/.*at a touch here \([0-9]*\) chunks.*/\1/p')" -ge 4 ] 2>/dev/null || bad="$bad its array was not kept on the device ($(grep '^gpu arrays:' on.err));"
+  fi
   o=two; [ "$n" = two ] && o=pow2; cp "$out/other/$o.gpu.fatbin" "$n.mock.gpu.fatbin"
   run other "$L" --; same other; stat other | grep -q "^gpu: none (.*not this binary's" || bad="$bad another program's device file: $(stat other | cut -c1-90);"
   head -c 4096 "$n.c" > "$n.mock.gpu.fatbin"; run junk "$L" --; same junk; stat junk | grep -q '^gpu: none (.*cuModuleLoadData' || bad="$bad a file that is no device file: $(stat junk | cut -c1-90);"
