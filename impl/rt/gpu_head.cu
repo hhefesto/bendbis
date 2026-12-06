@@ -15,7 +15,7 @@
 #define BB_DEV static
 #endif
 #ifndef BB_STACK
-#define BB_STACK 32768          // bytes of stack a lane has for its calls
+#define BB_STACK 16384          // bytes of stack a lane has for its calls (BENDBIS_GPU_STACK changes it)
 #endif
 // On the device a value is its number as it is, in 63 bits: nothing there
 // is a pointer, so nothing is marked. BB_IN and BB_OUT turn the host's

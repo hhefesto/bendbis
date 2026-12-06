@@ -32,7 +32,7 @@ int bb_gpu_init(void) {
   if (cudaSetDevice(0) != cudaSuccess || cudaFree(0) != cudaSuccess) { bb_ready = 0; return 0; }
   cudaDeviceProp p;
   if (cudaGetDeviceProperties(&p, 0) == cudaSuccess) { strncpy(bb_name, p.name, sizeof bb_name - 1); bb_name[sizeof bb_name - 1] = 0; }
-  cudaDeviceSetLimit(cudaLimitStackSize, BB_STACK);
+  { const char* s = getenv("BENDBIS_GPU_STACK"); size_t st = s ? (size_t)strtoull(s, 0, 10) : (size_t)BB_STACK; cudaDeviceSetLimit(cudaLimitStackSize, st); }
   bb_ready = 1;
   return 1;
 }
