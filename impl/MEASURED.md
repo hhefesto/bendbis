@@ -242,15 +242,17 @@ Lanes, on the box: wall seconds (and the device's own milliseconds) by
 **Faster than what there was.** Against upstream `bend` 2.0.40 (bendbis
 `master` was not available to this build, so nothing is said of it).
 The answer is: **on the CPU here, yes on 32 rows of 34; on the box's
-CPU, on half the rows; on the GPU, on 20 rows of 26, and not on ana's
-matrix product past 256.**
+CPU, on 35 rows of 54, level on 18 and over on one; on the GPU, on 23
+rows of 26, and not on ana's matrix product past 256** (the fourth
+rental, below; the paragraphs between are the third's, as they were
+written).
 
 Here (olimpo), `impl/test/lanes.sh`: each program built by
 both, same bytes of output required, best wall time of 20 runs under
 50 ms, 5 under 3 s; no wrapper around the timed process. "x" is
 upstream's time over bendbis's. The table is `ee08ad7`'s; at `4c8aefe`
 (the CPU lanes' code is the same) the script gave 32 won, 2 lost
-(`mix` 3^7 on both, ties), wrong 0.
+(`mix` 3^7 on both, ties), wrong 0; at `3db3f6f`, 32 won, 2 lost (`collatz` 2^22 on 16 threads, 0.0564 against 0.0535; `mix` 3^7 on one thread, a tie), wrong 0.
 
 | program | 1 thread: bendbis, upstream, x | 16 threads: bendbis, upstream, x |
 |---|---|---|
@@ -381,6 +383,53 @@ and fail on the box by a millisecond or two on every short one; the
 GPU lane holds on 20 rows of 26 and fails on ana's matrix product from
 512 up. What would have to change is in `NOTES.md` ("What the box
 said, 12-06").
+
+**The fourth rental** (12-06, `3db3f6f`: the same kind of box as the
+third, a GTX 1080 with two cores of a Core i3-4130;
+`impl/test/gpu/REPORT-gtx1080-4.txt`): the two changes made here after
+the third rental, on the card and on the box. All 27 programs give one
+answer on every lane, upstream's binaries the same; no round failed.
+Rows where bendbis's time is under upstream's, level with it to the
+millisecond the script keeps, and over it:
+
+| lane | third rental: under, over or level | fourth: under, level, over |
+|---|---|---|
+| one core | 13, 14 | 15, 11, 1 |
+| every core (2 threads) | 14, 13 | 20, 7, 0 |
+| GPU | 20, 6 | 23, 0, 3 |
+
+- The short programs: the 11 and 7 level rows are programs of 2 to 5
+  ms (and, on one core, `gemmf` 256 at 18 ms), where the third rental
+  had bendbis a millisecond or two over
+  (`calc_add` 0.004 against 0.002 on one core then; 0.002 and 0.002
+  now). The script's times have three decimals, so "level" is all it
+  can say of them. The one row over is `mix` 3^10 on one core, 0.083
+  against 0.079, as in the third rental.
+- The GPU lane on ana's matrix product, bendbis against upstream, and
+  the third rental's in brackets: 512, 0.080 against 0.076 (0.107,
+  0.089); 1024, 0.154 against 0.103 (0.230, 0.110); 2048, 0.181 against
+  0.164 (0.211, 0.165). Still behind at each, by 1.05, 1.5 and 1.1
+  times (it was 1.2, 2.1 and 1.3). At 1024 the lane's own count now
+  says: the card's start 52 ms, the device 25 to 26 ms (it was 39), the
+  arrays to the card and back 44 ms, the expansions 17 to 18 ms and
+  the answers kept 11 ms. The arrays' 44 ms were 26 in the third
+  rental's count: why is not known.
+- The other 23 GPU rows are under upstream's: the small programs at
+  0.057 to 0.064 s against 0.065 to 0.077, and where there is work
+  `tree` 2^24 0.064 against 0.843, `pow2` 30 0.058 against 0.358,
+  `collatz` 2^26 0.334 against 0.436, `collatz` 2^22 0.079 against
+  0.096. The three rows lost last time within the start's noise
+  (`calc_walk`, `collatz` 2^18, `mix` 3^10) are under now, by 5 to 12%;
+  the start is 43 to 63 ms, 33 to 49 of it the context.
+- GPU, then every core, then one core holds on 9 programs of 26
+  (`tree` 2^20 to 2^24, `pow2` 26 and 30, `collatz` 2^22 and 2^26,
+  `gemmf` 1024 and 2048); on the others the GPU lane's 0.06 s start is
+  more than the work.
+
+So "faster than upstream" still holds for no lane on every row: it
+fails on the GPU for ana's matrix product from 512 up, on one core for
+`mix` 3^10, and is not shown for the programs of a few milliseconds,
+which the script cannot tell apart on the box.
 
 **The model is real.** See the first constant: 1.09 ns and 3.74 ns a
 step on the one program whose steps were counted; 10 ns stated. (Those

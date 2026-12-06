@@ -5,8 +5,9 @@
 | 1 | 64364111 | 64073398 | GTX 1080, 8 GB | 580.196.07 | 0.0413 | South Korea | 2026-12-06 07:29:45 | 2026-12-06 07:43:48 | 14.1 | $0.0097 |
 | 2 | 64413884 | 64073393 | GTX 1080, 8 GB | 580.196.07 | 0.0414 | South Korea | 2026-12-06 14:27:44 | 2026-12-06 14:45:07 | 17.4 | $0.0120 |
 | 3 | 64426534 | 64398267 | GTX 1080, 8 GB | 580.196.07 | 0.0414 (0.0456 by the instance's own line) | South Korea | 2026-12-06 16:21:27 | 2026-12-06 16:36:58 | 15.5 | $0.0118 |
+| 4 | 64448475 | 64398269 | GTX 1080, 8 GB | 580.196.07 | 0.0414 | South Korea | 2026-12-06 19:24:57 | 2026-12-06 19:34:33 | 9.6 | $0.0066 |
 
-Total: **47.0 minutes**, **about three cents** by the rates (the account's credit went from $14.8839 to $14.8668 over the second, and from $14.8650 to $14.8545 over the third). Three rentals, each of one box, each by its own yes of the human (the second: "once the GPU lane takes records"; the third: once a fix of the card's start had passed a dry run, with two hours allowed again, of which it took 15.5 minutes).
+Total: **56.6 minutes**, **about four cents** by the rates (the account's credit went from $14.8839 to $14.8668 over the second, from $14.8650 to $14.8545 over the third, and from $14.8545 to $14.8473 over the fourth). Four rentals, each of one box, each by its own yes of the human (the second: "once the GPU lane takes records"; the third: once a fix of the card's start had passed a dry run, with two hours allowed again, of which it took 15.5 minutes; the fourth: "Yes" to "rent the cheapest NVIDIA box once more (2 h cap, destroyed after) to measure the first two changes on a card", of which it took 9.6).
 
 - Why this box: the cheapest offer that met the search (one GPU, verified,
   reliability over 0.97, 20 GB of disk, 200 Mbit/s down). A GTX 1080
@@ -101,3 +102,36 @@ Total: **47.0 minutes**, **about three cents** by the rates (the account's credi
   place: the first time the host's side of the lane was run before a
   rental and not only the device's code.
 - What came back: `test/gpu/REPORT-gtx1080-3.txt`, as the box wrote it.
+
+## The fourth rental (row 4), 12-06
+
+- Why: two changes made here since the third rental had not been on a
+  card or on the box: a task's room (`52597e7`: its own def's words,
+  not the widest def's, which was 105 ms of the host's time on ana's
+  matrix product at 1024) and a short program's start (`3658306`: no
+  huge page under the first 2 MB of a stack or a heap, as many threads
+  as the cores the process may use).
+- Which box: two offers stood at the cheapest price of the same search
+  as rows 2 and 3 ($0.0414/h), row 2's kind (Xeon, 6 threads) and row
+  3's (Core i3-4130, 2 for the container). Row 3's was taken, so that
+  the times stand beside the third rental's on the same kind of box
+  (whether the same machine is not known: same card, CPU, driver,
+  memory and address).
+- Sent: `bundle.tgz` (8.1 MB, 259 files, made by `test/gpu/bundle.sh`
+  at `3db3f6f`, the same 27 programs). The API key did not leave this
+  machine.
+- Course: created 19:24:57; running 19:25:27; vast's relay answered at
+  once (the script used it from the start); bundle copied 19:25:49;
+  `BOX_T=900 ./box.sh` started 19:25:54 and ended by 19:33:52 (465 s by
+  its own count; stderr empty); report copied back 19:34; six runs by
+  hand of `gemmf` 512, 1024 and 2048 with `--gpu-stats` (the host's
+  parts); destroyed 19:34:33; `vastai show instances` listed nothing at
+  19:34:40 and 19:34:46.
+- Watchdogs: a systemd user timer and a background sleep, both `vastai
+  destroy instance -y ID`, as the third time; both stopped after the
+  destroy, the sleep by its own process id.
+- Nothing was debugged on rented time. The bundle's `box.sh` had been
+  run through here, whole, with `test/gpu/mockcuda.c` in the driver's
+  place (395 s; 26 programs the same on all four lanes, `calc_add`
+  given no task).
+- What came back: `test/gpu/REPORT-gtx1080-4.txt`, as the box wrote it.

@@ -506,6 +506,40 @@ two-core i3); the tables are in `MEASURED.md`.
   driver compile at the first run, which was not seen on a card; and
   nothing but a GTX 1080 under driver 580 has run any of it.
 
+## What the box said the fourth time, 12-06, and what is left
+
+`test/gpu/REPORT-gtx1080-4.txt` (`3db3f6f`, the same kind of box as the
+third time: GTX 1080, two cores of a Core i3-4130). `MEASURED.md` ("The
+fourth rental") has the rows.
+
+- **The host's 105 ms: gone on the card too.** Ana's matrix product on
+  the GPU lane went from 0.107, 0.230 and 0.211 s (512, 1024, 2048) to
+  0.080, 0.154 and 0.181. Upstream's are 0.076, 0.103 and 0.164: still
+  ahead at each, by 5%, 1.5 times and 10%.
+- **What is left at 1024**, by the lane's own count (`--gpu-stats`, two
+  runs by hand): the card's start 52 ms, the arrays to the card and
+  back 44 ms, the device 25 to 26, the expansions 17 to 18, the answers
+  kept 11. Upstream's whole run is 103 ms and it copies no array (its
+  heap is memory the card shares). So what would close the row is the
+  arrays' 44 ms: not copying them (shared memory, as upstream) or
+  copying once for the 4 calls of the program, which now each send the
+  matrices and read them back (`rt_bang`: `bb_gpu_up` at a call's first
+  round, `bb_gpu_down` at its end). Not started. The third rental's count
+  gave the arrays 26 ms at 1024; why it is 44 now is not known.
+- **The millisecond of a short program: gone on the box.** The ten
+  programs of 2 to 5 ms (and `gemmf` 256, 18 ms) are level with
+  upstream's on one core to the millisecond `box.sh` keeps, 7 of the 11
+  level and 4 under on the two cores; the third time each of the ten
+  was a millisecond or two over. To say more
+  the script would have to time them as `bestof` does here (hundreds of
+  runs, microseconds).
+- **Every GPU row but ana's three is under upstream's now** (23 of 26):
+  the start, 43 to 63 ms, is under upstream's by 5 to 12 ms on each
+  small program, where the third time three rows fell within its noise.
+- **`calc_add`** is still sent no task.
+- **`mix` 3^10 on one core** is the one CPU row over upstream's (0.083
+  against 0.079), as it was; here it is level (0.0619 against 0.0632).
+
 ## The adjunction (2026-12-06, not built blind)
 
 `impl/adj/`: upstream Bend and bendbis as two categories, the inclusion F
