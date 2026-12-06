@@ -316,10 +316,37 @@ def cc.fin(r: U32 & (String & String)) -> IO(Unit):
   (o, e) = oe
   cc.end(U32.is_eq(st, 0), e)
 
+def lcat(a: List<String>, b: List<String>) -> List<String>:
+  match a:
+    case Nil{}:
+      b
+    case Con{x, r}:
+      Con{x, lcat(r, b)}
+
+# What clang is given, through env (nixpkgs' wrapper adds its hardening,
+# a stack protector and register zeroing, and drops -march=native, unless
+# told not to): -O3, loops unrolled up to 32 times, no stack protector,
+# thread-locals of an executable.
+def cbase() -> List<String>:
+  ["NIX_HARDENING_ENABLE=", "NIX_ENFORCE_NO_NATIVE=0", "clang", "-O3", "-w", "-fno-stack-protector", "-fomit-frame-pointer", "-ftls-model=local-exec",
+   "-mllvm", "-unroll-runtime", "-mllvm", "-unroll-max-count=32", "-mllvm", "-unroll-threshold=2000", "-mllvm", "-unroll-partial-threshold=2000"]
+
+# The binary is built for the processor it is built on (its vector
+# instructions too: -march=native, tuned as for any: its own tuning stops
+# the unrolling a loop of x*a+c folds by), unless BENDBIS_PORTABLE is set: then
+# for any x86-64, as upstream's is.
+def native.flag(pe: Result<&1, &1, U32 & String, String>) -> List<String>:
+  match pe:
+    case Done{x}:
+      []
+    case Fail{e}:
+      ["-march=native", "-mtune=generic"]
+
 # clang builds the C the compiler wrote
 def cc(+out: String) -> IO(Unit):
   do IO<Unit>:
-    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", ["NIX_HARDENING_ENABLE=", "clang", "-O3", "-w", "-fno-stack-protector", "-fomit-frame-pointer", "-ftls-model=local-exec", "-mllvm", "-unroll-runtime", "-mllvm", "-unroll-max-count=32", "-mllvm", "-unroll-threshold=2000", "-mllvm", "-unroll-partial-threshold=2000", "-o", out, out ++ ".c", "-lpthread"], "", 100000000, 600000))
+    pe : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_PORTABLE")
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-o", out, out ++ ".c", "-lpthread"])), "", 100000000, 600000))
     cc.fin(r)
 
 # The device's file is there: nvcc builds both, where there is one; else
@@ -327,7 +354,8 @@ def cc(+out: String) -> IO(Unit):
 # `!` runs on the CPU, and --gpu sim runs the device's code here).
 def ccs(+out: String) -> IO(Unit):
   do IO<Unit>:
-    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", ["NIX_HARDENING_ENABLE=", "clang", "-O3", "-w", "-fno-stack-protector", "-fomit-frame-pointer", "-ftls-model=local-exec", "-mllvm", "-unroll-runtime", "-mllvm", "-unroll-max-count=32", "-mllvm", "-unroll-threshold=2000", "-mllvm", "-unroll-partial-threshold=2000", "-o", out, out ++ ".c", "-lpthread", "-x", "c", out ++ ".gpu.cu"], "", 100000000, 600000))
+    pe : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_PORTABLE")
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-o", out, out ++ ".c", "-lpthread", "-x", "c", out ++ ".gpu.cu"])), "", 100000000, 600000))
     cc.fin(r)
 
 def ccg.end(r: Result<&1, &1, U32 & String, U32 & (String & String)>, out: String) -> IO(Unit):

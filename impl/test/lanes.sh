@@ -2,7 +2,8 @@
 # lanes.sh [OUT.tsv]: bendbis against vanilla upstream bend, lane by lane.
 # Each program below is built by both (bendbis FILE -o; bend FILE -o) and
 # run on one thread and on every thread; the two answers must be the same
-# bytes; a time is the best wall time of 5 runs (of 3 where a run takes
+# bytes; a time is the best wall time of 5 runs (of 20 where a run takes
+# under 50 ms, of 3 where it takes
 # over 3 s, of 1 over 10 s). A row is won when bendbis's time is under
 # upstream's. The `!` of a program runs on the CPU here (--gpu off on both
 # sides): the GPU lane is timed where there is an NVIDIA card (test/gpu/).
@@ -49,18 +50,21 @@ tree_24 gpu/tree tree!(16n tree!(24n
 collatz_26 gpu/collatz range!(18n range!(26n
 "
 [ "${LANES_BIG:-}" = 1 ] && progs="$progs$big"
-# best wall seconds of "$@": 5 runs, 3 where the first takes over 3 s, 1 over 10 s; the first run's answer goes to $ans
+# best wall seconds of "$@", to the tenth of a millisecond (the shell's clock around the run):
+# 20 runs where the first takes under 50 ms, 5 under 3 s, 3 under 10 s, else that one; the first run's answer goes to $ans
+now() { echo "${EPOCHREALTIME/[.,]/}"; }
 best() {
-  local b s i=2 k=5
-  b="$( { TIMEFORMAT=%R; time timeout "$T" "$@" > "$ans" 2>/dev/null; } 2>&1 | tail -1 )"
-  awk -v s="$b" 'BEGIN { exit !(s > 3) }' && k=3
-  awk -v s="$b" 'BEGIN { exit !(s > 10) }' && k=1
+  local b s t0 t1 i=2 k=5
+  t0=$(now); timeout "$T" "$@" > "$ans" 2>/dev/null; t1=$(now); b=$((t1 - t0))
+  [ "$b" -lt 50000 ] && k=20
+  [ "$b" -gt 3000000 ] && k=3
+  [ "$b" -gt 10000000 ] && k=1
   while [ $i -le $k ]; do
-    s="$( { TIMEFORMAT=%R; time timeout "$T" "$@" >/dev/null 2>&1; } 2>&1 | tail -1 )"
-    b="$(awk -v a="$s" -v b="$b" 'BEGIN { print (a < b) ? a : b }')"
+    t0=$(now); timeout "$T" "$@" >/dev/null 2>&1; t1=$(now); s=$((t1 - t0))
+    [ "$s" -lt "$b" ] && b=$s
     i=$((i + 1))
   done
-  echo "$b"
+  awk -v b="$b" 'BEGIN { printf "%.4f", b / 1000000 }'
 }
 echo "machine: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ //'), $n threads; upstream: $("$bend" version 2>/dev/null | head -1); $(clang --version | head -1)"
 printf 'program\tlane\tbendbis s\tupstream s\tupstream/bendbis\tanswers\t\n' | tee "$out"

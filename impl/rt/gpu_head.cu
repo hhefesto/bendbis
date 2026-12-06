@@ -35,3 +35,4 @@ typedef uint64_t V;
 #else
 #define LET __auto_type
 #endif
+#define BB_NEVER return 0

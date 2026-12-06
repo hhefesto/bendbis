@@ -800,7 +800,7 @@ def intr.go(xs: List<&2, KVS>, +n: String) -> String:
       Bool.pick(String, String.eq(k, n), v, intr.go(r, n))
 
 def intr(+n: String) -> String:
-  intr.go([KVS{"Nat.add", "NAT_ADD(v0, v1)"}, KVS{"Nat.sub", "nat_sub(v0, v1)"}, KVS{"Nat.mul", "NAT_MUL(v0, v1)"},
+  intr.go([KVS{"Nat.add", "NAT_ADD(v0, v1)"}, KVS{"Nat.sub", "nat_sub(v0, v1)"}, KVS{"Nat.mul", "NAT_MUL(v0, v1)"}, KVS{"Nat.divmod", "mk2(0, nat_div(v0, v1), nat_mod(v0, v1))"},
     KVS{"Nat.div", "nat_div(v0, v1)"}, KVS{"Nat.mod", "nat_mod(v0, v1)"}, KVS{"Nat.cmp", "cmp3(v0, v1)"},
     KVS{"Nat.double", "NAT_DBL(v0)"}, KVS{"Nat.min", "(v0 < v1 ? v0 : v1)"}, KVS{"Nat.max", "(v0 < v1 ? v1 : v0)"},
     KVS{"U32.add", "U32_ADD(v0, v1)"}, KVS{"U32.sub", "U32_SUB(v0, v1)"},

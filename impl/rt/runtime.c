@@ -68,11 +68,26 @@ static _Atomic uint64_t rt_taken = 0, rt_freed = 0;
 
 static void heap_end(void) { atomic_fetch_add(&rt_taken, H.taken); atomic_fetch_add(&rt_freed, H.freed); }
 
+// Memory for the heap and for the main stack, in huge pages where the
+// kernel gives them on request (transparent huge pages, madvise): a
+// program that builds much, or recurs deep, then takes a page fault
+// every 2 MB and not every 4 KB.
+#define HUGE ((size_t)1 << 21)
+static char* big_map(size_t len) {
+  char* p = (char*)mmap(0, len + HUGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (p == MAP_FAILED) return 0;
+  p = (char*)(((uintptr_t)p + HUGE - 1) & ~(uintptr_t)(HUGE - 1));
+#ifdef MADV_HUGEPAGE
+  madvise(p, len, MADV_HUGEPAGE);
+#endif
+  return p;
+}
+
 static __attribute__((noinline)) N* heap_more(size_t size) {
-  size_t chunk = 1 << 22;
-  if (size > chunk) chunk = size;
-  char* p = (char*)mmap(0, chunk, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (p == MAP_FAILED) { fprintf(stderr, "bendbis: out of memory\n"); exit(1); }
+  size_t chunk = (size_t)1 << 24;
+  if (size > chunk) chunk = (size + HUGE - 1) & ~(HUGE - 1);
+  char* p = big_map(chunk);
+  if (!p) { fprintf(stderr, "bendbis: out of memory\n"); exit(1); }
   H.bump = p + size; H.end = p + chunk;
   return (N*)p;
 }
@@ -193,21 +208,14 @@ static V pap(void* fn, uint32_t ar, uint32_t have, ...) {
 // is a uint32_t, a Nat a uint64_t of 63 bits, a constructor with no live
 // field its number; nothing there is a word, nothing is counted. n<k> is
 // def k so; f<k>, the general code's name for it, turns words into
-// numbers and back; t<k> is the task a fork makes of a call of n<k>.
+// numbers and back; F<k> is the frame of a forked call of n<k>, r<k> runs it.
 #define N_M63 0x7FFFFFFFFFFFFFFFull
 #define N_SUCC(a) (((uint64_t)(a) + 1) & N_M63)
 #define N_PRED(a) ((uint64_t)(a) - 1)
 #define LET __auto_type
 #define TYPEOF(e) __typeof__(e)
-// a task: its code (t<k>) and the call's arguments, each a number in a word
-static __attribute__((noinline, cold)) V thunk_(V (*tr)(V, V), uint32_t n, ...) {
-  N* q = node(CLO, 1 + n);
-  q->f[0] = (V)tr;
-  va_list ap_; va_start(ap_, n);
-  for (uint32_t i = 0; i < n; i++) q->f[1 + i] = va_arg(ap_, V);
-  va_end(ap_);
-  return (V)q;
-}
+#define BB_NEVER __builtin_unreachable()
+
 
 // Numbers
 // -------
@@ -255,7 +263,8 @@ static inline void io_print(V s) { io_put(stdout, s); }
 // -----
 // A task is on its owner's stack; the owner's deque holds it until the
 // owner takes it back (it runs it itself) or a thief takes it.
-typedef struct Task { V thunk; V res; _Atomic int state; } Task;   // 0 waiting, 1 taken, 2 done
+typedef struct Task { V thunk; V res; _Atomic int state; void (*run)(struct Task*); } Task;   // 0 waiting, 1 taken, 2 done; run: a task of the number lane (its frame holds the call and its answer), else thunk is a closure
+static inline void task_run(Task* t) { if (t->run) t->run(t); else t->res = ap(t->thunk, IMM(0)); }
 #define DQ 4096
 typedef struct Worker { _Atomic int lock; _Atomic int top; int bot; Task* q[DQ]; char pad[64]; } Worker;
 static Worker* rt_w;
@@ -279,7 +288,7 @@ static inline void wlock(Worker* w) { int z = 0; while (!atomic_compare_exchange
 static inline void wunlock(Worker* w) { atomic_store_explicit(&w->lock, 0, memory_order_release); }
 
 static __attribute__((noinline, cold)) void fork_(Task* t, V thunk) {
-  t->thunk = thunk;
+  t->thunk = thunk; t->run = 0;
   if (!rt_mt) { atomic_store_explicit(&t->state, 3, memory_order_relaxed); return; }
   Worker* w = &rt_w[rt_me];
   wlock(w);
@@ -297,7 +306,7 @@ static int steal(void) {
     Task* t = 0;
     if (w->bot > w->top) { t = w->q[w->top++ % DQ]; atomic_store_explicit(&t->state, 1, memory_order_relaxed); }
     wunlock(w);
-    if (t) { t->res = ap(t->thunk, IMM(0)); atomic_store_explicit(&t->state, 2, memory_order_release); return 1; }
+    if (t) { task_run(t); atomic_store_explicit(&t->state, 2, memory_order_release); return 1; }
   }
   return 0;
 }
@@ -311,6 +320,27 @@ static __attribute__((noinline, cold)) V join_(Task* t) {
   if (mine) return ap(t->thunk, IMM(0));
   while (atomic_load_explicit(&t->state, memory_order_acquire) != 2) { if (!steal()) __builtin_ia32_pause(); }
   return t->res;
+}
+// The number lane's fork and join: the task is a frame on its owner's
+// stack (F<k>: the call's arguments, typed, and its answer); nothing is
+// made on the heap. run answers into the frame.
+static __attribute__((noinline, cold)) void forkf_(Task* t, void (*run)(Task*)) {
+  t->run = run;
+  Worker* w = rt_self;
+  wlock(w);
+  if (w->bot - w->top < DQ) { atomic_store_explicit(&t->state, 0, memory_order_relaxed); w->q[w->bot++ % DQ] = t; }
+  else atomic_store_explicit(&t->state, 3, memory_order_relaxed);
+  wunlock(w);
+}
+static __attribute__((noinline, cold)) void joinf_(Task* t) {
+  if (atomic_load_explicit(&t->state, memory_order_relaxed) == 3) { t->run(t); return; }
+  Worker* w = rt_self;
+  wlock(w);
+  int mine = (w->bot > w->top && w->q[(w->bot - 1) % DQ] == t);
+  if (mine) w->bot--;
+  wunlock(w);
+  if (mine) { t->run(t); return; }
+  while (atomic_load_explicit(&t->state, memory_order_acquire) != 2) { if (!steal()) __builtin_ia32_pause(); }
 }
 static void* worker(void* arg) {
   rt_me = (int)(intptr_t)arg; rt_self = &rt_w[rt_me];
@@ -478,14 +508,19 @@ int main(int argc, char** argv) {
   rt_args(argc, argv);
   rt_mt = rt_threads > 1;
   rt_w = (Worker*)calloc((size_t)rt_threads, sizeof(Worker));
-  pthread_attr_t at, aw; pthread_attr_init(&at); pthread_attr_setstacksize(&at, (size_t)1 << 30);
+  pthread_attr_t at, aw; pthread_attr_init(&at);
+  { char* st = big_map((size_t)1 << 30); if (st) pthread_attr_setstack(&at, st, (size_t)1 << 30); else pthread_attr_setstacksize(&at, (size_t)1 << 30); }
   pthread_attr_init(&aw); pthread_attr_setstacksize(&aw, (size_t)1 << 28);
   pthread_t th[1024];
-  for (int i = 1; i < rt_threads; i++) if (pthread_create(&th[i], &aw, worker, (void*)(intptr_t)i)) { rt_threads = i; break; }
+  // the program starts at once, on a thread of its own stack; the other
+  // threads are made while it runs, and are not waited for at the end
+  // (but to count their cells)
   if (pthread_create(&th[0], &at, rt_run, 0)) { fprintf(stderr, "bendbis: no thread\n"); return 1; }
+  int made = 1;
+  for (int i = 1; i < rt_threads; i++) { if (pthread_create(&th[i], &aw, worker, (void*)(intptr_t)i)) break; made = i + 1; }
   pthread_join(th[0], 0);
   atomic_store(&rt_stop, 1);
-  for (int i = 1; i < rt_threads; i++) pthread_join(th[i], 0);
+  if (rt_cells) for (int i = 1; i < made; i++) pthread_join(th[i], 0);
   fflush(stdout);
   if (rt_cells) {
 
