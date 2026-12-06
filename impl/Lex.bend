@@ -402,6 +402,35 @@ def is.col(t: Tok) -> Bool:
     case o:
       False{}
 
+# the last token wants more: the line goes on, however it is indented
+def open.tok(t: Tok) -> Bool:
+  match t:
+    case TArr{}:
+      True{}
+    case TOp{k}:
+      True{}
+    case TCons{}:
+      True{}
+    case TAmpOp{}:
+      True{}
+    case TBarOp{}:
+      True{}
+    case TFat{}:
+      True{}
+    case TMeet{}:
+      True{}
+    case TEq{}:
+      True{}
+    case o:
+      False{}
+
+def open(toks: List<&2, Tok>) -> Bool:
+  match toks:
+    case Nil{}:
+      False{}
+    case Con{t, r}:
+      open.tok(t)
+
 # The loop
 # --------
 
@@ -414,7 +443,7 @@ def lex.tok(sc: Sc, l: Lay, depth: Nat) -> LexSt:
 def ck(+x: U32) -> Nat:
   Bool.pick(Nat, is.sp(x), 0n, Bool.pick(Nat, U32.is_eq(x, 10), 1n, Bool.pick(Nat, U32.is_eq(x, 35), 2n, 3n)))
 
-def lex.ch(k: Nat, +x: U32, +r: String, +depth: Nat, +bol: Bool, +col: Nat, sp: Bool, colon: Bool, lstart: Nat, ind: List<&2, Nat>, toks: List<&2, Tok>, any: Bool) -> LexSt:
+def lex.ch(k: Nat, +x: U32, +r: String, +depth: Nat, +bol: Bool, +col: Nat, sp: Bool, colon: Bool, lstart: Nat, ind: List<&2, Nat>, +toks: List<&2, Tok>, any: Bool) -> LexSt:
   match k:
     case 0n:
       LexSt{0n, depth, bol, Nat.add(col, Bool.pick(Nat, bol, 1n, 0n)), True{}, colon, lstart, ind, toks, any}
@@ -423,7 +452,7 @@ def lex.ch(k: Nat, +x: U32, +r: String, +depth: Nat, +bol: Bool, +col: Nat, sp: 
     case 2n:
       LexSt{spn(2n, r), depth, bol, col, True{}, colon, lstart, ind, toks, any}
     case j:
-      lex.tok(scan(tk(x), x, r, hd(r), hd(tl(r)), sp), lay(bol, depth, any, colon, col, lstart, ind, toks), depth)
+      lex.tok(scan(tk(x), x, r, hd(r), hd(tl(r)), sp), lay(bol, depth, any, colon, Bool.pick(Nat, open(toks), 100000n, col), lstart, ind, toks), depth)
 
 def lex.at(st: LexSt, c: Char, r: String) -> LexSt:
   match st c:

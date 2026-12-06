@@ -502,7 +502,7 @@ def fm.par(+xs: List<&2, TT>) -> Fm:
   +j = lidx(xs, 15n)
   Bool.pick(Fm, Bool.or(has(xs, 22n), has(xs, 23n)), fm0(22n, "", 0n, xs, Nil{}, Nil{}),
     Bool.pick(Fm, has(xs, 21n), fm0(23n, "", 0n, xs, Nil{}, Nil{}),
-      Bool.pick(Fm, Nat.is_gt(j, 0n), fm0(24n, nm(at(xs, j)), 0n, take(xs, Nat.sub(j, 1n)), Nil{}, Nil{}),
+      Bool.pick(Fm, Nat.is_gt(j, 0n), fm0(Bool.pick(Nat, Nat.is_gt(lb.l(low(take(xs, Nat.sub(j, 1n)))), 0n), 24n, 30n), nm(at(xs, j)), 0n, take(xs, Nat.sub(j, 1n)), Nil{}, Nil{}),
         fm0(25n, "", 0n, xs, Nil{}, Nil{}))))
 
 # {..}: an equality, its negation, or an annotation
@@ -1090,6 +1090,8 @@ def px(+fuel: Nat, op: PO) -> PR:
         case 23n:
           RE{tup(r.l(px(f, PA{commas(a)})))}
         case 24n:
+          px(f, pe(s, a))
+        case 30n:
           RE{A.EAnn{r.e(px(f, pe(s, a))), A.EVar{s}}}
         case 25n:
           px(f, pe(ty, a))
