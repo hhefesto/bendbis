@@ -382,3 +382,22 @@ one of these was acted on yet.
 - **`calc_add`** was sent no task (the host expanded all of it); in the
   first rental it had one. Not looked into.
 - **Watchdogs**: `GPU-RENT.md` (a destroy with no `-y` aborts).
+
+## The adjunction (2026-12-06, not built blind)
+
+`impl/adj/`: upstream Bend and bendbis as two categories, the inclusion F
+and the lowering G between them, and cata's levels (functor, squares of
+meaning, the way back, adjunction), 38 laws in `impl/adj/LAWS.bend`, each
+proved (`bash impl/adj/check.sh`: 9 modules, `--verdict`, all at once, 59
+s; `bash impl/adj/mutants.sh`: 5 of 5 mutants refused). Measured at the two
+commands by `impl/test/adj.sh` (77 rows agree; `ADJ_MUT=neg` 12 differ,
+`ADJ_MUT=lt` 9). `impl/adj/README.md` says what the proofs do not say:
+above all that the model's meaning, `B.core`, has no book for a program
+that uses F64 (it is for one self-contained file), and that G's square is
+how `B.core` is defined.
+
+Found there, not fixed: bendbis takes an import path with a dot in a
+directory's name, which upstream refuses; and `bendbis lower` writes an
+absolute path, which upstream refuses where bendbis sits under such a
+directory (the nix store). F64 has no arithmetic and no literal here
+(`1.5d` is refused), though `README.md` describes both.

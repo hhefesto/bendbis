@@ -202,6 +202,14 @@ Rules:
   judge runs it later on a rented one.
 - Report what is proved, what is only tested and what failed, as it is.
 
+## After the build: the adjunction
+
+`impl/adj/` (2026-12-06, a sighted addition, as F32 and arrays are): Bend
+and bendbis as two categories, the inclusion and the lowering as functors
+between them, adjoint both ways, 38 laws proved under `--verdict`, and a
+gate that runs the two commands. `impl/adj/README.md` has what is proved,
+what is only measured, and what neither says.
+
 ## Credits
 
 Bend is by [HigherOrderCO](https://github.com/HigherOrderCO), created by
