@@ -8,6 +8,7 @@ import ./Check.bend as C
 import ./Show.bend as W
 import ./Map.bend as M
 import ./Compile.bend as K
+import ./Term.bend as R
 
 # The command: bendbis FILE.bend [--check-only | -o OUT], bendbis lower FILE.bend.
 # It reads the file and what it imports, makes their book, checks it, and
@@ -353,8 +354,25 @@ def naff(ds: List<&2, S.Def>, ns: List<&2, String>) -> List<&2, String>:
 # the defs whose live part is not affine by Spec.affine. Not asked of a
 # program yet: a match here binds the variables before its scrutinee once,
 # above its branches, and Spec.affine counts each branch that uses one.
+def nrun.one(aff: Bool, shr: Bool, +n: String) -> List<&2, String>:
+  match aff shr:
+    case False{} s:
+      [E.strip(n) ++ " (a variable is used more than its quantity allows)"]
+    case True{} False{}:
+      [E.strip(n) ++ " (a call of itself that does not shrink)"]
+    case True{} True{}:
+      Nil{}
+
+# the defs whose live part is not affine, or whose calls of themselves do not shrink
+def nrun(ds: List<&2, S.Def>, ns: List<&2, String>, +k: Nat) -> List<&2, String>:
+  match ds ns:
+    case Con{S.Def{T, +v}, dr} Con{n, nr}:
+      List.append(&2, String, nrun.one(R.affine(v), R.shrinking(k, v), n), nrun(dr, nr, 1n+k))
+    case a b:
+      Nil{}
+
 def go2b(a: Ask, fs: List<&2, String>, +bk: S.Book, +dn: List<&2, String>, g: E.Glo, todo: Nat, perr: Nat) -> IO(Unit):
-  go3(a, fs, todo, perr, bk, dn, g)
+  go3(a, List.append(&2, String, fs, nrun(bk, dn, 0n)), todo, perr, bk, dn, g)
 
 def go2(a: Ask, o: E.Out, +rs: List<&2, C.DR>, perr: Nat) -> IO(Unit):
   match o:

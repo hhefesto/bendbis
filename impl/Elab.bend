@@ -310,12 +310,12 @@ def after(bs: List<&2, LB>, stop: Bool, +k: Nat) -> List<&2, LB>:
     case Nil{} s:
       Nil{}
 
-def lb.args(bs: List<&2, LB>, +d: Nat) -> List<&2, S.Arg>:
+def lb.args(bs: List<&2, LB>, +d: Nat, +k: Nat, +qk: Nat) -> List<&2, S.Arg>:
   match bs:
     case Nil{}:
       Nil{}
     case Con{LB{n, q, u, l}, t}:
-      Con{S.Arg{qq(q), S.Var{Nat.sub(Nat.sub(d, 1n), l)}}, lb.args(t, d)}
+      Con{S.Arg{qq(Bool.pick(Nat, Nat.is_eq(u, k), qk, q)), S.Var{Nat.sub(Nat.sub(d, 1n), l)}}, lb.args(t, d, k, qk)}
 
 def lb.qs(bs: List<&2, LB>) -> List<&2, Nat>:
   match bs:
@@ -666,6 +666,14 @@ def plus.at(rows: List<&2, Row>, +j: Nat, +lab: Nat, +i: Nat, +g: Glo, +fx: FX) 
     case Con{Row{ps, bs, b}, t}:
       Bool.or(pl.row(pn(pat.at(ps, j)), i, lab, g, fx), plus.at(t, j, lab, i, g, fx))
 
+# some case marks column j itself with a +: the match may be used again
+def col.plus(rows: List<&2, Row>, +j: Nat) -> Bool:
+  match rows:
+    case Nil{}:
+      False{}
+    case Con{Row{ps, bs, b}, t}:
+      Bool.or(is.plus(pn(pat.at(ps, j))), col.plus(t, j))
+
 # a field's quantity: its own, the match's where it is plain, + if asked
 def fq(dq: Nat, qu: Nat, plus: Bool) -> Nat:
   match dq plus:
@@ -762,13 +770,13 @@ def plan.ok(ok: Bool, cx: Cx, args: List<&2, S.Arg>, u: Nat, qu: Nat, un: String
 
 # The match on binder u: the binders from the first plain one on are its
 # arguments.
-def plan.split(cx: Cx, +u: Nat, j: Nat, cl: CL, cols: List<&2, Nat>, rows: List<&2, Row>) -> Plan:
+def plan.split(cx: Cx, +u: Nat, +j: Nat, cl: CL, cols: List<&2, Nat>, +rows: List<&2, Row>) -> Plan:
   match cx cl:
     case Cx{g, fx, +bs, as, +d, nu, +pend, self} CL{True{}, cis}:
       +lbs = List.reverse(&2, LB, bs)
       +tl = tele(lbs, lb.stop(lbs, u), u)
-      +qu = lb.q(tl, lb.is(tl, u), u)
-      plan.ok(Bool.and(S.mem(pend, u), Nat.is_lt(qu, 9n)), Cx{g, fx, bs, as, d, nu, pend, self}, lb.args(tl, d), u, qu, lb.n(tl, lb.is(tl, u), u), j, cis, before(tl, lb.is(tl, u), u), after(tl, lb.is(tl, u), u), outer(lbs, lb.stop(lbs, u), u), cols, rows)
+      +qu = Bool.pick(Nat, col.plus(rows, j), 2n, lb.q(tl, lb.is(tl, u), u))
+      plan.ok(Bool.and(S.mem(pend, u), Nat.is_lt(qu, 9n)), Cx{g, fx, bs, as, d, nu, pend, self}, lb.args(tl, d, u, qu), u, qu, lb.n(tl, lb.is(tl, u), u), j, cis, before(tl, lb.is(tl, u), u), after(tl, lb.is(tl, u), u), outer(lbs, lb.stop(lbs, u), u), cols, rows)
     case c CL{False{}, cis}:
       PlFail{3n}
 
