@@ -96,7 +96,9 @@ them):
   `match`, laws and proofs, quantities and kinds, parallel lets and `!`,
   `Unit`, `Bool`, `Nat`, `U32`, `Maybe`, `List`, `String` and `Char` as
   Base has them, the `Equal` lemmas, `IO.print` and a `do` block over it,
-  and F64. Out, for now: arrays, templates, `Map`, F32, every other
+  and F64; since 12-06 (not part of the blind build: `impl/NOTES.md`,
+  "F32 and arrays") also `F32` and `Array` as Base has them. Out, for
+  now: templates, `Map`, every other
   effect, apps, the JS target, `--publish`. The judge's programs keep to
   what is in.
 

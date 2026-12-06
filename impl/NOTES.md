@@ -159,11 +159,16 @@ Open (14), none found false:
   elaboration makes were run by the Spec's own machine: they do run
   there, and are not stuck. `S.eval` is far too slow for anything larger
   (`pow2!(3n)`: 1193 steps, minutes).
-- **The GPU lane, on a GPU**: 20 programs on a rented GTX 1080
-  (`test/gpu/REPORT-gtx1080.txt`): on each the GPU lane answered what one
-  core answered here, what every core and one core of the box answered,
-  and what upstream's binary answered here; no round failed on the
-  device. Here, with no device: the same programs with `--gpu off` on 1
+- **The GPU lane, on a GPU**: 26 programs on a rented GTX 1080
+  (`test/gpu/REPORT-gtx1080-2.txt`, at `ee08ad7`; the first rental,
+  `REPORT-gtx1080.txt`, had 20 programs of numbers only): on each the
+  GPU lane answered what one core answered here, what every core and
+  one core of the box answered, and what upstream's binary answered
+  here and, in its three lanes, on the box; no round failed on the
+  device. Among the 26: F32, records, pairs and arrays (`bang`,
+  `gemm_cases`, ana's matrix product at 256 to 2048). One of them,
+  `calc_add`, had no task on the device.
+  Here, with no device: the same programs with `--gpu off` on 1
   and 16 threads and `--gpu sim` at 3, 64, 16384 and 1000000 lanes.
 - Native runs of three more programs give upstream's answers on 1 to 16
   threads, with cells taken = freed.
@@ -203,8 +208,12 @@ Open (14), none found false:
   `pow2`'s two equal calls into one. So the device's time on those two
   is not their step count; `collatz` is the one of the three whose lanes
   do all their steps.
-- **`bendbis FILE -o OUT` with nvcc**: it runs `nvcc -O2 -w -o OUT OUT.c
-  OUT.gpu.cu -lpthread`. That line was run here (nvcc 12.9 from nixpkgs
+- **`bendbis FILE -o OUT` with nvcc**: since `ee08ad7` it has nvcc
+  build `OUT.gpu.so` alone (`-O3 --fmad=false -shared`) and clang the
+  binary alone (`-DBB_GPU_SO`, `-ldl`), which opens that file beside
+  itself at the first `!` the lane takes; with no such file every `!`
+  runs on the CPU and stderr says so. So OUT is two files where there
+  is nvcc. Those lines were run here (nvcc 12.9 from nixpkgs
   behind a shim that adds its headers; no device) and not on the box,
   where bendbis itself cannot run (it is linked against this machine's
   libc): there `box.sh` built the emitted files with clang and nvcc.
@@ -222,13 +231,15 @@ Open (14), none found false:
   body may name a later def only if it is a type (as upstream) — but Base
   is trusted and not order-checked.
 - Error messages are one line a def, not upstream's.
-- Out, as the README says: arrays, templates (`~`), `Map`, `F32`, other
+- Out, as the README says: templates (`~`), `Map`, other
   effects, `@unsafe` running, apps. Also not done: a lambda with a block
   body, a parenthesized multi-line match.
-- Speed: see `MEASURED.md`. The CPU lanes are slower than upstream's.
-  They keep every number tagged; the device's code, which does not, runs
-  `tree` on one core here in a quarter of the one-core lane's time when
-  clang builds it. The CPU lanes were not given that code.
+- Speed: see `MEASURED.md`. Since `02ed574` and `08eedb7` the CPU
+  lanes have the number lane's code (untagged numbers, records as C
+  structs, typed fork frames) for the defs that fit it, and are faster
+  than upstream's here on 31 rows of 34; on the rented box they lose
+  more rows than they win, and the GPU lane loses to upstream's on 21
+  of 25 ("What the box said", at the end).
 
 ## Guessed, or found by trial
 
@@ -331,4 +342,43 @@ Known wrong or missing here:
   matrix product on its ten shapes and at 256; `test/f32/bang.bend`:
   the same task twice in a row on one array, a task after a join, tasks
   that answer a pair and a record) gives upstream's bytes at the default
-  lanes and at 4, where the forks themselves are tasks.
+  lanes and at 4, where the forks themselves are tasks. On a GTX 1080
+  (12-06, second rental): `bang`, `gemm_cases` and the product at 256,
+  512, 1024 and 2048 gave the same answers on the device.
+
+## What the box said, 12-06 (second rental), and what it asks for
+
+`test/gpu/REPORT-gtx1080-2.txt`; the tables are in `MEASURED.md`. Not
+one of these was acted on yet.
+
+- **CUDA's start is twice upstream's.** A bendbis process that sends a
+  `!` to the card spends 0.21 to 0.27 s before the device does anything
+  (the lane's own count, `start ms`); upstream's whole run of a small
+  program on its GPU lane is 0.11 to 0.14 s. So bendbis's GPU lane is
+  behind upstream's on 21 rows of 25, and ahead only where the work is
+  large (`tree` 2^22 and 2^24, `pow2` 30, `collatz` 2^26). Why upstream
+  starts faster I have not read out of its runtime. A guess to try
+  first: bendbis's device file is nvcc's C++ over CUDA's runtime
+  library, whose first call sets up more than the driver's own calls
+  (`cuInit`, a context, a module loaded from code compiled at build
+  time) would.
+- **A first run with arrays takes 2.8 s on the device**, later runs
+  milliseconds (five programs, each on its first run). Probably the
+  driver compiling the device's code once; not checked. Upstream's
+  binaries were given `--gpu-build` before they were timed, so their
+  first runs are not in the report: nothing is known of how the two
+  compare there.
+- **Ana's matrix product on the card**: 0.29 to 0.47 s against
+  upstream's 0.14 to 0.21; at 2048 the start is 0.21 of bendbis's 0.465,
+  so even with no start it would only tie. The array is copied to the
+  device and back once a `!`; what else the 0.25 s is was not measured.
+- **The CPU lanes on the box**: ahead on `tree`, `pow2`, the large
+  `collatz`; behind on ana's product (1.6 to 2.5 times upstream's time,
+  where here it is ahead by 1.03 to 1.5), on `mix`, and by a millisecond
+  on everything short. The two binaries were not built alike there
+  (bendbis's by the box's clang 14 for its Haswell; upstream's by clang
+  21 here), so the next bundle should carry bendbis's binaries built
+  here too, to tell the compiler from the machine.
+- **`calc_add`** was sent no task (the host expanded all of it); in the
+  first rental it had one. Not looked into.
+- **Watchdogs**: `GPU-RENT.md` (a destroy with no `-y` aborts).
