@@ -202,8 +202,8 @@ Open (14), none found false:
   device's code (with arrays, the whole call is, on the cells as it
   found them: the device's copies may be part of the way through a
   round) and
-  counted, but an overrun that does not fault would not be seen. CUDA
-  takes 0.2 s to start, once a process. The answers of a `!` are kept
+  counted, but an overrun that does not fault would not be seen. The card
+  takes 0.05 to 0.11 s to start, once a process. The answers of a `!` are kept
   until it ends: memory grows with its distinct tasks.
 - **What the device's compiler does to the test programs**: once the
   words are untagged, `tree`'s leaf (`x * a + c`, 4096 times) is folded
@@ -270,9 +270,10 @@ Open (14), none found false:
 - Speed: see `MEASURED.md`. Since `02ed574` and `08eedb7` the CPU
   lanes have the number lane's code (untagged numbers, records as C
   structs, typed fork frames) for the defs that fit it, and are faster
-  than upstream's here on 31 rows of 34; on the rented box they lose
-  more rows than they win, and the GPU lane loses to upstream's on 21
-  of 25 ("What the box said", at the end).
+  than upstream's here on 32 rows of 34; on the rented box they win
+  half the rows (the long ones), and the GPU lane is under upstream's
+  on 20 of 26 since the third rental
+  ("What the box said", at the end).
 
 ## Guessed, or found by trial
 
@@ -376,13 +377,15 @@ Known wrong or missing here:
   the same task twice in a row on one array, a task after a join, tasks
   that answer a pair and a record) gives upstream's bytes at the default
   lanes and at 4, where the forks themselves are tasks. On a GTX 1080
-  (12-06, second rental): `bang`, `gemm_cases` and the product at 256,
+  (12-06, second and third rentals): `bang`, `gemm_cases` and the product at 256,
   512, 1024 and 2048 gave the same answers on the device.
 
 ## What the box said, 12-06 (second rental), and what it asks for
 
-`test/gpu/REPORT-gtx1080-2.txt`; the tables are in `MEASURED.md`. Not
-one of these was acted on yet.
+`test/gpu/REPORT-gtx1080-2.txt`; its tables were in `MEASURED.md` until
+the third rental's took their place. The first two were acted on at
+`4c8aefe` and the fourth answered (the next section); not
+the others.
 
 - **CUDA's start is twice upstream's.** A bendbis process that sends a
   `!` to the card spends 0.21 to 0.27 s before the device does anything
@@ -415,6 +418,52 @@ one of these was acted on yet.
 - **`calc_add`** was sent no task (the host expanded all of it); in the
   first rental it had one. Not looked into.
 - **Watchdogs**: `GPU-RENT.md` (a destroy with no `-y` aborts).
+
+## What the box said the third time, 12-06, and what is left
+
+`test/gpu/REPORT-gtx1080-3.txt` (`4c8aefe`; a GTX 1080 again, with a
+two-core i3); the tables are in `MEASURED.md`.
+
+- **The card's start: done.** The lane now starts the card by the
+  driver's own calls (above, "`bendbis FILE -o OUT` with nvcc"), read
+  out of the C upstream emits (`bend FILE -o OUT.c`): `cuInit`, the
+  primary context, a module loaded from code compiled when the binary
+  was built, and one queue to the card. A small program's whole run on
+  the GPU lane is 0.059 to 0.079 s against upstream's 0.069 to 0.082
+  on that box, the start 46 to 75 ms of it, the context 35 to 62 ms of
+  that. The lane is under upstream's on 20 rows of 26 (it was 4 of
+  25). What made the difference was not measured apart on one box, but
+  one part was: with the driver's 8 queues the context takes 88 to 98
+  ms, with 32 it takes 0.27 s (the old lane's whole start was 0.21 to
+  0.27 s).
+- **A first run with arrays: done.** The device file has the machine's
+  code for the card's family, so the driver compiles nothing: those
+  programs' first runs loaded it in under a millisecond.
+- **Ana's matrix product on the card: still behind**, by 1.2 times at
+  512, 2.1 at 1024 and 1.3 at 2048 (0.211 s against 0.165), and ahead
+  at 256 by 3%. At 1024, of 230 ms: the start 60, the device 39, the
+  matrices to the card and back 26, the host about 105. To look at
+  next, in this order: what the host does in those 105 ms (65536 tasks
+  expanded in 4 rounds on one thread, each answer kept in the table;
+  the matrices made on one core); then the copies (memory the card can
+  read at once, as upstream has it, or pinned).
+- **The CPU lanes on the box, built alike this time**: ahead on `tree`
+  (3 to 4.6 times), `pow2` (1.4 to 1.6), ana's product from 512 (4 to
+  15%); within 10% either way on `collatz` and `mix`; behind by a
+  millisecond or two on every program that takes under 10 ms (0.003 to
+  0.004 s against 0.002), which here it is not. So the second box's
+  loss on ana's product was its clang 14, and the millisecond is the
+  machine or its two cores, not the libc (the same under both now).
+  Not looked into further.
+- **`calc_add`** is still sent no task.
+- **What is known to be weak in the new start**: the arrays read back
+  at the end of a call are written over the host's cells as they come,
+  so if that copy fails the program stops (it says so) where a round's
+  failure is made up for; the device file's bytes depend on the
+  directory it was built in; a card of a family the file has no
+  machine code for (older than 2016's, or newer than 89) makes the
+  driver compile at the first run, which was not seen on a card; and
+  nothing but a GTX 1080 under driver 580 has run any of it.
 
 ## The adjunction (2026-12-06, not built blind)
 

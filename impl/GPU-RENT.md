@@ -4,8 +4,9 @@
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | 64364111 | 64073398 | GTX 1080, 8 GB | 580.196.07 | 0.0413 | South Korea | 2026-12-06 07:29:45 | 2026-12-06 07:43:48 | 14.1 | $0.0097 |
 | 2 | 64413884 | 64073393 | GTX 1080, 8 GB | 580.196.07 | 0.0414 | South Korea | 2026-12-06 14:27:44 | 2026-12-06 14:45:07 | 17.4 | $0.0120 |
+| 3 | 64426534 | 64398267 | GTX 1080, 8 GB | 580.196.07 | 0.0414 (0.0456 by the instance's own line) | South Korea | 2026-12-06 16:21:27 | 2026-12-06 16:36:58 | 15.5 | $0.0118 |
 
-Total: **31.5 minutes** of the 120 allowed, **about two cents** by the rates (the account's credit went from $14.8839 to $14.8668 over the second). Two rentals, each of one box, each by its own yes of the human (the second: "once the GPU lane takes records").
+Total: **47.0 minutes**, **about three cents** by the rates (the account's credit went from $14.8839 to $14.8668 over the second, and from $14.8650 to $14.8545 over the third). Three rentals, each of one box, each by its own yes of the human (the second: "once the GPU lane takes records"; the third: once a fix of the card's start had passed a dry run, with two hours allowed again, of which it took 15.5 minutes).
 
 - Why this box: the cheapest offer that met the search (one GPU, verified,
   reliability over 0.97, 20 GB of disk, 200 Mbit/s down). A GTX 1080
@@ -61,3 +62,42 @@ Total: **31.5 minutes** of the 120 allowed, **about two cents** by the rates (th
 - Nothing was debugged on rented time: the bundle and `box.sh` had been
   run through here with nvcc 12.9 and `--gpu sim`.
 - What came back: `test/gpu/REPORT-gtx1080-2.txt`, as the box wrote it.
+
+## The third rental (row 3), 12-06
+
+- Why: the lane's start was rewritten (`4c8aefe`: the driver's own
+  calls, the device's code compiled when the binary is built); on the
+  second rental it was 0.21 to 0.27 s, twice upstream's whole run.
+- Which box: the cheapest offer of the same search as row 2. This time
+  that was the same model of card under the same driver with a Core
+  i3-4130 (2 cores, 4 threads, 2 for the container): a slower and
+  smaller CPU than rows 1 and 2 had. Same image, though nothing of it
+  was used but the driver's library and, for upstream's binaries,
+  libnvrtc: the box compiled nothing.
+- Sent: `bundle.tgz` (8.0 MB, 259 files: 27 programs' sources,
+  bendbis's binaries and device files of them built here with what it
+  emitted for them, their answers here, upstream bend's binaries of
+  them built here with and without CUDA's headers, the libc all of
+  them are linked against, `box.sh`). The API key did not leave this
+  machine.
+- Course: created 16:21:27; running 16:24:02 (the image was pulled
+  this time); the box's own ssh port did not answer, vast's relay did
+  (16:27:08; three minutes lost finding that out); bundle copied
+  16:27:42; six runs by hand to see the lane on the card before the
+  script (all on the device, answers right); `BOX_T=900 ./box.sh`
+  started 16:27:59 and ended by 16:36:10 (482 s by its own count;
+  stderr empty); report copied back, and each run's `--gpu-stats`;
+  three more runs by hand of `gemmf` 1024, bendbis's and upstream's;
+  destroyed 16:36:58; `vastai show instances` listed nothing at
+  16:37:05, 16:37:16 and 16:37:25.
+- Watchdogs: a systemd user timer and a background sleep, both
+  `vastai destroy instance -y ID`, the form tried on nothing first (it
+  answered 404 and did not ask); both were stopped after the destroy.
+  A fault of mine there: the `pkill -f` that stopped the second
+  matched the shell running it and killed that too (nothing was lost:
+  the destroy had already been confirmed).
+- Nothing was debugged on rented time. The bundle's `box.sh` had been
+  run through here, whole, with `test/gpu/mockcuda.c` in the driver's
+  place: the first time the host's side of the lane was run before a
+  rental and not only the device's code.
+- What came back: `test/gpu/REPORT-gtx1080-3.txt`, as the box wrote it.

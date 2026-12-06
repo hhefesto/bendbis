@@ -5,13 +5,18 @@ Two machines:
 - **here** (olimpo): AMD Ryzen 7 3700X, 8 cores / 16 threads, Linux;
   clang 21.1.8; upstream `bend` 2.0.40 (the flake's). Its GPU is an AMD
   RX 580: nothing was run on it.
-- **the box**: a rented machine, twice (`GPU-RENT.md`: 14.1 minutes
-  at `706112d`, 17.4 minutes at `ee08ad7`, both 12-06; two offers, the boxes
-  alike, whether one machine is not known):
-  NVIDIA GeForce GTX 1080 (8 GB, driver 580.196.07), Xeon E5-2620 v3 at
-  2.4 GHz of which the container could use 6 threads' worth, nvcc 12.4,
-  clang 14. The GPU lane was run there and nowhere else. Every number
-  of the box below is the second rental's unless it says otherwise.
+- **the box**: a rented machine with an NVIDIA GeForce GTX 1080 (8 GB,
+  driver 580.196.07), three times, all 12-06 (`GPU-RENT.md`): 14.1
+  minutes at `706112d` and 17.4 at `ee08ad7`, on boxes alike (Xeon
+  E5-2620 v3 at 2.4 GHz, 6 threads' worth for the container; nvcc 12.4
+  and clang 14 built the programs there); 15.5 minutes at `4c8aefe`,
+  on a box with the same card and a Core i3-4130 at 3.4 GHz (2 cores,
+  4 threads, of which the container could use 2), where nothing was
+  compiled: bendbis's binaries and device files, like upstream's
+  binaries, were built here (clang 21.1.8 for any x86-64, nvcc 12.9)
+  and run there under the bundle's libc. The GPU lane was run there
+  and nowhere else. Every number of the box below is the third
+  rental's unless it says otherwise.
 
 Commands (from the root of the branch, `clang` on `PATH`, e.g. inside
 `nix develop`). Every process they start is under `impl/lim.sh` (a
@@ -25,8 +30,9 @@ memory cap and a time limit), which costs about 15 ms a run:
     impl/test/gate.sh             # the proof gate for the laws proved
     impl/test/calc.sh             # the compiled lanes against Spec.bend's eval, 5 small programs
     impl/test/model.sh            # the calculus's step count against wall time, 1 program
-    impl/test/gpu/bundle.sh DIR   # what goes to a machine with a card
-    DIR/box.sh > report.txt       # there: build, run, compare, time
+    impl/test/gpu/bundle.sh DIR   # what goes to a machine with a card (nix develop .#cuda)
+    DIR/box.sh > report.txt       # there: run, compare, time (it compiles nothing)
+    impl/test/gpu/mock.sh         # the lane's host side against a stand-in for the driver, 12 programs (nix develop .#cuda)
 
 Programs: `impl/test/cases/*.bend` (24, small); `impl/test/bench/`:
 `loop` (30M-step Nat loop, a 3M-cell list built and counted), `pow2`
@@ -60,15 +66,17 @@ too), `two` (several `!`, one on a def of lists); `impl/test/calc/`
   Not narrowed further. (Numbers of 12-05, before the CPU lanes were
   rewritten; not measured again.)
 - **The size past which the GPU beats every core, on the box**: where
-  every core needs more than about 0.3 to 0.5 s. The GPU lane takes
-  0.24 to 0.47 s whatever the size measured, 0.21 to 0.27 s of it
-  CUDA's start. On `tree` that is between 2^22 leaves (GPU 0.252 s,
-  every core 0.129 s) and 2^24 (0.258, 0.472); on `collatz` between
-  2^22 numbers (0.252, 0.179) and 2^26 (0.354, 3.318); on `pow2`
-  between n = 26 (0.241, 0.071) and 30 (0.260, 0.990); on ana's matrix
-  product at about 1024 x 1024 (0.463, 0.485). Sizes in between were
-  not run. (With the first rental's slower CPU lanes the sizes were a
-  step of the table lower.)
+  every core needs more than about 0.07 s. The GPU lane takes 0.058 to
+  0.080 s for anything small, 0.044 to 0.110 s of it the card's start.
+  With the third rental's two cores that is: on `tree` between 2^16
+  leaves (GPU 0.064 s, every core 0.007 s) and 2^20 (0.066, 0.073); on
+  `collatz` between 2^18 numbers (0.079, 0.029) and 2^22 (0.080,
+  0.498); on `pow2` between n = 22 (0.060, 0.011) and 26 (0.058,
+  0.133); on ana's matrix product between 512 x 512 (0.107, 0.072) and
+  1024 (0.230, 1.101). Sizes in between were not run. (In the second
+  rental the lane took 0.24 to 0.47 s, 0.21 to 0.27 s of it start, and
+  "every core" was six slower ones: the GPU won from `tree` 2^24,
+  `collatz` 2^26, `pow2` 30 and the product at 1024.)
 
 ## Each measured law
 
@@ -115,66 +123,100 @@ core and with the device's code. On the box `sum`, `walk` and `pow2`
 gave the same on the GTX 1080 (4, 2 and 4 tasks on the device; the two
 trees were run with `--gpu-lanes 4`, since with the default the host
 expands all of so small a tree); `add` gave the same with no task on
-the device (in the first rental it had 1). For the 22 larger programs
+the device (in the first rental it had 1); the third rental gave the
+same. For the 23 larger programs
 the calculus's answer is not known (too slow): there the GPU lane,
 every core and one core of the box, one core here and upstream's
 binary in its three lanes on the box all agree.
 
-**GPU, then every core, then one core.** On the box, second rental
-(12-06, `ee08ad7`), wall seconds, best of 5 runs (of 3 where the first
+**GPU, then every core, then one core.** On the box, third rental
+(12-06, `4c8aefe`), wall seconds, best of 5 runs (of 3 where the first
 run takes over 3 s, one run over 10 s); from
-`impl/test/gpu/REPORT-gtx1080-2.txt`. "Every core" is 6 threads, the
-container's share. The first rental's table (`REPORT-gtx1080.txt`,
-`706112d`) had about the same GPU times (0.22 to 0.32 s) and CPU lanes 2 to 50
-times slower: those were the CPU lanes before `02ed574` and `08eedb7`.
+`impl/test/gpu/REPORT-gtx1080-3.txt`. "Every core" is 2 threads, the
+container's share. The second rental's table (`REPORT-gtx1080-2.txt`,
+`ee08ad7`, six threads of a slower Xeon) had GPU times of 0.24 to 0.47 s
+on the same card: its lane started the card through CUDA's runtime
+library; this one does by the driver's own calls.
 
-| program | GPU lane | every core (6) | one core | in that order? |
+| program | GPU lane | every core (2) | one core | in that order? |
 |---|---|---|---|---|
-| `tree`, 2^8 leaves | 0.255 | 0.005 | 0.005 | no |
-| `tree`, 2^12 | 0.244 | 0.005 | 0.006 | no |
-| `tree`, 2^16 | 0.251 | 0.007 | 0.017 | no |
-| `tree`, 2^20 | 0.259 | 0.036 | 0.203 | no |
-| `tree`, 2^22 | 0.252 | 0.129 | 0.620 | no |
-| `tree`, 2^24 | 0.258 | 0.472 | 2.443 | yes |
-| `collatz`, 2^14 numbers | 0.252 | 0.005 | 0.007 | no |
-| `collatz`, 2^18 | 0.259 | 0.016 | 0.060 | no |
-| `collatz`, 2^22 | 0.252 | 0.179 | 0.928 | no |
-| `collatz`, 2^26 | 0.354 | 3.318 | 17.345 | yes |
-| `pow2`, n = 22 | 0.244 | 0.010 | 0.031 | no |
-| `pow2`, n = 26 | 0.241 | 0.071 | 0.337 | no |
-| `pow2`, n = 30 | 0.260 | 0.990 | 4.958 | yes |
-| `mix`, 3^7 leaves | 0.254 | 0.006 | 0.008 | no |
-| `mix`, 3^10 | 0.270 | 0.026 | 0.127 | no |
-| `two` | 0.251 | 0.005 | 0.005 | no |
-| `bang` (F32, records, pairs, arrays; 4 `!`) | 0.239 | 0.005 | 0.005 | no |
-| `gemm_cases` (ana's product, 10 small cases) | 0.255 | 0.006 | 0.006 | no |
-| `gemmf`, 256 x 256 (ana's product, F32) | 0.291 | 0.016 | 0.054 | no |
-| `gemmf`, 512 | 0.320 | 0.074 | 0.334 | no |
-| `gemmf`, 1024 | 0.463 | 0.485 | 2.543 | yes, by 5% |
-| `gemmf`, 2048 | 0.465 | 1.834 | 8.538 | yes |
+| `tree`, 2^8 leaves | 0.064 | 0.002 | 0.003 | no |
+| `tree`, 2^12 | 0.059 | 0.003 | 0.003 | no |
+| `tree`, 2^16 | 0.064 | 0.007 | 0.011 | no |
+| `tree`, 2^20 | 0.066 | 0.073 | 0.143 | yes, by 10% |
+| `tree`, 2^22 | 0.068 | 0.293 | 0.565 | yes |
+| `tree`, 2^24 | 0.067 | 1.174 | 2.253 | yes |
+| `collatz`, 2^14 numbers | 0.075 | 0.006 | 0.007 | no |
+| `collatz`, 2^18 | 0.079 | 0.029 | 0.050 | no |
+| `collatz`, 2^22 | 0.080 | 0.498 | 0.845 | yes |
+| `collatz`, 2^26 | 0.154 | 8.101 | 16.384 | yes |
+| `pow2`, n = 22 | 0.060 | 0.011 | 0.020 | no |
+| `pow2`, n = 26 | 0.058 | 0.133 | 0.280 | yes |
+| `pow2`, n = 30 | 0.075 | 2.159 | 4.447 | yes |
+| `mix`, 3^7 leaves | 0.062 | 0.004 | 0.005 | no |
+| `mix`, 3^10 | 0.077 | 0.043 | 0.083 | no |
+| `two` | 0.064 | 0.003 | 0.002 | no |
+| `threads` (a `!` from a second thread) | 0.095 | 0.032 | 0.032 | no |
+| `bang` (F32, records, pairs, arrays; 4 `!`) | 0.077 | 0.004 | 0.004 | no |
+| `gemm_cases` (ana's product, 10 small cases) | 0.064 | 0.003 | 0.003 | no |
+| `gemmf`, 256 x 256 (ana's product, F32) | 0.076 | 0.011 | 0.018 | no |
+| `gemmf`, 512 | 0.107 | 0.072 | 0.137 | no |
+| `gemmf`, 1024 | 0.230 | 1.101 | 1.971 | yes |
+| `gemmf`, 2048 | 0.211 | 2.908 | 5.499 | yes |
 
-So: the order holds on this box only where every core needs more than
-about 0.3 to 0.5 s; under that the GPU is last. What these numbers are,
-and are not:
+So: the order holds on this box where every core needs more than about
+0.07 s; under that the GPU is last. What these numbers are, and are
+not:
 
-- The GPU lane's time is nearly all start: 0.21 to 0.27 s for CUDA in
-  each process (the lane's own count; opening `OUT.gpu.so` is in it).
-  The device's own time in a later run is 1.0 ms for `tree` at 2^22
-  leaves and 4.9 ms for `collatz` at 2^22 numbers (below).
-- The first run on the box of each of the five programs with arrays
-  (`gemm_cases`, `gemmf_*`) took 2.8 to 2.9 s on the device; their
-  later runs are the times in the table (best of 3). I take this to be
-  the driver compiling the device's code once and keeping it; not
-  checked. A first run costs that.
+- The GPU lane's time on a small program is nearly all the card's
+  start: 44 to 110 ms in each process at a program's first run, 46 to
+  75 ms at a later one (the lane's own count, `--gpu-stats`). Its
+  parts, over the 26 programs' later runs: opening the device's file
+  and the driver's library 1.2 to 1.8 ms, `cuInit` 7 to 15 ms, the
+  context 35 to 62 ms, loading the device's file 0.1 to 0.7 ms, a
+  lane's stack 1.9 to 3.0 ms. The context is the part to shorten, and
+  the one thing found that shortens it is asked for already: one queue
+  to the card (`CUDA_DEVICE_MAX_CONNECTIONS=1`, as upstream's runtime
+  sets it). With 8 the context took 88 to 98 ms and the whole run
+  0.131 to 0.146 s; with 32, 266 to 270 ms and 0.34 to 0.37 s (the
+  report's "the card's start", on `pow2` 22, `tree` 2^16 and `gemmf`
+  256). A stack of 1 KB or 64 KB a lane, or the driver loading the
+  code eagerly, changed the run by 22 ms at most and not the same way
+  on the three programs (64 KB: +22, +12 and -5 ms): within what
+  two runs of the same thing differ by on this box.
+- The second rental's lane spent 0.21 to 0.27 s on its start, on the
+  same model of card under the same driver, through CUDA's runtime
+  library. The two were not run on one box: the old lane's files were
+  not in the third bundle. So "the start went from 0.21-0.27 s to
+  0.05-0.11 s" compares two boxes; upstream's own GPU lane, which
+  was on both, took 0.11 to 0.14 s for a small program on the second
+  and 0.069 to 0.082 s on the third.
+- A first run compiles nothing now. In the second rental the first run
+  on the box of each program with arrays took 2.8 to 2.9 s on the
+  device. I take that to have been the driver compiling CUDA's portable
+  code (that lane's file had no machine code for this card's family):
+  with the family's machine code in the file there is no such wait,
+  loading it took 0.6 to
+  0.8 ms at those programs' first runs and their first rounds 0.1 to
+  16 ms (61 ms for `gemmf` 2048, whose one round that is).
+- The device's own time: 0.2 to 0.8 ms for the small programs, 0.7 ms
+  for `tree` at 2^22 leaves, 4.6 to 6.3 ms for `collatz` at 2^22
+  numbers, 76 to 97 ms at 2^26, 3 to 61 ms for `gemmf` 256 to 2048.
+  (In the second rental the small programs' device time was 18 to 30
+  ms: CUDA's runtime library loading the code at the first launch, I
+  take it; not checked.)
 - On `tree` the device does not do 4096 steps a leaf (its compiler folds
   them), and on `pow2` the two equal calls become one: on those two the
   GPU's time is not for the work the CPU lanes did. `collatz` and
   `gemmf` are the fair ones.
-- Six threads of a 2015 Xeon is a small "every core".
+- Two threads of a 2013 i3 is a very small "every core": a machine
+  with more cores moves every threshold up.
 - `mix` loses at both sizes: its joins are tasks, a round a level.
-- F32, records, pairs and arrays had only been run with the device's
-  code on a CPU core before this rental. On the card all 26 programs
-  give the answers of one core here and of upstream's binary.
+- `threads` is a `!` taken by a second thread of the program after the
+  first thread started the card: all three of its `!` calls ran on the
+  card, no round failed.
+- On the card all 26 programs with a task give the answers of one core
+  here and of upstream's binary, as in the second rental.
 - `calc_add` is not on the device: its `!` expands to no task (the
   box's line says NO GPU; with the first rental it was 1 task). Not
   looked into.
@@ -184,25 +226,29 @@ Lanes, on the box: wall seconds (and the device's own milliseconds) by
 
 | lanes | `tree`, 2^22 | `collatz`, 2^22 |
 |---|---|---|
-| 256 | 0.249 (8.1 ms) | 0.410 (198.5 ms) |
-| 1024 | 0.259 (2.3 ms) | 0.287 (43.3 ms) |
-| 4096 | 0.253 (1.1 ms) | 0.253 (11.4 ms) |
-| 16384 | 0.249 (1.0 ms) | 0.257 (4.9 ms) |
-| 65536 | 0.255 (1.4 ms) | 0.264 (6.0 ms) |
-| 262144 | 0.300 (2.9 ms) | 0.333 (9.4 ms) |
-| 1048576 | 0.543 (13.5 ms) | 0.679 (20.0 ms) |
+| 256 | 0.068 (6.5 ms) | 0.226 (167.0 ms) |
+| 1024 | 0.067 (1.8 ms) | 0.111 (42.2 ms) |
+| 4096 | 0.063 (0.6 ms) | 0.076 (10.9 ms) |
+| 16384 | 0.062 (0.6 ms) | 0.068 (4.6 ms) |
+| 65536 | 0.075 (1.2 ms) | 0.079 (4.8 ms) |
+| 262144 | 0.108 (2.5 ms) | 0.135 (6.3 ms) |
+| 1048576 | 0.255 (8.2 ms) | 0.358 (13.3 ms) |
 
-16384, the default, is the device's best on both.
+16384, the default, is the best on both, as on the second rental's box.
+
 
 **Faster than what there was.** Against upstream `bend` 2.0.40 (bendbis
 `master` was not available to this build, so nothing is said of it).
-The answer is: **on the CPU here, yes on 31 rows of 34; on the box, no
-on most rows; on the GPU, no, except on the four largest programs.**
+The answer is: **on the CPU here, yes on 32 rows of 34; on the box's
+CPU, on half the rows; on the GPU, on 20 rows of 26, and not on ana's
+matrix product past 256.**
 
-Here (olimpo), `impl/test/lanes.sh` at `ee08ad7`: each program built by
+Here (olimpo), `impl/test/lanes.sh`: each program built by
 both, same bytes of output required, best wall time of 20 runs under
 50 ms, 5 under 3 s; no wrapper around the timed process. "x" is
-upstream's time over bendbis's.
+upstream's time over bendbis's. The table is `ee08ad7`'s; at `4c8aefe`
+(the CPU lanes' code is the same) the script gave 32 won, 2 lost
+(`mix` 3^7 on both, ties), wrong 0.
 
 | program | 1 thread: bendbis, upstream, x | 16 threads: bendbis, upstream, x |
 |---|---|---|
@@ -231,35 +277,51 @@ are not settled by these runs. The rows of `gemmf` are with
 `-march=native`, which bendbis gives clang and upstream does not;
 with `BENDBIS_PORTABLE=1` bendbis loses them by 4 to 13% (`NOTES.md`).
 
-On the box, `box.sh` at `ee08ad7`, 26 programs, each lane against
-upstream's own binary of the same program run there; answers the same
-in all 77 rows:
+On the box, `box.sh` at `4c8aefe` (third rental), 27 programs, each
+lane against upstream's own binary of the same program run there;
+answers the same in all 80 rows (and no GPU row for `calc_add`, which
+gives the lane no task):
 
 | lane | bendbis under upstream | over or equal |
 |---|---|---|
-| one core | 11 | 15 |
-| every core (6) | 9 | 17 |
-| GPU | 4 | 21 |
+| one core | 13 | 14 |
+| every core (2) | 14 | 13 |
+| GPU | 20 | 6 |
 
 - One core and every core: won on `tree` 2^16 to 2^24 (upstream takes
-  2.0 to 4.5 times as long), `pow2` (1.1 to 1.4 times), `collatz` 2^22
-  and 2^26 (1.01 to 1.06). Lost on the programs that take under 10 ms
-  (0.005 s against 0.004 s: a millisecond of start, see below), on `mix`
-  and `collatz` 2^18 (7 to 13%), and on `gemmf`: bendbis takes 1.6 to
-  2.5 times upstream's time there, where here it wins.
-- That comparison is not even-handed, and I do not know which way it
-  leans: bendbis's binaries were built on the box by its clang 14 with
-  `-march=native` (a Haswell), upstream's were built here by clang
-  21.1.8 and carried over. `gemmf`'s loss may be clang 14's code for
-  the inner loop; not checked. The millisecond of start may be the
-  box's libc against the bundle's; not checked either.
-- GPU: upstream's GPU lane takes 0.11 to 0.14 s for every small
-  program, bendbis's 0.24 to 0.29 s: upstream starts CUDA in about half
-  the time. Bendbis wins only where the work outgrows the start:
-  `tree` 2^22 (0.252 against 0.309) and 2^24 (0.258 against 0.916),
-  `pow2` 30 (0.260 against 0.412), `collatz` 2^26 (0.354 against
-  0.496). On `gemmf` upstream's GPU lane is 2.1 to 3.1 times faster at
-  every size (2048: 0.213 against 0.465).
+  3.1 to 4.6 times as long), `pow2` (1.4 to 1.6 times), `threads`
+  (3.7), `gemmf` 512 to 2048 (1.04 to 1.15), and narrowly (2 to 5%) on
+  one row each of `collatz` 2^22, 2^26 and `mix` 3^10. Lost on the ten
+  programs that take under 10 ms, on both lanes (mostly 0.003 to 0.004
+  s against upstream's 0.002); on `collatz` 2^18 (4 to 6%); on one row
+  each of `collatz` 2^22 (10%), 2^26 (1%) and `mix` 3^10 (5%); and, as
+  ties, on `tree` 2^12 and `gemmf` 256.
+- This time the comparison is even-handed: both compilers' binaries
+  were built here by the same clang for any x86-64 and run there under
+  the same libc. `gemmf`, which the second rental's box lost by 1.6 to
+  2.5 times (its clang 14 had built bendbis's binary there), is won.
+- The millisecond or two that every short program loses is bendbis's
+  start on that box (here the same binary's start is under upstream's:
+  0.76 ms against 1.23 ms for `bang`, `NOTES.md`). What it is was not
+  looked into; a guess is the gigabyte of stack mapped for the
+  program's thread, or the threads made at the start, on two cores.
+- GPU: for a small program bendbis's lane takes 0.059 to 0.079 s and
+  upstream's 0.069 to 0.082 s; bendbis is under on 20 rows, by 3 to
+  24% on the small ones and by up to 12 times where there is work
+  (`tree` 2^24: 0.067 against 0.858; `pow2` 30: 0.075 against 0.373;
+  `collatz` 2^26: 0.154 against 0.447). In the second rental it was
+  under on 4 rows of 25.
+- The 6 rows lost: `calc_walk` (0.074 against 0.069), `collatz` 2^18
+  (0.079, 0.075) and `mix` 3^10 (0.077, 0.071), all within what the
+  start varies by from run to run; and ana's matrix product, which is
+  not: 512 (0.107 against 0.089), 1024 (0.230 against 0.110) and 2048
+  (0.211 against 0.165). At 1024 the lane's own count gives the card's
+  start 60 ms, the device 39 ms, the array to the card and back 26 ms:
+  about 105 ms of the 230 are the host's, not split further (the
+  program making its matrices, the expansion of 65536 tasks in 4
+  rounds, their answers kept in a table). Upstream keeps its heap in
+  memory the card shares (its guide says so; `cuMemAllocManaged` in
+  the C it emits) and copies nothing. Not acted on.
 
 Checking and building, here, `impl/test/measure.sh` (under the wrapper,
 15 to 25 ms in every number):
@@ -275,11 +337,13 @@ Checking and building, here, `impl/test/measure.sh` (under the wrapper,
 Checking is faster on small files (the start-up) and 3 to 3.5 times
 slower on large ones. Building is faster.
 
-So the law holds for none of the three lanes as stated ("faster than
-upstream"): one core and every core hold here on all but ties and fail
-on the box's `gemmf`, `mix` and short programs; the GPU lane fails
-wherever CUDA's start is most of the run. What would have to change is
-in `NOTES.md` ("What the box said, 12-06").
+So the law ("faster than upstream") holds for none of the three lanes
+on every row: one core and every core hold here on all but ties, and
+on the box on every program long enough to time but a few within 10%,
+and fail on the box by a millisecond or two on every short one; the
+GPU lane holds on 20 rows of 26 and fails on ana's matrix product from
+512 up. What would have to change is in `NOTES.md` ("What the box
+said, 12-06").
 
 **The model is real.** See the first constant: 1.09 ns and 3.74 ns a
 step on the one program whose steps were counted; 10 ns stated. (Those
