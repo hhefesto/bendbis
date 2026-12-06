@@ -939,13 +939,13 @@ static void g_die(const char* what, int e) { fprintf(stderr, "bendbis: the devic
 #include <signal.h>
 #define BB_CH HUGE
 #define BB_MAXK 64              // the arrays the device keeps at a time (one more is copied each call)
-typedef struct BKeep { char* m; size_t bytes; CUptr d, snap; uint8_t* st; uint8_t* st0; } BKeep;   // st: a chunk is the device's; st0: it was when the call under way started
+typedef struct BKeep { char* m; size_t bytes; CUptr d, snap; uint8_t* st; uint8_t* st0; uint32_t ahead; size_t next; } BKeep;   // st: a chunk is the device's; st0: it was when the call under way started; ahead: the chunks a touch at chunk `next` reads back (0: 2)
 static BKeep g_keep[BB_MAXK];
 static _Atomic int g_klock = 0;
 static __thread int g_kmine = 0;   // this thread has the lock (a fault it takes then is no array's)
 static BKeep* g_kp[BB_MAXB];    // the call's arrays the device keeps (0: one copied there and back)
 static CUptr g_dv[BB_MAXB];     // where each one's cells are on the device
-static uint64_t gs_kept = 0, gs_sent = 0, gs_back = 0, gs_touch = 0;   // arrays kept; bytes sent to the device; bytes read back; chunks read back at a touch
+static uint64_t gs_kept = 0, gs_sent = 0, gs_back = 0, gs_touch = 0, gs_faults = 0;   // arrays kept; bytes sent to the device; bytes read back; chunks read back at a touch; touches
 static double gs_touch_ms = 0;
 static struct sigaction bb_segv_was;
 static inline void klock(void) { int z = 0; while (!atomic_compare_exchange_weak_explicit(&g_klock, &z, 1, memory_order_acquire, memory_order_relaxed)) { z = 0; __builtin_ia32_pause(); } g_kmine = 1; }
@@ -954,43 +954,52 @@ static BKeep* keep_of(const char* a) {
   for (int i = 0; i < BB_MAXK; i++) if (g_keep[i].m && a >= g_keep[i].m && a < g_keep[i].m + g_keep[i].bytes) return &g_keep[i];
   return 0;
 }
-// chunk c of k read back from `from` (the device's copy, or the second block) into the host's cells: 0 when it is the host's
-static char* keep_map(int prot) {     // 2 MB at an address of a huge page's
-  char* t = (char*)mmap(0, 2 * BB_CH, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+#define BB_AHEAD 64             // the most chunks read back at one touch
+static char* keep_map(int prot, size_t len) {   // len bytes at an address of a huge page's
+  char* t = (char*)mmap(0, len + BB_CH, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   if (t == MAP_FAILED) return 0;
   char* u = (char*)(((uintptr_t)t + BB_CH - 1) & ~(uintptr_t)(BB_CH - 1));
   if (u > t) munmap(t, (size_t)(u - t));
-  munmap(u + BB_CH, (size_t)(t + BB_CH - u));
+  munmap(u + len, (size_t)(t + BB_CH - u));
   return u;
 }
-static int bb_home(BKeep* k, size_t c, CUptr from) {
+// the n chunks of k from c (n at most BB_AHEAD; each the device's, or n is 1) read back from `from` (the device's
+// copy, or the second block) into the host's cells: 0 when they are the host's
+static int bb_home_n(BKeep* k, size_t c, size_t n, CUptr from) {
   static char* sc = 0; static int move = 1;
-  char* at = k->m + c * BB_CH;
+  char* at = k->m + c * BB_CH; size_t len = n * BB_CH;
   if (bb_keep_on == 2) move = 0;
-  if (!k->st[c] && mprotect(at, BB_CH, PROT_NONE)) return 10;   // (an open chunk written over, after a round failed: closed while it is)
-  // By the chunk's own pages (they are there, closed; a fresh page costs a fault and is zeroed first: 1.0 to 1.6 ms
-  // a chunk here against 0.2): moved to an address kept for it (mremap with MREMAP_MAYMOVE | MREMAP_FIXED |
-  // MREMAP_DONTUNMAP, by the kernel's call: the chunk's own address stays mapped, closed, with no page), opened,
-  // written, moved back.
-  if (move && !sc) sc = keep_map(PROT_NONE);
+  if (!k->st[c] && mprotect(at, len, PROT_NONE)) return 10;   // (an open chunk written over, after a round failed: closed while it is)
+  // By the chunks' own pages (they are there, closed; a fresh page costs a fault and is zeroed first: 1.0 to 1.6 ms
+  // a chunk on the machine this was written on against 0.2): moved to an address kept for them (mremap with
+  // MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP, by the kernel's call: the chunks' own address stays mapped,
+  // closed, with no page), opened, written, moved back.
+  if (move && !sc) sc = keep_map(PROT_NONE, BB_AHEAD * BB_CH);
   if (move && sc) {
-    if ((void*)syscall(SYS_mremap, at, BB_CH, BB_CH, 7, sc) == MAP_FAILED) move = 0;   // (a kernel before 5.7 has no MREMAP_DONTUNMAP)
-    else if (!mprotect(sc, BB_CH, PROT_READ | PROT_WRITE)) {
-      if (cu_down(sc, from + c * BB_CH, BB_CH)) return 9;
-      if ((void*)syscall(SYS_mremap, sc, BB_CH, BB_CH, 7, at) != MAP_FAILED) { k->st[c] = 0; gs_back += BB_CH; return 0; }
+    // (it fails on a kernel before 5.7, which has no MREMAP_DONTUNMAP, and where the chunks are not one mapping:
+    // read back one at a time before, they are several)
+    if ((void*)syscall(SYS_mremap, at, len, len, 7, sc) == MAP_FAILED) { if (n == 1) move = 0; }
+    else if (!mprotect(sc, len, PROT_READ | PROT_WRITE)) {
+      if (cu_down(sc, from + c * BB_CH, len)) return 9;
+      if ((void*)syscall(SYS_mremap, sc, len, len, 7, at) != MAP_FAILED) { memset(k->st + c, 0, n); gs_back += len; return 0; }
     }
   }
+  if (n > 1) {                  // one at a time, then
+    for (size_t i = 0; i < n; i++) { int e = bb_home_n(k, c + i, 1, from); if (e) return e; }
+    return 0;
+  }
   // or into fresh pages, put in the closed ones' place (MREMAP_MAYMOVE | MREMAP_FIXED)
-  char* u = keep_map(PROT_READ | PROT_WRITE);
+  char* u = keep_map(PROT_READ | PROT_WRITE, len);
   if (!u) return 10;
 #ifdef MADV_HUGEPAGE
-  madvise(u, BB_CH, MADV_HUGEPAGE);
+  madvise(u, len, MADV_HUGEPAGE);
 #endif
-  int e = cu_down(u, from + c * BB_CH, BB_CH);
-  if (e || (void*)syscall(SYS_mremap, u, BB_CH, BB_CH, 3, at) == MAP_FAILED) { munmap(u, BB_CH); return e ? 9 : 10; }
-  k->st[c] = 0; gs_back += BB_CH;
+  int e = cu_down(u, from + c * BB_CH, len);
+  if (e || (void*)syscall(SYS_mremap, u, len, len, 3, at) == MAP_FAILED) { munmap(u, len); return e ? 9 : 10; }
+  k->st[c] = 0; gs_back += len;
   return 0;
 }
+static int bb_home(BKeep* k, size_t c, CUptr from) { return bb_home_n(k, c, 1, from); }
 // a touch of a closed page
 static void bb_segv(int sig, siginfo_t* si, void* uc) {
   (void)sig; (void)uc;
@@ -1000,7 +1009,16 @@ static void bb_segv(int sig, siginfo_t* si, void* uc) {
     BKeep* k = keep_of(a);
     if (k) {
       size_t c = (size_t)(a - k->m) / BB_CH; int e = 0;
-      if (k->st[c]) { double t0 = now_ms(); e = cu_cur(bb_ctx); if (!e) e = bb_home(k, c, k->d); gs_touch++; gs_touch_ms += now_ms() - t0; }
+      if (k->st[c]) {
+        // with the chunk touched, those after it that the device has too: 2 in all, and twice as many as the
+        // last time where the touch is of the chunk right after what the last one read back (a loop over the
+        // array then faults few times; one cell read costs one more chunk)
+        double t0 = now_ms(); size_t nc = k->bytes / BB_CH, n = 1, want = k->ahead && c == k->next ? k->ahead : 2;
+        while (n < want && c + n < nc && k->st[c + n]) n++;
+        k->ahead = want * 2 > BB_AHEAD ? BB_AHEAD : (uint32_t)(want * 2); k->next = c + n;
+        e = cu_cur(bb_ctx); if (!e) e = bb_home_n(k, c, n, k->d);
+        gs_touch += n; gs_faults++; gs_touch_ms += now_ms() - t0;
+      }
       kunlock();
       if (e) g_die("its arrays could not be read back", e);
       return;                   // (the chunk is the host's: the touch is made again)
@@ -1057,7 +1075,7 @@ static int keep_snap(BKeep* k, size_t off, size_t len) { return cu_dd(k->snap + 
 // a run of the host's chunks is the device's from now on; where its pages can not be closed it is read back instead and stays the host's
 static int keep_close(BKeep* k, size_t off, size_t len) {
   if (mprotect(k->m + off, len, PROT_NONE)) { gs_back += len; return cu_down(k->m + off, k->d + off, len) ? 9 : 0; }
-  memset(k->st + off / BB_CH, 1, len / BB_CH);
+  memset(k->st + off / BB_CH, 1, len / BB_CH); k->ahead = 0;
   return 0;
 }
 // a `!`'s arrays to the device: 0 when all are there
@@ -1207,8 +1225,8 @@ static void rt_gpu_report(void) {
     what, (unsigned long long)gs_bangs, (unsigned long long)atomic_load(&gs_cpu), (unsigned long long)gs_rounds, (unsigned long long)gs_tasks,
     (unsigned long long)gs_most, (unsigned long long)gs_fail, gs_dev_ms, gs_start_ms, gs_copy_ms + gs_touch_ms);
   // the arrays: how many the device kept from one ! to the next, what was sent and read back in all, and how much of that at a touch here
-  if (gs_sent || gs_kept) fprintf(stderr, "gpu arrays: kept on the device %llu; sent %.1f MB, read back %.1f MB, of which at a touch here %llu chunks of 2 MB in %.3f ms\n",
-    (unsigned long long)gs_kept, gs_sent / 1048576.0, gs_back / 1048576.0, (unsigned long long)gs_touch, gs_touch_ms);
+  if (gs_sent || gs_kept) fprintf(stderr, "gpu arrays: kept on the device %llu; sent %.1f MB, read back %.1f MB, of which at a touch here %llu chunks of 2 MB in %.3f ms, %llu touches\n",
+    (unsigned long long)gs_kept, gs_sent / 1048576.0, gs_back / 1048576.0, (unsigned long long)gs_touch, gs_touch_ms, (unsigned long long)gs_faults);
   // where the card was started: what its start was made of, and how much of the device's time was its first round's
   if (bb_ready == 1) fprintf(stderr, "gpu start: the device's file and the driver's library opened %.3f ms, cuInit %.3f ms, the context %.3f ms, the device's file loaded %.3f ms, a lane's stack %.3f ms; first round on the device %.3f ms; the ! calls waited %.3f ms for the start\n",
     gs_ph[0], gs_ph[1], gs_ph[2], gs_ph[3], gs_ph[4], gs_first_ms, gs_init_ms);

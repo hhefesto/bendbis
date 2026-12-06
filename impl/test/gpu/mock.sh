@@ -22,7 +22,7 @@
 #     put in fresh pages (=fresh), the card started at the first `!`
 #     only (BENDBIS_GPU_EARLY=0), and a start that is not over when the
 #     first `!` comes (MOCK_SLOW): every `!` on the mock, no round
-#     failed; keep.bend's array (8 MB) must be one the device keeps;
+#     failed; keep.bend's array (16 MB) must be one the device keeps;
 #   another program's device file beside it, a file that is no device
 #     file, no file, no driver: no lane, the CPU's answer.
 # It does not run the device's code on a device: no number or answer
