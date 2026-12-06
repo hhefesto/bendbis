@@ -182,7 +182,6 @@ def fails(rs: List<&2, C.DR>, ns: List<&2, String>) -> List<&2, String>:
     case a b:
       Nil{}
 
-
 def errs(ds: List<&2, A.Decl>) -> Nat:
   match ds:
     case Nil{}:
@@ -276,7 +275,7 @@ def run.if(has: Bool, +bt: V.BT, +k: Nat, +g: E.Glo) -> IO(Unit):
     case True{}:
       run.main(is.io(V.eval(bt, Nil{}, def.ty(V.df(bt, k))), k.of(g, "IO")), bt, k, g)
     case False{}:
-      IO.pure(Unit, Unit{})
+      IO.print("ALL PROOFS CHECK\nUse --verdict for mathematical validity.")
 
 def fail(+fs: List<&2, String>, +todo: Nat, +perr: Nat) -> IO(Unit):
   do IO<Unit>:
@@ -335,7 +334,7 @@ def done(ok: Bool, a: Ask, fs: List<&2, String>, todo: Nat, perr: Nat, +bk: S.Bo
     case False{} b:
       fail(fs, todo, perr)
     case True{} Ask{2n, out, home}:
-      IO.print("ALL PROOFS CHECK")
+      IO.print("ALL PROOFS CHECK\nUse --verdict for mathematical validity.")
     case True{} Ask{3n, out, home}:
       build(bk, dn, g, k.of(g, "main"), out, home)
     case True{} Ask{m, out, home}:
@@ -344,10 +343,23 @@ def done(ok: Bool, a: Ask, fs: List<&2, String>, todo: Nat, perr: Nat, +bk: S.Bo
 def go3(a: Ask, +fs: List<&2, String>, +todo: Nat, +perr: Nat, bk: S.Book, dn: List<&2, String>, g: E.Glo) -> IO(Unit):
   done(Bool.and(List.is_empty(&2, String, fs), Bool.and(Nat.is_eq(todo, 0n), Nat.is_eq(perr, 0n))), a, fs, todo, perr, bk, dn, g)
 
+def naff(ds: List<&2, S.Def>, ns: List<&2, String>) -> List<&2, String>:
+  match ds ns:
+    case Con{S.Def{T, v}, dr} Con{+n, nr}:
+      List.append(&2, String, Bool.pick(List<&2, String>, S.affine(v), Nil{}, [E.strip(n) ++ " (a variable is used more than its quantity allows)"]), naff(dr, nr))
+    case a b:
+      Nil{}
+
+# the defs whose live part is not affine by Spec.affine. Not asked of a
+# program yet: a match here binds the variables before its scrutinee once,
+# above its branches, and Spec.affine counts each branch that uses one.
+def go2b(a: Ask, fs: List<&2, String>, +bk: S.Book, +dn: List<&2, String>, g: E.Glo, todo: Nat, perr: Nat) -> IO(Unit):
+  go3(a, fs, todo, perr, bk, dn, g)
+
 def go2(a: Ask, o: E.Out, +rs: List<&2, C.DR>, perr: Nat) -> IO(Unit):
   match o:
     case E.Out{bk, +dn, g, todo}:
-      go3(a, fails(rs, dn), todo, perr, C.fixed(rs, bk), dn, g)
+      go2b(a, fails(rs, dn), C.fixed(rs, bk), dn, g, todo, perr)
 
 def out.bk(o: E.Out) -> S.Book:
   match o:
@@ -420,3 +432,4 @@ def main() -> IO(Unit):
     args : List<String> <- IO.args()
     env : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_HOME")
     main2(args, env)
+
