@@ -456,6 +456,7 @@ static __thread Worker* rt_self = 0;
 // largest) first, so one more task would only cost. A deque a thief has
 // emptied makes the next parallel let fork again.
 #define RT_KEEP 4
+static _Atomic int rt_done = 0;   // the program has ended: no more threads are made for it
 static inline int rt_seq(void) {
   if (!rt_mt) return 1;
   Worker* w = rt_self;
@@ -549,12 +550,48 @@ static void* worker(void* arg) {
 #ifdef BB_GPU
 #include <time.h>
 #define BB_MAXB 16              // the arrays one `!` may be given
+#ifdef BB_GPU_SO
+// The device's code is a file of its own beside the binary (OUT.gpu.so,
+// built by nvcc), opened at the first `!` the lane takes: the binary is
+// clang's alone, and what runs before that `!`, or with --gpu off, does
+// not load CUDA's libraries or C++'s. No such file, or one that does not
+// open: every `!` runs on the CPU, and that is said once.
+#include <dlfcn.h>
+static int (*bb_gpu_init)(void);
+static const char* (*bb_gpu_name)(void);
+static int (*bb_gpu_up)(uint32_t nb, void* const* host, const size_t* bytes);
+static int (*bb_gpu_down)(uint32_t nb, void* const* host, const size_t* bytes);
+static int (*bb_gpu_run)(uint32_t n, const uint32_t* fid, const V* args, V* res);
+static void (*bb_gpu_sim)(uint32_t n, const uint32_t* fid, const V* args, V* res, void* const* bk);
+static int g_so = 0;            // 0 not tried; 1 open; -1 not there (asked under g_busy: one thread at a time)
+static int g_open(void) {
+  if (g_so) return g_so > 0;
+  g_so = -1;
+  char p[4200]; ssize_t n = readlink("/proc/self/exe", p, 4096);
+  if (n <= 0) { fprintf(stderr, "bendbis: this binary's own path is not known, so its device file is not found: every ! runs on the CPU\n"); return 0; }
+  memcpy(p + n, ".gpu.so", 8);
+  void* h = dlopen(p, RTLD_NOW | RTLD_LOCAL);
+  if (!h) { fprintf(stderr, "bendbis: the device's file did not open (%s): every ! runs on the CPU\n", dlerror()); return 0; }
+  bb_gpu_init = (int (*)(void))dlsym(h, "bb_gpu_init");
+  bb_gpu_name = (const char* (*)(void))dlsym(h, "bb_gpu_name");
+  bb_gpu_up = (int (*)(uint32_t, void* const*, const size_t*))dlsym(h, "bb_gpu_up");
+  bb_gpu_down = (int (*)(uint32_t, void* const*, const size_t*))dlsym(h, "bb_gpu_down");
+  bb_gpu_run = (int (*)(uint32_t, const uint32_t*, const V*, V*))dlsym(h, "bb_gpu_run");
+  bb_gpu_sim = (void (*)(uint32_t, const uint32_t*, const V*, V*, void* const*))dlsym(h, "bb_gpu_sim");
+  if (!bb_gpu_init || !bb_gpu_name || !bb_gpu_up || !bb_gpu_down || !bb_gpu_run || !bb_gpu_sim) { fprintf(stderr, "bendbis: %s is not this binary's device file: every ! runs on the CPU\n", p); return 0; }
+  g_so = 1;
+  return 1;
+}
+#else
 extern int bb_gpu_init(void);
 extern const char* bb_gpu_name(void);
 extern int bb_gpu_up(uint32_t nb, void* const* host, const size_t* bytes);
 extern int bb_gpu_down(uint32_t nb, void* const* host, const size_t* bytes);
 extern int bb_gpu_run(uint32_t n, const uint32_t* fid, const V* args, V* res);
 extern void bb_gpu_sim(uint32_t n, const uint32_t* fid, const V* args, V* res, void* const* bk);
+static int g_so = 1;
+static inline int g_open(void) { return 1; }
+#endif
 static int rt_gpu = 1;          // 0 off; 1 on, where there is a device; 2 sim: the device's code, on one core here
 static uint64_t g_lanes = 16384, g_width = 1;
 static int g_pend = 0;          // the expansion met a task with no answer yet: what it computes from there on is not used
@@ -676,6 +713,7 @@ static V rt_bang(uint32_t fid, uint32_t n, V* a) {
   int mode = rt_gpu, z = 0;
   (void)n;
   if (mode && !atomic_compare_exchange_strong(&g_busy, &z, 1)) mode = 0;
+  if (mode) { double t0 = now_ms(); int o = g_open(); gs_init_ms += now_ms() - t0; if (!o) { mode = 0; atomic_store(&g_busy, 0); } }   // (the time to open the device's file is its start's too)
   if (mode == 1) {
     double t0 = now_ms(); int ok = bb_gpu_init(); gs_init_ms += now_ms() - t0;
     if (!ok) { mode = 0; atomic_store(&g_busy, 0); }
@@ -722,7 +760,7 @@ static V rt_bang(uint32_t fid, uint32_t n, V* a) {
   return r;
 }
 static void rt_gpu_report(void) {
-  const char* what = rt_gpu == 0 ? "off" : rt_gpu == 2 ? "sim (the device's code, on one core here)" : gs_bangs ? bb_gpu_name() : "none";
+  const char* what = rt_gpu == 0 ? "off" : g_so < 0 ? "none (the device's file did not open)" : rt_gpu == 2 ? "sim (the device's code, on one core here)" : gs_bangs ? bb_gpu_name() : "none";
   fprintf(stderr, "gpu: %s; ! calls on it %llu, on the CPU %llu; rounds %llu, tasks %llu, most in a round %llu, rounds the device failed %llu; device %.3f ms, its start %.3f ms, arrays to it and back %.3f ms\n",
     what, (unsigned long long)gs_bangs, (unsigned long long)atomic_load(&gs_cpu), (unsigned long long)gs_rounds, (unsigned long long)gs_tasks,
     (unsigned long long)gs_most, (unsigned long long)gs_fail, gs_dev_ms, gs_init_ms, gs_copy_ms);
@@ -733,7 +771,7 @@ static void rt_gpu_report(void) {
 // -----------
 static V rt_main(void);            // the compiled main, its answer handled
 static int rt_code = 0;
-static void* rt_run(void* a) { (void)a; rt_self = &rt_w[0]; rt_main(); heap_end(); return 0; }
+static void* rt_run(void* a) { (void)a; rt_self = &rt_w[0]; rt_main(); heap_end(); atomic_store(&rt_done, 1); return 0; }
 
 static void rt_args(int argc, char** argv) {
   long n = sysconf(_SC_NPROCESSORS_ONLN);
@@ -768,11 +806,14 @@ int main(int argc, char** argv) {
   pthread_attr_init(&aw); pthread_attr_setstacksize(&aw, (size_t)1 << 28);
   pthread_t th[1024];
   // the program starts at once, on a thread of its own stack; the other
-  // threads are made while it runs, and are not waited for at the end
-  // (but to count their cells)
+  // threads are made while it runs, none once it has ended (a program
+  // of a few hundred microseconds does not wait for threads it has no
+  // use for), and are not waited for at the end (but to count their
+  // cells). Making them only at the first parallel let was tried and
+  // costs the programs that fork about 0.3 ms: MEASURED.md.
   if (pthread_create(&th[0], &at, rt_run, 0)) { fprintf(stderr, "bendbis: no thread\n"); return 1; }
   int made = 1;
-  for (int i = 1; i < rt_threads; i++) { if (pthread_create(&th[i], &aw, worker, (void*)(intptr_t)i)) break; made = i + 1; }
+  for (int i = 1; i < rt_threads && !atomic_load(&rt_done); i++) { if (pthread_create(&th[i], &aw, worker, (void*)(intptr_t)i)) break; made = i + 1; }
   pthread_join(th[0], 0);
   atomic_store(&rt_stop, 1);
   if (rt_cells) for (int i = 1; i < made; i++) pthread_join(th[i], 0);

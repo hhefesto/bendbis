@@ -361,15 +361,16 @@ def ccs(+out: String) -> IO(Unit):
     r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-o", out, out ++ ".c", "-lpthread", "-x", "c", out ++ ".gpu.cu", "-lm"])), "", 100000000, 600000))
     cc.fin(r)
 
-# nvcc built the device's file: clang builds the host's C as it does
-# where there is no device, and nvcc links the two
+# nvcc built the device's file, as OUT.gpu.so: clang builds the binary as
+# it does where there is no device, alone, and the binary opens
+# OUT.gpu.so (the file beside it) at the first `!` that goes to the lane
+# (rt/runtime.c, BB_GPU_SO). So what runs before that, or with --gpu off,
+# does not load CUDA's libraries and C++'s (about 1 ms at each start).
 def ccg.host(+out: String) -> IO(Unit):
   do IO<Unit>:
     pe : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_PORTABLE")
-    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-c", "-o", out ++ ".o", out ++ ".c"])), "", 100000000, 600000))
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-DBB_GPU_SO", "-o", out, out ++ ".c", "-lpthread", "-lm", "-ldl"])), "", 100000000, 600000))
     cc.fin(r)
-    l : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("nvcc", ["-Wno-deprecated-gpu-targets", "-o", out, out ++ ".o", out ++ ".gpu.o", "-lpthread", "-lm"], "", 100000000, 600000))
-    cc.fin(l)
 
 def ccg.end(r: Result<&1, &1, U32 & String, U32 & (String & String)>, +out: String) -> IO(Unit):
   match r:
@@ -383,7 +384,7 @@ def ccg.end(r: Result<&1, &1, U32 & String, U32 & (String & String)>, +out: Stri
 # (--fmad=false: no multiply joined to an add on the device either)
 def ccg(+out: String) -> IO(Unit):
   IO.bind(Result<&1, &1, U32 & String, U32 & (String & String)>, Unit,
-    Process.run("nvcc", ["-O3", "-w", "--fmad=false", "-Wno-deprecated-gpu-targets", "-c", "-o", out ++ ".gpu.o", out ++ ".gpu.cu"], "", 100000000, 600000),
+    Process.run("nvcc", ["-O3", "-w", "--fmad=false", "-Wno-deprecated-gpu-targets", "-shared", "-Xcompiler", "-fPIC", "-o", out ++ ".gpu.so", out ++ ".gpu.cu"], "", 100000000, 600000),
     r => ccg.end(r, out))
 
 def names(ks: List<&2, Nat>, +dn: List<&2, String>) -> String:

@@ -60,11 +60,11 @@ hflags="-O3 -w -fno-stack-protector -fomit-frame-pointer -ftls-model=local-exec 
 echo "== building ($host -O3 and bendbis's other flags for P.c; $([ $nv = 1 ] && echo "nvcc -O3 --fmad=false" || echo "$host -x c") for P.gpu.cu)"
 for p in $progs; do
   ok=built
-  "$host" $hflags -c "$p.c" -o "$p.o" || ok=FAILED
   if [ $nv = 1 ]; then
-    { nvcc -O3 -w --fmad=false -Wno-deprecated-gpu-targets ${NVFLAGS:-} -c "$p.gpu.cu" -o "$p.gpu.o" && nvcc -Wno-deprecated-gpu-targets ${NVFLAGS:-} -o "$p" "$p.o" "$p.gpu.o" -lpthread -lm; } || ok=FAILED
+    # as bendbis builds it where it finds nvcc: the binary is the host compiler's alone, and opens P.gpu.so at the first ! that goes to the lane
+    { nvcc -O3 -w --fmad=false -Wno-deprecated-gpu-targets ${NVFLAGS:-} -shared -Xcompiler -fPIC -o "$p.gpu.so" "$p.gpu.cu" && "$host" $hflags -DBB_GPU_SO -o "$p" "$p.c" -lpthread -lm -ldl; } || ok=FAILED
   else
-    { "$host" $hflags -x c -c "$p.gpu.cu" -o "$p.gpu.o" && "$host" -o "$p" "$p.o" "$p.gpu.o" -lpthread -lm; } || ok=FAILED
+    { "$host" $hflags -c "$p.c" -o "$p.o" && "$host" $hflags -x c -c "$p.gpu.cu" -o "$p.gpu.o" && "$host" -o "$p" "$p.o" "$p.gpu.o" -lpthread -lm; } || ok=FAILED
   fi
   echo "$p: $ok"
 done

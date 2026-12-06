@@ -69,7 +69,7 @@ one() {
   # upstream's binaries: with no CUDA (P.upcpu, the CPU lanes' and the answer's), and with CUDA's headers where BUNDLE_CUDA_HOME has them (P.upbin; its build ends by running it, which needs the libraries found)
   ( cd "$out" && "$lim" 300 "$bend" "$p.bend" -o "$p.upcpu" > "$p.uplog" 2>&1 && "$lim" 300 "./$p.upcpu" +RTS --gpu off > "$p.up" ) || echo "upstream failed" > "$out/$p.up"
   if [ -n "$ch" ]; then ( cd "$out" && CUDA_HOME="$ch" LD_LIBRARY_PATH="$ch/lib64" "$lim" 300 "$bend" "$p.bend" -o "$p.upbin" >> "$p.uplog" 2>&1 ) || true; else cp "$out/$p.upcpu" "$out/$p.upbin" 2>/dev/null || true; fi
-  rm -f "$out/$p" "$out/$p.o" "$out/$p.gpu.o" "$out/$p.upbin.c" "$out/$p.upbin.gpu" "$out/$p.upcpu.c" "$out/$p.upcpu.gpu"
+  rm -f "$out/$p" "$out/$p.o" "$out/$p.gpu.o" "$out/$p.gpu.so" "$out/$p.upbin.c" "$out/$p.upbin.gpu" "$out/$p.upcpu.c" "$out/$p.upcpu.gpu"
   echo "$p: one core here $(tr '\n' ' ' < "$out/$p.one" | head -c 80)| upstream here $(tr '\n' ' ' < "$out/$p.up" | head -c 80)| $(cmp -s "$out/$p.one" "$out/$p.up" && echo same || echo DIFFER) $(cat "$out/$p.note")"
 }
 export -f one; export here out bend bb lim ch
