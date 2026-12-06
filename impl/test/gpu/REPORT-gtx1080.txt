@@ -1,0 +1,90 @@
+== the box
+date: 2026-12-06T07:32:45Z
+cpu: Intel(R) Xeon(R) CPU E5-2620 v3 @ 2.40GHz, 24 threads, of which this box may use 6: every run below but the one-core ones is given --threads 6
+memory: 31 GB
+card: NVIDIA GeForce GTX 1080, 580.196.07, 8192 MiB
+host compiler: Ubuntu clang version 14.0.0-1ubuntu1.1
+nvcc: Cuda compilation tools, release 12.4, V12.4.131
+
+== building (/usr/bin/clang -O2 for P.c; nvcc for P.gpu.cu)
+calc_add: built
+calc_pow2: built
+calc_sum: built
+calc_walk: built
+collatz_14: built
+collatz_18: built
+collatz_22: built
+collatz_26: built
+mix_10: built
+mix_7: built
+pow2_22: built
+pow2_26: built
+pow2_30: built
+tree_12: built
+tree_16: built
+tree_20: built
+tree_22: built
+tree_24: built
+tree_8: built
+two: built
+
+
+== each program: its answers against one core on the machine that made the bundle (P.one), then wall seconds, best of (runs):
+==   GPU lane (P) | every core, 6 threads (P --gpu off) | one core (P --gpu off --threads 1) | the device's code on one core (P --gpu sim)
+calc_add: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 1 tasks in 1 rounds, 1 ! calls; upstream's binary same; the calculus (Spec.bend's eval, P.calc) same
+calc_add: 0.221 (5) | 0.003 (5) | 0.003 (5) | 0.004 (5)   [the GPU does not win; of the GPU run, the device took 82.009 ms and its start 209.308 ms]
+calc_pow2: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 4 tasks in 1 rounds, 1 ! calls (run with --gpu-lanes 4); upstream's binary same; the calculus (Spec.bend's eval, P.calc) same
+calc_pow2: 0.228 (5) | 0.003 (5) | 0.003 (5) | 0.004 (5)   [the GPU does not win; of the GPU run, the device took 19.528 ms and its start 217.056 ms]
+calc_sum: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 4 tasks in 1 rounds, 1 ! calls (run with --gpu-lanes 4); upstream's binary same; the calculus (Spec.bend's eval, P.calc) same
+calc_sum: 0.240 (5) | 0.004 (5) | 0.003 (5) | 0.005 (5)   [the GPU does not win; of the GPU run, the device took 19.157 ms and its start 230.169 ms]
+calc_walk: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 2 tasks in 1 rounds, 1 ! calls; upstream's binary same; the calculus (Spec.bend's eval, P.calc) same
+calc_walk: 0.231 (5) | 0.003 (5) | 0.003 (5) | 0.005 (5)   [the GPU does not win; of the GPU run, the device took 38.300 ms and its start 187.516 ms]
+collatz_14: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+collatz_14: 0.234 (5) | 0.005 (5) | 0.009 (5) | 0.013 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 39.479 ms and its start 186.156 ms]
+collatz_18: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+collatz_18: 0.258 (5) | 0.027 (5) | 0.136 (5) | 0.092 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 34.580 ms and its start 211.958 ms]
+collatz_22: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+collatz_22: 0.216 (5) | 0.385 (5) | 1.958 (5) | 1.497 (5)   [GPU < every core < one core; of the GPU run, the device took 41.460 ms and its start 211.726 ms]
+collatz_26: one core same; every core same; device's code on one core not run; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+collatz_26: 0.315 (5) | 7.156 (3) | 36.216 (1) | -   [GPU < every core < one core; of the GPU run, the device took 136.196 ms and its start 221.554 ms]
+mix_10: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 29524 tasks in 10 rounds, 1 ! calls; upstream's binary same
+mix_10: 0.226 (5) | 0.031 (5) | 0.144 (5) | 0.152 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 200.539 ms and its start 189.377 ms]
+mix_7: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 3280 tasks in 8 rounds, 1 ! calls; upstream's binary same
+mix_7: 0.234 (5) | 0.004 (5) | 0.009 (5) | 0.012 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 167.187 ms and its start 191.021 ms]
+pow2_22: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+pow2_22: 0.224 (5) | 0.029 (5) | 0.050 (5) | 0.007 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 20.522 ms and its start 213.105 ms]
+pow2_26: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+pow2_26: 0.216 (5) | 0.351 (5) | 0.627 (5) | 0.015 (5)   [GPU < every core < one core; of the GPU run, the device took 17.330 ms and its start 187.879 ms]
+pow2_30: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+pow2_30: 0.221 (5) | 5.433 (3) | 10.622 (1) | 0.071 (5)   [GPU < every core < one core; of the GPU run, the device took 19.272 ms and its start 204.198 ms]
+tree_12: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 4096 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_12: 0.215 (5) | 0.010 (5) | 0.035 (5) | 0.033 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 52.065 ms and its start 204.410 ms]
+tree_16: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_16: 0.229 (5) | 0.096 (5) | 0.477 (5) | 0.430 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 44.644 ms and its start 204.858 ms]
+tree_20: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_20: 0.241 (5) | 1.437 (5) | 7.468 (3) | 6.752 (3)   [GPU < every core < one core; of the GPU run, the device took 43.859 ms and its start 208.929 ms]
+tree_22: one core same; every core same; device's code on one core not run; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_22: 0.225 (5) | 5.781 (3) | 30.213 (1) | -   [GPU < every core < one core; of the GPU run, the device took 46.638 ms and its start 205.809 ms]
+tree_24: one core same; every core same; device's code on one core not run; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_24: 0.232 (5) | 23.074 (1) | 120.136 (1) | -   [GPU < every core < one core; of the GPU run, the device took 48.123 ms and its start 212.805 ms]
+tree_8: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 256 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_8: 0.238 (5) | 0.004 (5) | 0.006 (5) | 0.007 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 44.346 ms and its start 197.428 ms]
+two: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 1033 tasks in 3 rounds, 3 ! calls; upstream's binary same
+two: 0.239 (5) | 0.004 (5) | 0.006 (5) | 0.008 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 47.283 ms and its start 205.139 ms]
+
+== lanes: wall seconds of the GPU lane, best of (runs), by how many tasks a ! is expanded to (P --gpu-lanes N)
+tree_22, 256 lanes: 0.273 (5)   [same; device 33.026 ms, 256 tasks]
+tree_22, 1024 lanes: 0.256 (5)   [same; device 8.743 ms, 1024 tasks]
+tree_22, 4096 lanes: 0.235 (5)   [same; device 2.635 ms, 4096 tasks]
+tree_22, 16384 lanes: 0.224 (5)   [same; device 1.632 ms, 16384 tasks]
+tree_22, 65536 lanes: 0.254 (5)   [same; device 1.843 ms, 65536 tasks]
+tree_22, 262144 lanes: 0.268 (5)   [same; device 3.852 ms, 262144 tasks]
+tree_22, 1048576 lanes: 0.530 (5)   [same; device 14.568 ms, 1048576 tasks]
+collatz_22, 256 lanes: 0.399 (5)   [same; device 206.033 ms, 256 tasks]
+collatz_22, 1024 lanes: 0.267 (5)   [same; device 44.663 ms, 1024 tasks]
+collatz_22, 4096 lanes: 0.253 (5)   [same; device 11.802 ms, 4096 tasks]
+collatz_22, 16384 lanes: 0.244 (5)   [same; device 5.268 ms, 16384 tasks]
+collatz_22, 65536 lanes: 0.254 (5)   [same; device 6.498 ms, 65536 tasks]
+collatz_22, 262144 lanes: 0.343 (5)   [same; device 9.148 ms, 262144 tasks]
+collatz_22, 1048576 lanes: 0.659 (5)   [same; device 19.946 ms, 1048576 tasks]
+== done in 482 seconds; every program's ! ran on the GPU
