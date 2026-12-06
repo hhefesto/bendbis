@@ -9,6 +9,7 @@ import ./Show.bend as W
 import ./Map.bend as M
 import ./Compile.bend as K
 import ./Term.bend as R
+import ./Lower.bend as L
 
 # The command: bendbis FILE.bend [--check-only | -o OUT], bendbis lower FILE.bend.
 # It reads the file and what it imports, makes their book, checks it, and
@@ -413,6 +414,11 @@ def home.of(r: Result<&1, &1, U32 & String, String>, prog: String) -> String:
     case Fail{e}:
       dir(prog) ++ "/.."
 
+def lower(file: String, home: String) -> IO(Unit):
+  do IO<Unit>:
+    s : String <- cat(file)
+    IO.write(L.text(s, home ++ "/lib/F64.bend"))
+
 def cmd2(check: Bool, file: String, home: String) -> IO(Unit):
   match check:
     case True{}:
@@ -427,12 +433,19 @@ def cmd3(o: Bool, file: String, out: String, home: String) -> IO(Unit):
     case False{}:
       usage()
 
+def cmd1(low: Bool, flag: String, file: String, home: String) -> IO(Unit):
+  match low:
+    case True{}:
+      lower(flag, home)
+    case False{}:
+      cmd2(String.eq(flag, "--check-only"), file, home)
+
 def cmd(args: List<String>, home: String) -> IO(Unit):
   match args:
     case Con{file, Nil{}}:
       start(Ask{1n, "", home}, file)
-    case Con{file, Con{flag, Nil{}}}:
-      cmd2(String.eq(flag, "--check-only"), file, home)
+    case Con{+file, Con{+flag, Nil{}}}:
+      cmd1(String.eq(file, "lower"), flag, file, home)
     case Con{file, Con{flag, Con{out, Nil{}}}}:
       cmd3(String.eq(flag, "-o"), file, out, home)
     case o:
