@@ -295,6 +295,9 @@ Open (14), none found false:
   makes its fields `+`: all learnt from upstream's answers.
 - `F64`'s path in a lowered program: the absolute path of
   `impl/lib/F64.bend` (the command), `./impl/lib/F64.bend` (`B.lower`).
+  Since 2026-12-06 (the user's choice, not blind) the command also takes
+  it from who calls: `bendbis lower FILE.bend --lib PATH`, with `bendbis
+  lib` printing `F64.bend` to put there.
 
 ## F32 and arrays (2026-12-06, not built blind)
 
@@ -510,14 +513,18 @@ and the lowering G between them, and cata's levels (functor, squares of
 meaning, the way back, adjunction), 38 laws in `impl/adj/LAWS.bend`, each
 proved (`bash impl/adj/check.sh`: 9 modules, `--verdict`, all at once, 59
 s; `bash impl/adj/mutants.sh`: 5 of 5 mutants refused). Measured at the two
-commands by `impl/test/adj.sh` (89 rows agree; `ADJ_MUT=neg` 12 differ,
-`ADJ_MUT=lt` 9). `impl/adj/README.md` says what the proofs do not say:
+commands by `impl/test/adj.sh` (105 rows agree; `ADJ_MUT=neg` 16 differ,
+`ADJ_MUT=lt` 12). `impl/adj/README.md` says what the proofs do not say:
 above all that the model's meaning, `B.core`, has no book for a program
 that uses F64 (it is for one self-contained file), and that G's square is
 how `B.core` is defined.
 
-Found there, not fixed: bendbis takes an import path with a dot in a
-directory's name, which upstream refuses; and `bendbis lower` writes an
-absolute path, which upstream refuses where bendbis sits under such a
-directory (the nix store). F64 has no arithmetic and no literal here
-(`1.5d` is refused), though `README.md` describes both.
+Found there: bendbis took an import path with a dot in a directory's
+name, which upstream refuses (fixed, `8e565c6`); and `bendbis lower`
+writes an absolute path, which upstream refuses where bendbis sits under
+such a directory (the nix store): `bendbis lower FILE.bend --lib PATH`
+now writes the path its caller gives, and `bendbis lib` prints the
+library to put there (`adj.sh`: `G-lib`, `idem-lib` in `d.x/2e`). F64 has
+no arithmetic and no literal here (`1.5d` is refused), though `README.md`
+describes both; `README.md`'s list of the command's forms does not have
+`--lib` and `lib` (it is the human's file).

@@ -12,7 +12,8 @@ import ./Term.bend as R
 import ./Lower.bend as L
 import ./Gpu.bend as G
 
-# The command: bendbis FILE.bend [--check-only | -o OUT], bendbis lower FILE.bend.
+# The command: bendbis FILE.bend [--check-only | -o OUT], bendbis lower
+# FILE.bend [--lib PATH], bendbis lib.
 # It reads the file and what it imports, makes their book, checks it, and
 # runs main.
 
@@ -550,7 +551,7 @@ def start(a: Ask, file: String) -> IO(Unit):
 # ----------------
 
 def usage() -> IO(Unit):
-  IO.print("usage: bendbis FILE.bend [--check-only | -o OUT]\n       bendbis lower FILE.bend")
+  IO.print("usage: bendbis FILE.bend [--check-only | -o OUT]\n       bendbis lower FILE.bend [--lib PATH]\n       bendbis lib")
 
 def home.of(r: Result<&1, &1, U32 & String, String>, prog: String) -> String:
   match r:
@@ -559,10 +560,44 @@ def home.of(r: Result<&1, &1, U32 & String, String>, prog: String) -> String:
     case Fail{e}:
       dir(prog) ++ "/.."
 
-def lower(file: String, home: String) -> IO(Unit):
+# FILE lowered, F64's definition imported by the path lib
+def lower(file: String, lib: String) -> IO(Unit):
   do IO<Unit>:
     s : String <- cat(file)
-    IO.write(L.text(s, home ++ "/lib/F64.bend"))
+    IO.write(L.text(s, lib))
+
+# bendbis lower FILE --lib PATH: the lowered file imports F64's definition
+# by PATH, as the caller spells it (where the caller puts what `bendbis
+# lib` prints); a PATH upstream would not read as an import is refused
+# here, before a file that cannot be read is written.
+def lower.at(ok: Bool, file: String, lib: String) -> IO(Unit):
+  match ok:
+    case True{}:
+      lower(file, lib)
+    case False{}:
+      do IO<Unit>:
+        IO.print_err("bendbis lower: --lib takes an import path upstream reads: <path>.bend, the path of plain names (each starts with a letter or _, then letters, digits, _ and -), after ./, ../ or /\n")
+        IO.exit(1)
+
+# bendbis lib: F64's definition in plain Bend, as it is in lib/F64.bend
+def lib(home: String) -> IO(Unit):
+  do IO<Unit>:
+    s : String <- cat(home ++ "/lib/F64.bend")
+    IO.write(s)
+
+def cmd0(lb: Bool, file: String, home: String) -> IO(Unit):
+  match lb:
+    case True{}:
+      lib(home)
+    case False{}:
+      start(Ask{1n, "", home}, file)
+
+def cmd4(low: Bool, file: String, +lb: String) -> IO(Unit):
+  match low:
+    case True{}:
+      lower.at(P.imp.ok(lb), file, lb)
+    case False{}:
+      usage()
 
 def cmd2(check: Bool, file: String, home: String) -> IO(Unit):
   match check:
@@ -581,18 +616,20 @@ def cmd3(o: Bool, file: String, out: String, home: String) -> IO(Unit):
 def cmd1(low: Bool, flag: String, file: String, home: String) -> IO(Unit):
   match low:
     case True{}:
-      lower(flag, home)
+      lower(flag, home ++ "/lib/F64.bend")
     case False{}:
       cmd2(String.eq(flag, "--check-only"), file, home)
 
 def cmd(args: List<String>, home: String) -> IO(Unit):
   match args:
-    case Con{file, Nil{}}:
-      start(Ask{1n, "", home}, file)
+    case Con{+file, Nil{}}:
+      cmd0(String.eq(file, "lib"), file, home)
     case Con{+file, Con{+flag, Nil{}}}:
       cmd1(String.eq(file, "lower"), flag, file, home)
     case Con{file, Con{flag, Con{out, Nil{}}}}:
       cmd3(String.eq(flag, "-o"), file, out, home)
+    case Con{file, Con{src, Con{flag, Con{+lb, Nil{}}}}}:
+      cmd4(Bool.and(String.eq(file, "lower"), String.eq(flag, "--lib")), src, lb)
     case o:
       usage()
 

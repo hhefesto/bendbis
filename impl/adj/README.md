@@ -83,7 +83,7 @@ in its own copy of the tree, all at once: 5 of 5 refused, 2 s.
 
 ## What is measured (`impl/test/adj.sh`)
 
-`nix develop -c bash impl/test/adj.sh`, every file at once: 89 rows agree,
+`nix develop -c bash impl/test/adj.sh`, every file at once: 105 rows agree,
 0 differ, 10 s (2026-12-06, olimpo, bend 2.0.40).
 
 - 7 programs with the addition (`impl/test/adj/`: 4 accepted, 3
@@ -93,11 +93,17 @@ in its own copy of the tree, all at once: 5 of 5 refused, 2 s.
   lowering says what upstream says (F's square there); lowering twice is
   lowering once, byte for byte; and for the 4 accepted, the binary
   bendbis builds prints upstream's answer on one core and on every core.
+- The same 7 lowered with `--lib ./F64.bend` into a directory whose
+  names are not plain (`d.x/2e`), what `bendbis lib` prints beside them
+  as `F64.bend`: upstream on each says what bendbis says on the program,
+  and lowering twice is lowering once (`G-lib`, `idem-lib`). `bendbis
+  lib` prints `impl/lib/F64.bend`, byte for byte; `--lib ./a.b/F64.bend`
+  writes nothing and fails.
 - 52 upstream programs (`cases/`, `bench/`, `calc/`, `ana/`, `f32/`):
   lowering leaves each as it is, byte for byte (the unit).
 - `core.bend`'s output is `core.want` (limit 1 above).
-- Mutants: `ADJ_MUT=neg` (the definition's `neg` flips no bit) 12 rows
-  differ; `ADJ_MUT=lt` (`is_lt` compares the other way round) 9 differ.
+- Mutants: `ADJ_MUT=neg` (the definition's `neg` flips no bit) 16 rows
+  differ; `ADJ_MUT=lt` (`is_lt` compares the other way round) 12 differ.
 
 F's square on upstream programs at large is the judge's: `impl/test/run.sh`
 (32 cases agree) and 567 of upstream's tests the build had not seen, run
@@ -130,9 +136,16 @@ it to be.
   dot in its name, or one that starts with a digit (the nix store, a
   temporary directory under `nix develop`), upstream refuses the lowered
   file for the reason above, and now bendbis does too. `adj.sh` keeps
-  its files under `/tmp/adjXXXXXX` for that. Not fixed: it is a change
-  of what G is, so of `lower_same`, `lower_idem` and `lower_plain`
-  (`LAWS.bend`), and the user's to choose. The ways seen:
+  its files under `/tmp/adjXXXXXX` for that. It is a change of what G
+  is, so of `lower_same`, `lower_idem` and `lower_plain` (`LAWS.bend`),
+  and the user's to choose. **Chosen 2026-12-06: the first, and done**
+  (`Main.bend`: `lower.at`, `lib`, `cmd4`): `bendbis lower FILE.bend
+  --lib PATH` writes `import PATH as F64`, and refuses a PATH upstream
+  would not read as an import (the reader's own rule, `Parse.imp.ok`);
+  `bendbis lib` prints `F64.bend`; without `--lib` the command is as it
+  was. `LAWS.bend` and the model's `B.lower` are not changed: the model
+  still writes `./impl/lib/F64.bend`, one value of the path, and nothing
+  proved says the three laws at another. The ways seen:
   1. `lower` takes the import's spelling from who calls it (a flag,
      `--lib PATH`; as now without it), and `bendbis lib` prints
      `F64.bend` to put beside the lowered file. G becomes a function of

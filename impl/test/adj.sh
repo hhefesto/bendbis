@@ -10,12 +10,19 @@
 #   F       bendbis on G(Q) says what upstream says on G(Q) (F's square,
 #           at an upstream program)
 #   idem    G(G(Q)) is G(Q), byte for byte
+#   G-lib, idem-lib  the same two with the library named by who calls:
+#           `bendbis lower Q --lib ./F64.bend`, and what `bendbis lib`
+#           prints beside it as F64.bend, in a directory whose names
+#           are not plain (d.x/2e), where the absolute path G writes
+#           without --lib is one upstream refuses
 #   native  the binary `bendbis Q -o` builds prints upstream's answer on
 #           G(Q), on one core and on every core (ok_* only; needs clang)
 # For each upstream program P (cases/, bench/, calc/, ana/, f32/):
 #   eta     G(P) is P, byte for byte
 # And adj/core.bend (the model's meaning at impl/adj/Ex.bend's programs)
-# prints adj/core.want.
+# prints adj/core.want; `bendbis lib` prints impl/lib/F64.bend (lib same);
+# and --lib with a path upstream would not read as an import writes
+# nothing and fails (lib refused).
 #
 # ADJ_MUT=neg or ADJ_MUT=lt: G(Q) imports a copy of impl/lib/F64.bend with
 # that operation wrong (neg flips no bit; is_lt compares the other way
@@ -59,6 +66,10 @@ add() {
   row "$n" F "$bg" "$ug"
   cmp -s "$g" "$out/$n.low2.bend" && echo "agree   $n idem" || echo "DIFFER  $n idem"
   cmp -s "$g" "$f" && echo "DIFFER  $n lowered (G left it as it was)"
+  gl="$out/d.x/2e/$n.bend"
+  "$bb" lower "$f" --lib ./F64.bend > "$gl" 2>/dev/null
+  row "$n" G-lib "$(says "$bend" "$gl")" "$q"
+  "$bb" lower "$gl" --lib ./F64.bend 2>/dev/null | cmp -s - "$gl" && echo "agree   $n idem-lib" || echo "DIFFER  $n idem-lib"
   case "$n" in ok_*)
     if command -v clang > /dev/null 2>&1; then
       "$bb" "$f" -o "$out/$n.bin" > "$out/$n.build" 2>&1
@@ -72,7 +83,12 @@ eta() {
   "$bb" lower "$f" 2>/dev/null | cmp -s - "$f" && echo "agree   $n eta" || echo "DIFFER  $n eta"
 }
 export -f says row add eta; export bend bb lim lib out mut
+# the library beside the lowered files: what `bendbis lib` prints, or the mutant
+mkdir -p "$out/d.x/2e"
+if [ -n "$mut" ]; then cp "$out/F64.bend" "$out/d.x/2e/F64.bend"; else "$bb" lib > "$out/d.x/2e/F64.bend"; fi
 {
+  "$bb" lib | cmp -s - "$lib" && echo "agree   lib same" || echo "DIFFER  lib same"
+  if "$bb" lower "$here/adj/ok_cmp.bend" --lib ./a.b/F64.bend > "$out/bad.lib" 2>/dev/null || [ -s "$out/bad.lib" ]; then echo "DIFFER  lib refused"; else echo "agree   lib refused"; fi
   ls "$here"/adj/ok_*.bend "$here"/adj/no_*.bend | xargs -P "$(nproc)" -I{} bash -c 'add {}'
   ls "$here"/cases/*.bend "$here"/bench/*.bend "$here"/calc/*.bend "$here"/ana/*.bend "$here"/f32/*.bend | xargs -P "$(nproc)" -I{} bash -c 'eta {}'
   row core model "$("$lim" 120 "$bend" "$here/adj/core.bend" 2>&1)" "$(cat "$here/adj/core.want")"
