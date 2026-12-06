@@ -1,7 +1,10 @@
 // bendbis runtime: what the compiler emits before a program's own code.
 //
-// A value is one 64-bit word: odd, a number in its upper 63 bits (a U32,
-// a Nat, a Char, a constructor with no live field, anything erased); even,
+// A value is one 64-bit word: odd, a number (a Nat, a constructor with no
+// live field, anything erased: in its upper 63 bits; a U32, a Char: in its
+// upper 32 bits, the lower 32 being 1, so that U32 arithmetic is the
+// word's own, with nothing to mask: x*a+c on a U32 is one multiply and
+// one add of words, which the C compiler folds along a loop); even,
 // a pointer to a node: a header (count, tag, fields) and its fields.
 // Nothing is collected: a value has one owner; a match frees the node it
 // opens; only a value used twice (+) is counted, atomically when there is
@@ -31,7 +34,23 @@ typedef struct N { _Atomic uint32_t rc; uint16_t tag; uint16_t n; V f[]; } N;
 #define PRED(a) ((a) - 2)
 #define NAT_ADD(a, b) ((a) + (b) - 1)
 #define NAT_DBL(a) (((a) << 1) - 1)
+#define NAT_MUL(a, b) (((a) >> 1) * ((b) - 1) + 1)
+// a U32 is its number in the word's upper half, over a lower half of 1
+#define HI32 0xFFFFFFFF00000000ull
+#define IMMU(x) ((((V)(uint32_t)(x)) << 32) | 1)
+#define U(v) ((uint32_t)((v) >> 32))
+#define U32_ADD(a, b) ((a) + (b) - 1)
+#define U32_SUB(a, b) ((a) - (b) + 1)
+#define U32_MUL(a, b) (__builtin_constant_p(a) ? ((b) - 1) * ((a) >> 32) + 1 : ((a) - 1) * ((b) >> 32) + 1)
 #define U32_XOR(a, b) (((a) ^ (b)) | 1)
+#define U32_NOT(a) ((a) ^ HI32)
+#define U32_SHL(a) ((((a) - 1) << 1) | 1)
+#define U32_SHR(a) ((((a) >> 1) & HI32) | 1)
+#define U32_INC(a) ((a) + 0x100000000ull)
+#define U32_NAT(a) (((a) >> 31) | 1)
+#define NAT_U32(a) ((((a) >> 1) << 32) | 1)
+// what the compiler knows of a value from its type: it is a number, no pointer
+#define NUM_(v) __builtin_assume(((v) & 1) != 0)
 #define likely(x) __builtin_expect(!!(x), 1)
 #define unlikely(x) __builtin_expect(!!(x), 0)
 
@@ -170,17 +189,36 @@ static V pap(void* fn, uint32_t ar, uint32_t have, ...) {
   return (V)q;
 }
 
+// The number lane (Gpu.bend): defs of numbers only, as C of numbers: a U32
+// is a uint32_t, a Nat a uint64_t of 63 bits, a constructor with no live
+// field its number; nothing there is a word, nothing is counted. n<k> is
+// def k so; f<k>, the general code's name for it, turns words into
+// numbers and back; t<k> is the task a fork makes of a call of n<k>.
+#define N_M63 0x7FFFFFFFFFFFFFFFull
+#define N_SUCC(a) (((uint64_t)(a) + 1) & N_M63)
+#define N_PRED(a) ((uint64_t)(a) - 1)
+#define LET __auto_type
+#define TYPEOF(e) __typeof__(e)
+// a task: its code (t<k>) and the call's arguments, each a number in a word
+static __attribute__((noinline, cold)) V thunk_(V (*tr)(V, V), uint32_t n, ...) {
+  N* q = node(CLO, 1 + n);
+  q->f[0] = (V)tr;
+  va_list ap_; va_start(ap_, n);
+  for (uint32_t i = 0; i < n; i++) q->f[1 + i] = va_arg(ap_, V);
+  va_end(ap_);
+  return (V)q;
+}
+
 // Numbers
 // -------
-#define U(v) ((uint32_t)NUM(v))
 static inline V nat_sub(V a, V b) { return a > b ? a - b + 1 : IMM(0); }
 static inline V nat_div(V a, V b) { return NUM(b) == 0 ? IMM(0) : IMM(NUM(a) / NUM(b)); }
 static inline V nat_mod(V a, V b) { return NUM(b) == 0 ? a : IMM(NUM(a) % NUM(b)); }
 static inline V cmp3(uint64_t a, uint64_t b) { return IMM(a < b ? 0 : a == b ? 1 : 2); }
-static inline V u32_div(V a, V b) { return U(b) == 0 ? IMM(0) : IMM(U(a) / U(b)); }
-static inline V u32_mod(V a, V b) { return U(b) == 0 ? a : IMM(U(a) % U(b)); }
-static inline V u32_shln(V a, V n) { return NUM(n) >= 32 ? IMM(0) : IMM((uint32_t)(U(a) << NUM(n))); }
-static inline V u32_shrn(V a, V n) { return NUM(n) >= 32 ? IMM(0) : IMM(U(a) >> NUM(n)); }
+static inline V u32_div(V a, V b) { return U(b) == 0 ? IMMU(0) : IMMU(U(a) / U(b)); }
+static inline V u32_mod(V a, V b) { return U(b) == 0 ? a : IMMU(U(a) % U(b)); }
+static inline V u32_shln(V a, V n) { return NUM(n) >= 32 ? IMMU(0) : (((a - 1) << NUM(n)) | 1); }
+static inline V u32_shrn(V a, V n) { return NUM(n) >= 32 ? IMMU(0) : (((a >> NUM(n)) & HI32) | 1); }
 
 // A U32 as Base spells it, a Word of 32 bits (lowest first): only for a
 // program that opens one. Bits are False 0, True 1; WNil has no field.
@@ -193,7 +231,7 @@ static V word_u32(V w) {
   uint32_t r = 0; int i = 0; V c = w;
   while (!ISI(c) && i < 32) { r |= (uint32_t)(NUM(P(c)->f[0]) & 1) << i; i++; c = P(c)->f[1]; }
   drop(w);
-  return IMM(r);
+  return IMMU(r);
 }
 
 // Text out: a String is SNil (no field) or SCon{head, tail}, a Char its code.
@@ -219,15 +257,28 @@ static inline void io_print(V s) { io_put(stdout, s); }
 // owner takes it back (it runs it itself) or a thief takes it.
 typedef struct Task { V thunk; V res; _Atomic int state; } Task;   // 0 waiting, 1 taken, 2 done
 #define DQ 4096
-typedef struct Worker { _Atomic int lock; int top, bot; Task* q[DQ]; char pad[64]; } Worker;
+typedef struct Worker { _Atomic int lock; _Atomic int top; int bot; Task* q[DQ]; char pad[64]; } Worker;
 static Worker* rt_w;
 static __thread int rt_me = 0;
+static __thread Worker* rt_self = 0;
+// A parallel let asks this first: true, and its calls run one after the
+// other, as plain calls (nothing is made, nothing is locked). It is true
+// on one thread, and where this thread's deque already holds RT_KEEP
+// tasks nobody has taken: the others have work to take, the oldest (the
+// largest) first, so one more task would only cost. A deque a thief has
+// emptied makes the next parallel let fork again.
+#define RT_KEEP 4
+static inline int rt_seq(void) {
+  if (!rt_mt) return 1;
+  Worker* w = rt_self;
+  return w->bot - atomic_load_explicit(&w->top, memory_order_relaxed) >= RT_KEEP;
+}
 static _Atomic int rt_stop = 0;
 
 static inline void wlock(Worker* w) { int z = 0; while (!atomic_compare_exchange_weak_explicit(&w->lock, &z, 1, memory_order_acquire, memory_order_relaxed)) { z = 0; __builtin_ia32_pause(); } }
 static inline void wunlock(Worker* w) { atomic_store_explicit(&w->lock, 0, memory_order_release); }
 
-static inline void fork_(Task* t, V thunk) {
+static __attribute__((noinline, cold)) void fork_(Task* t, V thunk) {
   t->thunk = thunk;
   if (!rt_mt) { atomic_store_explicit(&t->state, 3, memory_order_relaxed); return; }
   Worker* w = &rt_w[rt_me];
@@ -250,7 +301,7 @@ static int steal(void) {
   }
   return 0;
 }
-static inline V join_(Task* t) {
+static __attribute__((noinline, cold)) V join_(Task* t) {
   if (atomic_load_explicit(&t->state, memory_order_relaxed) == 3) return ap(t->thunk, IMM(0));
   Worker* w = &rt_w[rt_me];
   wlock(w);
@@ -262,7 +313,7 @@ static inline V join_(Task* t) {
   return t->res;
 }
 static void* worker(void* arg) {
-  rt_me = (int)(intptr_t)arg;
+  rt_me = (int)(intptr_t)arg; rt_self = &rt_w[rt_me];
   int idle = 0;
   while (!atomic_load_explicit(&rt_stop, memory_order_relaxed)) {
     if (steal()) idle = 0;
@@ -397,7 +448,7 @@ static void rt_gpu_report(void) {
 // -----------
 static V rt_main(void);            // the compiled main, its answer handled
 static int rt_code = 0;
-static void* rt_run(void* a) { (void)a; rt_main(); heap_end(); return 0; }
+static void* rt_run(void* a) { (void)a; rt_self = &rt_w[0]; rt_main(); heap_end(); return 0; }
 
 static void rt_args(int argc, char** argv) {
   long n = sysconf(_SC_NPROCESSORS_ONLN);

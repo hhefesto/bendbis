@@ -430,6 +430,7 @@ type GO is Data:
   GPa{+g: GX, +h: S.Tm, +tup: S.Tm}
   GPb{+g: GX, +cs: List<&2, S.Tm>, +b: S.Tm, +m: Nat}
   GPf{+g: GX, +cs: List<&2, S.Tm>, +j: Nat}
+  GPj{+g: GX, +cs: List<&2, S.Tm>, +j: Nat}
   GBg{+g: GX, +h: S.Tm, +xs: List<&2, S.Arg>, +b: S.Tm}
   GBh{+dev: Bool, +g: GX, +j: Nat, +cs: Code, +b: S.Tm}
 
@@ -723,7 +724,7 @@ def cg(+f: Nat, op: GO) -> Code:
     case 1n+n GU3{g, 0n, w}:
       c3(t("word_u32("), cg(n, GTm{gx.at(g, 0n), w}), t(")"))
     case 1n+n GU3{g, 1n+m, w}:
-      c3(t("IMM("), CN{m}, t("u)"))
+      c3(t("IMMU("), CN{m}, t("u)"))
     case 1n+n GCt{g, LI{4n, tag, nl, pr}, p}:
       cg(n, GTm{gx.at(g, 0n), hd.tm(pay.live(p))})
     case 1n+n GCt{g, LI{k, tag, nl, True{}}, S.Tup{q, a, S.Tup{r, b, e}}}:
@@ -772,14 +773,18 @@ def cg(+f: Nat, op: GO) -> Code:
     case 1n+n GPa{g, h, tup}:
       cg(n, GPb{g, comps(par.n(h), tup), par.b(h), par.n(h)})
     case 1n+n GPb{g, Con{x, r}, b, m}:
-      c5(cg(n, GPf{g, r, 1n}), c5(t("V "), v(gx.d(g)), t(" = "), cg(n, GTm{gx.at(g, 8n), x}), t("; ")), joins(r, 1n, gx.d(g)),
+      c5(c2(t("int s_ = rt_seq(); "), cg(n, GPf{g, r, 1n})), c5(t("V "), v(gx.d(g)), t(" = "), cg(n, GTm{gx.at(g, 8n), x}), t("; ")), cg(n, GPj{g, r, 1n}),
         fixes(binders(qs1(m), gx.d(g)), b, Nat.add(gx.d(g), m)), c2(cg(n, GTm{gx.at(gx.ups(m, g), 9n), b}), t(";")))
     case 1n+n GPb{g, Nil{}, b, m}:
       t("IMM(0);")
     case 1n+n GPf{g, Nil{}, j}:
       CE{}
     case 1n+n GPf{g, Con{y, r}, j}:
-      c5(cg(n, GPf{g, r, 1n+j}), c3(t("Task t"), CN{j}, t("; fork_(&t")), CN{j}, t(", "), c2(cg(n, GTm{gx.at(g, Nat.add(20n, j)), S.Lam{S.Q1{}, S.shift(y, 0n, 1n)}}), t("); ")))
+      c5(cg(n, GPf{g, r, 1n+j}), c3(t("Task t"), CN{j}, t("; if (unlikely(!s_)) fork_(&t")), CN{j}, t(", "), c2(cg(n, GTm{gx.at(g, Nat.add(20n, j)), S.Lam{S.Q1{}, S.shift(y, 0n, 1n)}}), t("); ")))
+    case 1n+n GPj{g, Nil{}, j}:
+      CE{}
+    case 1n+n GPj{g, Con{y, r}, j}:
+      c5(c3(t("V "), v(Nat.add(gx.d(g), j)), t(" = likely(s_) ? ")), cg(n, GTm{gx.at(g, Nat.add(40n, j)), y}), c3(t(" : join_(&t"), CN{j}, t("); ")), cg(n, GPj{g, r, 1n+j}), CE{})
 # Defs
 # ----
 
@@ -795,15 +800,15 @@ def intr.go(xs: List<&2, KVS>, +n: String) -> String:
       Bool.pick(String, String.eq(k, n), v, intr.go(r, n))
 
 def intr(+n: String) -> String:
-  intr.go([KVS{"Nat.add", "NAT_ADD(v0, v1)"}, KVS{"Nat.sub", "nat_sub(v0, v1)"}, KVS{"Nat.mul", "IMM(NUM(v0) * NUM(v1))"},
+  intr.go([KVS{"Nat.add", "NAT_ADD(v0, v1)"}, KVS{"Nat.sub", "nat_sub(v0, v1)"}, KVS{"Nat.mul", "NAT_MUL(v0, v1)"},
     KVS{"Nat.div", "nat_div(v0, v1)"}, KVS{"Nat.mod", "nat_mod(v0, v1)"}, KVS{"Nat.cmp", "cmp3(v0, v1)"},
     KVS{"Nat.double", "NAT_DBL(v0)"}, KVS{"Nat.min", "(v0 < v1 ? v0 : v1)"}, KVS{"Nat.max", "(v0 < v1 ? v1 : v0)"},
-    KVS{"U32.add", "IMM((uint32_t)(U(v0) + U(v1)))"}, KVS{"U32.sub", "IMM((uint32_t)(U(v0) - U(v1)))"},
-    KVS{"U32.mul", "IMM((uint32_t)(U(v0) * U(v1)))"}, KVS{"U32.div", "u32_div(v0, v1)"}, KVS{"U32.mod", "u32_mod(v0, v1)"},
+    KVS{"U32.add", "U32_ADD(v0, v1)"}, KVS{"U32.sub", "U32_SUB(v0, v1)"},
+    KVS{"U32.mul", "U32_MUL(v0, v1)"}, KVS{"U32.div", "u32_div(v0, v1)"}, KVS{"U32.mod", "u32_mod(v0, v1)"},
     KVS{"U32.and", "(v0 & v1)"}, KVS{"U32.or", "(v0 | v1)"}, KVS{"U32.xor", "U32_XOR(v0, v1)"},
-    KVS{"U32.not", "IMM((uint32_t)~U(v0))"}, KVS{"U32.shl", "IMM((uint32_t)(U(v0) << 1))"}, KVS{"U32.shr", "IMM(U(v0) >> 1)"},
+    KVS{"U32.not", "U32_NOT(v0)"}, KVS{"U32.shl", "U32_SHL(v0)"}, KVS{"U32.shr", "U32_SHR(v0)"},
     KVS{"U32.shln", "u32_shln(v0, v1)"}, KVS{"U32.shrn", "u32_shrn(v0, v1)"}, KVS{"U32.cmp", "cmp3(v0, v1)"},
-    KVS{"U32.inc", "IMM((uint32_t)(U(v0) + 1))"}, KVS{"U32.to_nat", "v0"}, KVS{"U32.from_nat", "IMM((uint32_t)NUM(v0))"}], n)
+    KVS{"U32.inc", "U32_INC(v0)"}, KVS{"U32.to_nat", "U32_NAT(v0)"}, KVS{"U32.from_nat", "NAT_U32(v0)"}], n)
 
 def params(qs: List<&2, S.Q>, +l: Nat, +sep: String, +ty: Bool) -> Code:
   match qs:
@@ -821,18 +826,32 @@ def void0(n: Nat) -> Code:
     case m:
       CE{}
 
-def def.go(plain: Bool, +g: GX, +k: Nat, +v: S.Tm, +i: String) -> Code:
+# what the C compiler is told of a def's parameters: one whose type is a
+# number's (U32, Nat, a datatype with no live field: nums) is odd, no
+# pointer, so nothing of it is counted, dropped or looked into
+def knows(T: S.Tm, +l: Nat, +nums: List<&2, Nat>) -> Code:
+  match T:
+    case S.All{S.Q0{}, a, b}:
+      knows(b, 1n+l, nums)
+    case S.All{q, S.Ref{k}, b}:
+      c2(Bool.pick(Code, has(nums, k), c3(t("NUM_("), v(l), t("); ")), CE{}), knows(b, 1n+l, nums))
+    case S.All{q, a, b}:
+      knows(b, 1n+l, nums)
+    case o:
+      CE{}
+
+def def.go(plain: Bool, +g: GX, +k: Nat, +v: S.Tm, +i: String, kn: Code) -> Code:
   match plain:
     case True{}:
       c5(c5(t("static V f"), CN{k}, t("("), c2(params(lams.q(v), 0n, "", True{}), void0(qs.live(lams.q(v)))), t(") { ")),
-        fixes(binders(lams.q(v), 0n), lams.b(v), gx.d(g)), t("return "), cg(100000n, GTm{g, lams.b(v)}), t("; }\n"))
+        c2(kn, fixes(binders(lams.q(v), 0n), lams.b(v), gx.d(g))), t("return "), cg(100000n, GTm{g, lams.b(v)}), t("; }\n"))
     case False{}:
       c5(c5(t("static V f"), CN{k}, t("("), params(lams.q(v), 0n, "", True{}), t(") { return ")), t(i), t("; }\n"), CE{}, CE{})
 
 # a def's C: its prototype, or (body) the functions lifted out of it and
 # itself
-def def.c(+labs: List<&2, LI>, +ars: List<&2, Nat>, +bl: E.BL, devs: List<&2, Nat>, +k: Nat, +v: S.Tm, +name: String) -> Code:
-  def.go(String.is_empty(intr(name)), GX{labs, ars, bl, devs, List.length(&2, S.Q, lams.q(v)), k, k}, k, v, intr(name))
+def def.c(+labs: List<&2, LI>, +ars: List<&2, Nat>, +bl: E.BL, devs: List<&2, Nat>, +k: Nat, +v: S.Tm, +name: String, T: S.Tm, nums: List<&2, Nat>) -> Code:
+  def.go(String.is_empty(intr(name)), GX{labs, ars, bl, devs, List.length(&2, S.Q, lams.q(v)), k, k}, k, v, intr(name), knows(T, 0n, nums))
 
 def proto(+k: Nat, +v: S.Tm) -> Code:
   c5(t("static V f"), CN{k}, t("("), c2(params(lams.q(v), 0n, "", False{}), void0(qs.live(lams.q(v)))), t(");\n"))
@@ -897,6 +916,39 @@ def reach(+f: Nat, todo: List<&2, Nat>, +seen: List<&2, Nat>, +bk: S.Book) -> Li
     case 1n+g Con{+k, r}:
       reach(g, reach.next(has(seen, k), k, r, bk), reach.seen(has(seen, k), k, seen), bk)
 
+# Types whose values are one word
+# -------------------------------
+
+def cons.if(c: Bool, k: Nat, r: List<&2, Nat>) -> List<&2, Nat>:
+  match c:
+    case True{}:
+      Con{k, r}
+    case False{}:
+      r
+
+def all.dead(cs: List<&2, E.CI>) -> Bool:
+  match cs:
+    case Nil{}:
+      True{}
+    case Con{E.CI{n, lab, fs}, r}:
+      Bool.and(Nat.is_eq(live.n(fs), 0n), all.dead(r))
+
+def hd.lab(cs: List<&2, E.CI>) -> Nat:
+  match cs:
+    case Nil{}:
+      0n
+    case Con{E.CI{n, lab, fs}, r}:
+      lab
+
+# the datatypes (their defs' places) that are U32, Nat, or have no live
+# field in any constructor: their values are numbers, never a node
+def scal(ts: List<&2, E.TI>, +bl: E.BL) -> List<&2, Nat>:
+  match ts:
+    case Nil{}:
+      Nil{}
+    case Con{E.TI{k, +cs}, r}:
+      cons.if(Bool.or(all.dead(cs), Bool.or(Nat.is_eq(hd.lab(cs), E.bl.get(bl, 8n)), Nat.is_eq(hd.lab(cs), E.bl.get(bl, 0n)))), k, scal(r, bl))
+
 # Programs
 # --------
 
@@ -917,17 +969,17 @@ def protos(bk: S.Book, +k: Nat, +seen: List<&2, Nat>) -> Code:
 def def.put(+c: Code, acc: String) -> String:
   lifted(c, flat(c, acc))
 
-def def.text(live: Bool, labs: List<&2, LI>, ars: List<&2, Nat>, bl: E.BL, devs: List<&2, Nat>, k: Nat, b: S.Tm, name: String, acc: String) -> String:
+def def.text(live: Bool, labs: List<&2, LI>, ars: List<&2, Nat>, bl: E.BL, devs: List<&2, Nat>, k: Nat, b: S.Tm, name: String, T: S.Tm, nums: List<&2, Nat>, acc: String) -> String:
   match live:
     case True{}:
-      def.put(def.c(labs, ars, bl, devs, k, b, name), acc)
+      def.put(def.c(labs, ars, bl, devs, k, b, name, T, nums), acc)
     case False{}:
       acc
 
-def defs.text(bk: S.Book, ns: List<&2, String>, +k: Nat, +seen: List<&2, Nat>, +labs: List<&2, LI>, +ars: List<&2, Nat>, +bl: E.BL, +devs: List<&2, Nat>, end: String) -> String:
+def defs.text(bk: S.Book, ns: List<&2, String>, +k: Nat, +seen: List<&2, Nat>, +labs: List<&2, LI>, +ars: List<&2, Nat>, +bl: E.BL, +devs: List<&2, Nat>, +nums: List<&2, Nat>, +skip: List<&2, Nat>, end: String) -> String:
   match bk ns:
     case Con{S.Def{T, b}, r} Con{n, nr}:
-      def.text(has(seen, k), labs, ars, bl, devs, k, b, n, defs.text(r, nr, 1n+k, seen, labs, ars, bl, devs, end))
+      def.text(Bool.and(has(seen, k), Bool.not(has(skip, k))), labs, ars, bl, devs, k, b, n, T, nums, defs.text(r, nr, 1n+k, seen, labs, ars, bl, devs, nums, skip, end))
     case o p:
       end
 
@@ -938,8 +990,8 @@ def main.text(io: Bool, +k: Nat) -> String:
     case False{}:
       "static V rt_main(void) { drop(f" ++ Nat.show(k) ++ "()); return IMM(0); }\n"
 
-def prog.go(rt: String, +bk: S.Book, dn: List<&2, String>, +seen: List<&2, Nat>, labs: List<&2, LI>, bl: E.BL, +k: Nat, io: Bool, devs: List<&2, Nat>, pre: String, extra: String) -> String:
-  pre ++ rt ++ "\n" ++ flat(protos(bk, 0n, seen), defs.text(bk, dn, 0n, seen, labs, ars.of(bk), bl, devs, extra ++ main.text(io, k)))
+def prog.go(rt: String, +bk: S.Book, dn: List<&2, String>, +seen: List<&2, Nat>, labs: List<&2, LI>, bl: E.BL, +k: Nat, io: Bool, devs: List<&2, Nat>, pre: String, extra: String, nums: List<&2, Nat>, skip: List<&2, Nat>) -> String:
+  pre ++ rt ++ "\n" ++ flat(protos(bk, 0n, seen), defs.text(bk, dn, 0n, seen, labs, ars.of(bk), bl, devs, nums, skip, extra ++ main.text(io, k)))
 
 # every constructor's entry
 def labs.of(g: E.Glo) -> List<&2, LI>:
@@ -955,7 +1007,8 @@ def bl.of(g: E.Glo) -> E.BL:
 # The C of a checked book: rt (the runtime's text), then the defs main
 # may call, then main's start. io: main is an IO. devs: the defs the GPU
 # lane has code for; pre and extra: its text before the runtime and
-# after the defs (Gpu.bend makes the three).
-def program(rt: String, +bk: S.Book, dn: List<&2, String>, +g: E.Glo, +k: Nat, io: Bool, devs: List<&2, Nat>, pre: String, extra: String) -> String:
-  prog.go(rt, bk, dn, reach(10000000n, [k], Nil{}, bk), labs.of(g), bl.of(g), k, io, devs, pre, extra)
+# after the defs (Gpu.bend makes the three). skip: the defs whose C is in
+# extra already (the number lane's), so not written here.
+def program(rt: String, +bk: S.Book, dn: List<&2, String>, +g: E.Glo, +k: Nat, io: Bool, devs: List<&2, Nat>, pre: String, extra: String, skip: List<&2, Nat>) -> String:
+  prog.go(rt, bk, dn, reach(10000000n, [k], Nil{}, bk), labs.of(g), bl.of(g), k, io, devs, pre, extra, scal(E.glo.types(g), bl.of(g)), skip)
 

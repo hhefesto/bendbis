@@ -319,7 +319,7 @@ def cc.fin(r: U32 & (String & String)) -> IO(Unit):
 # clang builds the C the compiler wrote
 def cc(+out: String) -> IO(Unit):
   do IO<Unit>:
-    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("clang", ["-O2", "-w", "-o", out, out ++ ".c", "-lpthread"], "", 100000000, 600000))
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", ["NIX_HARDENING_ENABLE=", "clang", "-O3", "-w", "-fno-stack-protector", "-fomit-frame-pointer", "-ftls-model=local-exec", "-mllvm", "-unroll-runtime", "-mllvm", "-unroll-max-count=32", "-mllvm", "-unroll-threshold=2000", "-mllvm", "-unroll-partial-threshold=2000", "-o", out, out ++ ".c", "-lpthread"], "", 100000000, 600000))
     cc.fin(r)
 
 # The device's file is there: nvcc builds both, where there is one; else
@@ -327,7 +327,7 @@ def cc(+out: String) -> IO(Unit):
 # `!` runs on the CPU, and --gpu sim runs the device's code here).
 def ccs(+out: String) -> IO(Unit):
   do IO<Unit>:
-    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("clang", ["-O2", "-w", "-o", out, out ++ ".c", "-lpthread", "-x", "c", out ++ ".gpu.cu"], "", 100000000, 600000))
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", ["NIX_HARDENING_ENABLE=", "clang", "-O3", "-w", "-fno-stack-protector", "-fomit-frame-pointer", "-ftls-model=local-exec", "-mllvm", "-unroll-runtime", "-mllvm", "-unroll-max-count=32", "-mllvm", "-unroll-threshold=2000", "-mllvm", "-unroll-partial-threshold=2000", "-o", out, out ++ ".c", "-lpthread", "-x", "c", out ++ ".gpu.cu"], "", 100000000, 600000))
     cc.fin(r)
 
 def ccg.end(r: Result<&1, &1, U32 & String, U32 & (String & String)>, out: String) -> IO(Unit):
@@ -339,7 +339,7 @@ def ccg.end(r: Result<&1, &1, U32 & String, U32 & (String & String)>, out: Strin
 
 def ccg(+out: String) -> IO(Unit):
   IO.bind(Result<&1, &1, U32 & String, U32 & (String & String)>, Unit,
-    Process.run("nvcc", ["-O2", "-w", "-o", out, out ++ ".c", out ++ ".gpu.cu", "-lpthread"], "", 100000000, 600000),
+    Process.run("nvcc", ["-O3", "-w", "-o", out, out ++ ".c", out ++ ".gpu.cu", "-lpthread"], "", 100000000, 600000),
     r => ccg.end(r, out))
 
 def names(ks: List<&2, Nat>, +dn: List<&2, String>) -> String:
@@ -366,12 +366,12 @@ def build3(nogpu: Bool, gpu: String, +out: String) -> IO(Unit):
         put(out ++ ".gpu.cu", gpu)
         ccg(out)
 
-def build2(p: G.Plan, rt: String, +bk: S.Book, +dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String) -> IO(Unit):
-  match p:
-    case G.Plan{devs, pre, extra, +gpu, cpu}:
+def build2(p: G.Plan, np: G.NPlan, rt: String, +bk: S.Book, +dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String) -> IO(Unit):
+  match p np:
+    case G.Plan{devs, pre, extra, +gpu, cpu} G.NPlan{nums, ntext}:
       do IO<Unit>:
         note(cpu, dn)
-        put(out ++ ".c", K.program(rt, bk, dn, g, k, is.io(V.eval(V.bt.of(bk), Nil{}, def.ty(List.get(&2, S.Def, bk, k))), k.of(g, "IO")), devs, pre, extra))
+        put(out ++ ".c", K.program(rt, bk, dn, g, k, is.io(V.eval(V.bt.of(bk), Nil{}, def.ty(List.get(&2, S.Def, bk, k))), k.of(g, "IO")), devs, pre, extra ++ ntext, nums))
         build3(String.is_empty(gpu), gpu, out)
 
 def build(+bk: S.Book, +dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String, +home: String) -> IO(Unit):
@@ -379,7 +379,7 @@ def build(+bk: S.Book, +dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String, 
     rt : String <- cat(home ++ "/rt/runtime.c")
     gh : String <- cat(home ++ "/rt/gpu_head.cu")
     gt : String <- cat(home ++ "/rt/gpu_tail.cu")
-    build2(G.plan(bk, dn, g, k, gh, gt), rt, bk, dn, g, k, out)
+    build2(G.plan(bk, dn, g, k, gh, gt), G.nplan(bk, dn, g, k), rt, bk, dn, g, k, out)
 
 # What is asked: mode 1 run, 2 check only, 3 build out.
 type Ask is Data:

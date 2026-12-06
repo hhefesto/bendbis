@@ -29,36 +29,6 @@ import ./Compile.bend as K
 # Types whose values are one word
 # -------------------------------
 
-def cons.if(c: Bool, k: Nat, r: List<&2, Nat>) -> List<&2, Nat>:
-  match c:
-    case True{}:
-      Con{k, r}
-    case False{}:
-      r
-
-def all.dead(cs: List<&2, E.CI>) -> Bool:
-  match cs:
-    case Nil{}:
-      True{}
-    case Con{E.CI{n, lab, fs}, r}:
-      Bool.and(Nat.is_eq(K.live.n(fs), 0n), all.dead(r))
-
-def hd.lab(cs: List<&2, E.CI>) -> Nat:
-  match cs:
-    case Nil{}:
-      0n
-    case Con{E.CI{n, lab, fs}, r}:
-      lab
-
-# the datatypes (their defs' places) that are U32, Nat, or have no live
-# field in any constructor
-def scal(ts: List<&2, E.TI>, +bl: E.BL) -> List<&2, Nat>:
-  match ts:
-    case Nil{}:
-      Nil{}
-    case Con{E.TI{k, +cs}, r}:
-      cons.if(Bool.or(all.dead(cs), Bool.or(Nat.is_eq(hd.lab(cs), E.bl.get(bl, 8n)), Nat.is_eq(hd.lab(cs), E.bl.get(bl, 0n)))), k, scal(r, bl))
-
 # a def's type takes and answers such values only
 def ty.ok(T: S.Tm, +sc: List<&2, Nat>) -> Bool:
   match T:
@@ -112,6 +82,20 @@ def nm(dn: List<&2, String>, k: Nat) -> String:
 # Base's arithmetic, which the compiler writes in C: its body is not read
 def is.intr(dn: List<&2, String>, k: Nat) -> Bool:
   Bool.not(String.is_empty(K.intr(nm(dn, k))))
+
+# Base's arithmetic in the number lane, on numbers of their C types (a
+# U32 a uint32_t, a Nat a uint64_t of 63 bits, a Cmp 0 1 2): what
+# K.intr says on words, here on the numbers themselves.
+def nintr(+n: String) -> String:
+  K.intr.go([K.KVS{"Nat.add", "((v0 + v1) & N_M63)"}, K.KVS{"Nat.sub", "(v0 > v1 ? v0 - v1 : (uint64_t)0)"}, K.KVS{"Nat.mul", "((v0 * v1) & N_M63)"},
+    K.KVS{"Nat.div", "(v1 == 0 ? (uint64_t)0 : v0 / v1)"}, K.KVS{"Nat.mod", "(v1 == 0 ? v0 : v0 % v1)"}, K.KVS{"Nat.cmp", "(uint32_t)(v0 < v1 ? 0 : v0 == v1 ? 1 : 2)"},
+    K.KVS{"Nat.double", "((v0 << 1) & N_M63)"}, K.KVS{"Nat.min", "(v0 < v1 ? v0 : v1)"}, K.KVS{"Nat.max", "(v0 < v1 ? v1 : v0)"},
+    K.KVS{"U32.add", "(uint32_t)(v0 + v1)"}, K.KVS{"U32.sub", "(uint32_t)(v0 - v1)"},
+    K.KVS{"U32.mul", "(uint32_t)(v0 * v1)"}, K.KVS{"U32.div", "(v1 == 0 ? (uint32_t)0 : (uint32_t)(v0 / v1))"}, K.KVS{"U32.mod", "(v1 == 0 ? v0 : (uint32_t)(v0 % v1))"},
+    K.KVS{"U32.and", "(uint32_t)(v0 & v1)"}, K.KVS{"U32.or", "(uint32_t)(v0 | v1)"}, K.KVS{"U32.xor", "(uint32_t)(v0 ^ v1)"},
+    K.KVS{"U32.not", "(uint32_t)~v0"}, K.KVS{"U32.shl", "(uint32_t)(v0 << 1)"}, K.KVS{"U32.shr", "(uint32_t)(v0 >> 1)"},
+    K.KVS{"U32.shln", "(v1 >= 32 ? (uint32_t)0 : (uint32_t)(v0 << v1))"}, K.KVS{"U32.shrn", "(v1 >= 32 ? (uint32_t)0 : (uint32_t)(v0 >> v1))"}, K.KVS{"U32.cmp", "(uint32_t)(v0 < v1 ? 0 : v0 == v1 ? 1 : 2)"},
+    K.KVS{"U32.inc", "(uint32_t)(v0 + 1)"}, K.KVS{"U32.to_nat", "(uint64_t)v0"}, K.KVS{"U32.from_nat", "(uint32_t)v0"}], n)
 
 def dnext(skip: Bool, k: Nat, r: List<&2, Nat>, bk: S.Book) -> List<&2, Nat>:
   match skip:
@@ -194,21 +178,134 @@ def bangs.all(bk: S.Book, +k: Nat, +seen: List<&2, Nat>, acc: List<&2, Nat>) -> 
 
 # The book and its tables.
 type GB is Data:
-  GB{+labs: List<&2, K.LI>, +ars: List<&2, Nat>, +bl: E.BL, +bk: S.Book, +dn: List<&2, String>}
+  GB{+labs: List<&2, K.LI>, +ars: List<&2, Nat>, +bl: E.BL, +bk: S.Book, +dn: List<&2, String>, +u32k: Nat, +natk: Nat}
 
 def gb.bk(b: GB) -> S.Book:
   match b:
-    case GB{labs, ars, bl, bk, dn}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk}:
       bk
 
 def gb.dn(b: GB) -> List<&2, String>:
   match b:
-    case GB{labs, ars, bl, bk, dn}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk}:
       dn
+
+# the def's place of the datatype whose first constructor is Base's i-th
+# label (0n: U32's, 8n: Nat's zero)
+def tyk(ts: List<&2, E.TI>, +bl: E.BL, +i: Nat) -> Nat:
+  match ts:
+    case Nil{}:
+      999999n
+    case Con{E.TI{k, cs}, r}:
+      Bool.pick(Nat, Nat.is_eq(K.hd.lab(cs), E.bl.get(bl, i)), k, tyk(r, bl, i))
+
+def cty.go(u: Bool, n: Bool) -> String:
+  match u n:
+    case True{} m:
+      "uint32_t"
+    case False{} True{}:
+      "uint64_t"
+    case False{} False{}:
+      "uint32_t"
+
+# A number's C type in the number lane, by its Bend type (a def's place):
+# a U32 is a uint32_t, a Nat a uint64_t (of 63 bits: N_M63), a datatype
+# with no live field its constructor's number, a uint32_t.
+def cty(b: GB, +k: Nat) -> String:
+  match b:
+    case GB{labs, ars, bl, bk, dn, u32k, natk}:
+      cty.go(Nat.is_eq(k, u32k), Nat.is_eq(k, natk))
+
+# what turns the general code's word into the number lane's number, and back
+def cin.go(u: Bool, n: Bool) -> String:
+  match u n:
+    case True{} m:
+      "U"
+    case False{} True{}:
+      "NUM"
+    case False{} False{}:
+      "(uint32_t)NUM"
+
+def cin(b: GB, +k: Nat) -> String:
+  match b:
+    case GB{labs, ars, bl, bk, dn, u32k, natk}:
+      cin.go(Nat.is_eq(k, u32k), Nat.is_eq(k, natk))
+
+def cout(b: GB, k: Nat) -> String:
+  match b:
+    case GB{labs, ars, bl, bk, dn, u32k, natk}:
+      Bool.pick(String, Nat.is_eq(k, u32k), "IMMU", "IMM")
+
+# the type a def answers with: 1 + its datatype's place, or 0
+def rk(T: S.Tm) -> Nat:
+  match T:
+    case S.All{q, a, c}:
+      rk(c)
+    case S.Ref{k}:
+      1n+k
+    case o:
+      0n
+
+def rty.at(b: GB, r: Nat) -> String:
+  match r:
+    case 0n:
+      "V"
+    case 1n+k:
+      cty(b, k)
+
+def rty(T: S.Tm, b: GB) -> String:
+  rty.at(b, rk(T))
+
+def rout.at(b: GB, r: Nat) -> String:
+  match r:
+    case 0n:
+      ""
+    case 1n+k:
+      cout(b, k)
+
+# a def's live parameters, typed; named: with their names (v<level>)
+def tparams(T: S.Tm, +b: GB, +l: Nat, +sep: String, +named: Bool) -> K.Code:
+  match T:
+    case S.All{S.Q0{}, a, c}:
+      tparams(c, b, 1n+l, sep, named)
+    case S.All{q, S.Ref{k}, c}:
+      K.c4(K.t(sep), K.t(cty(b, k)), Bool.pick(K.Code, named, K.c2(K.t(" "), K.v(l)), K.CE{}), tparams(c, b, 1n+l, ", ", named))
+    case o:
+      K.CE{}
+
+# the general code's words v<level> as the number lane's arguments
+def wargs(T: S.Tm, +b: GB, +l: Nat, +sep: String) -> K.Code:
+  match T:
+    case S.All{S.Q0{}, a, c}:
+      wargs(c, b, 1n+l, sep)
+    case S.All{q, S.Ref{k}, c}:
+      K.c5(K.t(sep), K.t(cin(b, k)), K.t("("), K.c2(K.v(l), K.t(")")), wargs(c, b, 1n+l, ", "))
+    case o:
+      K.CE{}
+
+# a task's words a[i] as the device's arguments
+def dargs(T: S.Tm, +b: GB, +i: Nat, +sep: String) -> K.Code:
+  match T:
+    case S.All{S.Q0{}, a, c}:
+      dargs(c, b, i, sep)
+    case S.All{q, S.Ref{k}, c}:
+      K.c5(K.t(sep), K.t(cin(b, k)), K.t("(a["), K.c2(K.CN{i}, K.t("])")), dargs(c, b, 1n+i, ", "))
+    case o:
+      K.CE{}
+
+# a closure's fields as a task's arguments: a<i>, typed
+def targs(T: S.Tm, +b: GB, +i: Nat) -> K.Code:
+  match T:
+    case S.All{S.Q0{}, a, c}:
+      targs(c, b, i)
+    case S.All{q, S.Ref{+k}, c}:
+      K.c5(K.c4(K.t(cty(b, k)), K.t(" a"), K.CN{i}, K.t(" = (")), K.t(cty(b, k)), K.t(")p->f["), K.c2(K.CN{1n+i}, K.t("]; ")), targs(c, b, 1n+i))
+    case o:
+      K.CE{}
 
 def gb.ars(b: GB) -> List<&2, Nat>:
   match b:
-    case GB{labs, ars, bl, bk, dn}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk}:
       ars
 
 # Where a def's code is being written. mode: 0 for the device, 1 the
@@ -273,8 +370,10 @@ def pfx(mode: Nat) -> String:
   match mode:
     case 0n:
       "d"
-    case m:
+    case 1n:
       "f"
+    case m:
+      "n"
 
 def call.if(ok: Bool, mode: Nat, j: Nat, cs: List<&2, K.Code>) -> K.Code:
   match ok:
@@ -287,13 +386,55 @@ def call.if(ok: Bool, mode: Nat, j: Nat, cs: List<&2, K.Code>) -> K.Code:
 def call.code(+x: DX, +j: Nat, +cs: List<&2, K.Code>) -> K.Code:
   call.if(Nat.is_eq(List.length(&2, K.Code, cs), K.gx.ar(dx.g(x), j)), dx.mode(x), j, cs)
 
+# Mode 1, the expansion, has the general code's words (a number marked
+# odd: IMM, IMMU, NUM, SUCC, PRED); the device and the CPU's number lane
+# have numbers as they are, each of its C type.
+def tagged(mode: Nat) -> Bool:
+  match mode:
+    case 1n:
+      True{}
+    case m:
+      False{}
+
+# how a local is declared
+def dw(mode: Nat) -> K.Code:
+  Bool.pick(K.Code, tagged(mode), K.t("V "), K.t("LET "))
+
+# the spine's arguments xs (variables at depth d0) as new locals from level l
+def rens(xs: List<&2, S.Arg>, +d0: Nat, +l: Nat, +mode: Nat) -> K.Code:
+  match xs:
+    case Nil{}:
+      K.CE{}
+    case Con{S.Arg{q, x}, r}:
+      K.c2(Bool.pick(K.Code, K.live(q), K.c5(dw(mode), K.v(l), K.t(" = "), K.v(K.arg.lvl(S.Arg{q, x}, d0)), K.t("; ")), K.CE{}), rens(r, d0, 1n+l, mode))
+
+# a constructor with no live field, by its number
+def tk.imm(mode: Nat, +n: Nat) -> K.Code:
+  Bool.pick(K.Code, tagged(mode), K.c3(K.t("IMM("), K.CN{n}, K.t(")")), K.c3(K.t("((uint32_t)"), K.CN{n}, K.t(")")))
+
+def tk.zero(mode: Nat) -> K.Code:
+  Bool.pick(K.Code, tagged(mode), K.t("IMM(0)"), K.t("((uint64_t)0)"))
+
+def tk.succ(mode: Nat, +c: K.Code) -> K.Code:
+  Bool.pick(K.Code, tagged(mode), K.c3(K.t("SUCC("), c, K.t(")")), K.c3(K.t("N_SUCC("), c, K.t(")")))
+
+def tk.pred(mode: Nat, +c: K.Code) -> K.Code:
+  Bool.pick(K.Code, tagged(mode), K.c3(K.t("PRED("), c, K.t(")")), K.c3(K.t("N_PRED("), c, K.t(")")))
+
+# a scrutinee as its constructor's number
+def tk.num(mode: Nat, +c: K.Code) -> K.Code:
+  Bool.pick(K.Code, tagged(mode), K.c3(K.t("NUM("), c, K.t(")")), c)
+
 # a U32 written out: n is its number + 1
-def u32.code(n: Nat) -> K.Code:
+def u32.lit(mode: Nat, +m: Nat) -> K.Code:
+  Bool.pick(K.Code, tagged(mode), K.c3(K.t("IMMU("), K.CN{m}, K.t("u)")), K.c3(K.t("((uint32_t)"), K.CN{m}, K.t("u)")))
+
+def u32.code(mode: Nat, n: Nat) -> K.Code:
   match n:
     case 0n:
       K.CX{}
     case 1n+m:
-      K.c3(K.t("IMM("), K.CN{m}, K.t("u)"))
+      u32.lit(mode, m)
 
 type XO is Data:
   XE{+x: DX, +t: S.Tm}
@@ -333,19 +474,19 @@ def ex(+f: Nat, op: XO) -> K.Code:
     case 1n+n XE{x, S.Tup{q, S.Lab{k}, p}}:
       ex(n, XC{x, K.gx.li(dx.g(x), k), p})
     case 1n+n XC{x, K.LI{1n, tag, nl, pr}, p}:
-      K.t("IMM(0)")
+      tk.zero(dx.mode(x))
     case 1n+n XC{x, K.LI{2n, tag, nl, pr}, S.Tup{q, a, e}}:
-      K.c3(K.t("SUCC("), ex(n, XE{x, a}), K.t(")"))
+      tk.succ(dx.mode(x), ex(n, XE{x, a}))
     case 1n+n XC{x, K.LI{3n, tag, nl, pr}, S.Tup{q, w, e}}:
-      u32.code(K.word.lit(w, K.gx.bl(dx.g(x), 3n), K.gx.bl(dx.g(x), 4n)))
+      u32.code(dx.mode(x), K.word.lit(w, K.gx.bl(dx.g(x), 3n), K.gx.bl(dx.g(x), 4n)))
     case 1n+n XC{x, K.LI{4n, tag, nl, pr}, p}:
       ex(n, XE{x, K.hd.tm(K.pay.live(p))})
     case 1n+n XC{x, K.LI{0n, tag, 0n, False{}}, p}:
-      K.c3(K.t("IMM("), K.CN{tag}, K.t(")"))
+      tk.imm(dx.mode(x), tag)
     case 1n+n XC{x, li, p}:
       K.CX{}
     case 1n+n XE{x, S.Lab{k}}:
-      K.c3(K.t("IMM("), K.CN{k}, K.t(")"))
+      tk.imm(dx.mode(x), k)
     case 1n+n XE{x, o}:
       K.CX{}
 
@@ -402,10 +543,10 @@ def xc1(f: Nat, +x: DX, t: S.Tm, pos: Nat) -> K.Code:
 
 def xc.m(mode: Nat, x: DX, t: S.Tm, pos: Nat) -> K.Code:
   match mode:
-    case 0n:
-      ex(fuel(), XE{x, t})
-    case m:
+    case 1n:
       xc1(100n, x, t, pos)
+    case m:
+      ex(fuel(), XE{x, t})
 
 # The code of a term where a call may be handed over: a parallel let's
 # call (pos 0), a let's value or an answer (pos 1). On the device it is
@@ -416,12 +557,12 @@ def xc(+x: DX, t: S.Tm, pos: Nat) -> K.Code:
 # Answers
 # -------
 
-def tmps(cs: List<&2, K.Code>, +i: Nat) -> K.Code:
+def tmps(cs: List<&2, K.Code>, +i: Nat, +mode: Nat) -> K.Code:
   match cs:
     case Nil{}:
       K.CE{}
     case Con{c, r}:
-      K.c5(K.t("V n"), K.CN{i}, K.t(" = "), K.c2(c, K.t("; ")), tmps(r, 1n+i))
+      K.c5(K.c2(dw(mode), K.t("n")), K.CN{i}, K.t(" = "), K.c2(c, K.t("; ")), tmps(r, 1n+i, mode))
 
 def asg(pl: List<&2, Nat>, +i: Nat) -> K.Code:
   match pl:
@@ -434,7 +575,7 @@ def asg(pl: List<&2, Nat>, +i: Nat) -> K.Code:
 def tail.go(loop: Bool, +x: DX, cs: List<&2, K.Code>, t: S.Tm) -> K.Code:
   match loop:
     case True{}:
-      K.c4(K.t("{ "), tmps(cs, 0n), asg(dx.pl(x), 0n), K.t("continue; } "))
+      K.c4(K.t("{ "), tmps(cs, 0n, dx.mode(x)), asg(dx.pl(x), 0n), K.t("continue; } "))
     case False{}:
       K.c3(K.t("return "), xc(x, t, 1n), K.t("; "))
 
@@ -452,7 +593,7 @@ def comps.code(cs: List<&2, S.Tm>, +x: DX, +l: Nat) -> K.Code:
     case Nil{}:
       K.CE{}
     case Con{c, r}:
-      K.c5(K.t("V "), K.v(l), K.t(" = "), K.c2(xc(x, c, 0n), K.t("; ")), comps.code(r, x, 1n+l))
+      K.c5(dw(dx.mode(x)), K.v(l), K.t(" = "), K.c2(xc(x, c, 0n), K.t("; ")), comps.code(r, x, 1n+l))
 
 def pend.or(m: Nat, +l: Nat) -> K.Code:
   match m:
@@ -463,24 +604,140 @@ def pend.or(m: Nat, +l: Nat) -> K.Code:
 
 def par.open(mode: Nat, m: Nat) -> K.Code:
   match mode:
-    case 0n:
-      K.CE{}
-    case k:
+    case 1n:
       K.c3(K.t("g_width *= "), K.CN{m}, K.t("; "))
+    case k:
+      K.CE{}
 
 def par.close(mode: Nat, +m: Nat, l: Nat) -> K.Code:
   match mode:
-    case 0n:
-      K.CE{}
-    case k:
+    case 1n:
       K.c5(K.t("g_width /= "), K.CN{m}, K.t("; if ("), pend.or(m, l), K.t(") return BB_PEND; "))
+    case k:
+      K.CE{}
 
 def pend1(mode: Nat, l: Nat) -> K.Code:
   match mode:
-    case 0n:
-      K.CE{}
-    case k:
+    case 1n:
       K.c3(K.t("if ("), K.v(l), K.t(" == BB_PEND) return BB_PEND; "))
+    case k:
+      K.CE{}
+
+# Forks on the CPU
+# ----------------
+# Mode 2, the number lane on the host: a parallel let asks the runtime
+# (rt_seq) whether to fork. Where not, its calls are plain calls, one
+# after the other. Where so, each later call that is a def on all its
+# arguments (12 at most) becomes a task (its arguments are numbers, taken
+# before the fork), the first runs here, and the tasks are joined.
+
+def none(c: K.Code) -> Bool:
+  match c:
+    case K.CE{}:
+      True{}
+    case o:
+      False{}
+
+def vcast(cs: List<&2, K.Code>) -> List<&2, K.Code>:
+  match cs:
+    case Nil{}:
+      Nil{}
+    case Con{c, r}:
+      Con{K.c3(K.t("(V)("), c, K.t(")")), vcast(r)}
+
+def thunk.go(ok: Bool, +j: Nat, +cs: List<&2, K.Code>) -> K.Code:
+  match ok:
+    case True{}:
+      K.c5(K.c5(K.t("thunk_(t"), K.CN{j}, K.t(", "), K.CN{List.length(&2, K.Code, cs)}, Bool.pick(K.Code, List.is_empty(&2, K.Code, cs), K.CE{}, K.t(", "))), K.args.code(vcast(cs)), K.t(")"), K.CE{}, K.CE{})
+    case False{}:
+      K.CE{}
+
+def thunk.at(+x: DX, +j: Nat, +cs: List<&2, K.Code>) -> K.Code:
+  thunk.go(Bool.and(Nat.is_eq(List.length(&2, K.Code, cs), K.gx.ar(dx.g(x), j)), Nat.is_le(List.length(&2, K.Code, cs), 12n)), j, cs)
+
+def thunk.ap(+x: DX, h: S.Tm, xs: List<&2, S.Arg>) -> K.Code:
+  match h:
+    case S.Ref{j}:
+      thunk.at(x, j, K.unl(ex(fuel(), XA{x, xs})))
+    case o:
+      K.CE{}
+
+# the task a call is: its def on its arguments, or nothing where t is no such call
+def thunk(f: Nat, +x: DX, t: S.Tm) -> K.Code:
+  match f t:
+    case 0n o:
+      K.CE{}
+    case 1n+n S.Ann{a, T}:
+      thunk(n, x, a)
+    case 1n+n S.Let{S.Q0{}, a, b}:
+      thunk(n, dx.up(x), b)
+    case 1n+n S.Ap{q, a, b}:
+      thunk.ap(x, S.head(a), S.args(S.Ap{q, a, b}, Nil{}))
+    case 1n+n S.Ref{j}:
+      thunk.ap(x, S.Ref{j}, Nil{})
+    case 1n+n o:
+      K.CE{}
+
+def pdecl(cs: List<&2, S.Tm>, +x: DX, +l: Nat) -> K.Code:
+  match cs:
+    case Nil{}:
+      K.CE{}
+    case Con{c, r}:
+      K.c5(K.t("TYPEOF("), ex(fuel(), XE{x, c}), K.t(") "), K.c2(K.v(l), K.t("; ")), pdecl(r, x, 1n+l))
+
+def pseq(cs: List<&2, S.Tm>, +x: DX, +l: Nat) -> K.Code:
+  match cs:
+    case Nil{}:
+      K.CE{}
+    case Con{c, r}:
+      K.c5(K.v(l), K.t(" = "), ex(fuel(), XE{x, c}), K.t("; "), pseq(r, x, 1n+l))
+
+def pfork1(no: Bool, th: K.Code, +j: Nat) -> K.Code:
+  match no:
+    case True{}:
+      K.CE{}
+    case False{}:
+      K.c5(K.c3(K.t("Task t"), K.CN{j}, K.t("; fork_(&t")), K.CN{j}, K.t(", "), th, K.t("); "))
+
+# the later calls' tasks, the last first
+def pforks(cs: List<&2, S.Tm>, +x: DX, +j: Nat) -> K.Code:
+  match cs:
+    case Nil{}:
+      K.CE{}
+    case Con{+c, r}:
+      K.c2(pforks(r, x, 1n+j), pfork1(none(thunk(100n, x, c)), thunk(100n, x, c), j))
+
+def pjoin1(no: Bool, +x: DX, c: S.Tm, j: Nat) -> K.Code:
+  match no:
+    case True{}:
+      K.c2(ex(fuel(), XE{x, c}), K.t("; "))
+    case False{}:
+      K.c3(K.t("join_(&t"), K.CN{j}, K.t("); "))
+
+def pjoins(cs: List<&2, S.Tm>, +x: DX, +j: Nat, +d: Nat) -> K.Code:
+  match cs:
+    case Nil{}:
+      K.CE{}
+    case Con{+c, r}:
+      K.c4(K.v(Nat.add(d, j)), K.t(" = "), pjoin1(none(thunk(100n, x, c)), x, c, j), pjoins(r, x, 1n+j, d))
+
+def pcpu(cs: List<&2, S.Tm>, +x: DX, +m: Nat, +d: Nat) -> K.Code:
+  match cs:
+    case Nil{}:
+      K.CX{}
+    case Con{+c, +r}:
+      K.c5(K.c5(K.t("int s"), K.CN{d}, K.t("_ = rt_seq(); "), pdecl(Con{c, r}, x, d), K.c3(K.t("if (likely(s"), K.CN{d}, K.t("_)) { "))),
+        pseq(Con{c, r}, x, d), K.t("} else { "),
+        K.c4(pforks(r, x, 1n), K.c4(K.v(d), K.t(" = "), ex(fuel(), XE{x, c}), K.t("; ")), pjoins(r, x, 1n, d), K.t("} ")), K.CE{})
+
+# a parallel let's calls: on the device and in the expansion one after
+# the other (the expansion counts the lanes); on the CPU, forked
+def par.code(mode: Nat, +cs: List<&2, S.Tm>, +x: DX, +m: Nat) -> K.Code:
+  match mode:
+    case 2n:
+      pcpu(cs, x, m, dx.d(x))
+    case k:
+      K.c3(par.open(dx.mode(x), m), comps.code(cs, x, dx.d(x)), par.close(dx.mode(x), m, dx.d(x)))
 
 # Statements
 # ----------
@@ -494,6 +751,7 @@ type SO is Data:
   SW{+x: DX, +c: S.Tm, +s: K.Code, +later: List<&2, S.Arg>, +d0: Nat}
   SV{+x: DX, +li: K.LI, +h: S.Tm, +m: S.Tm, +s: K.Code, +later: List<&2, S.Arg>, +d0: Nat}
   SA{+x: DX, +kind: Nat, +arm: S.Tm, +s: K.Code, +later: List<&2, S.Arg>, +d0: Nat}
+  S2{+x: DX, +l1: K.LI, +l2: K.LI, +h1: S.Tm, +h2: S.Tm, +s: K.Code, +later: List<&2, S.Arg>, +d0: Nat}
 
 # A def's body as C statements that end in `return` or, for a call of
 # itself, `continue`: lets, a match on a Nat (if) or on a datatype with
@@ -508,7 +766,7 @@ def st(+f: Nat, op: SO) -> K.Code:
     case 1n+n ST{x, S.Let{S.Q0{}, a, b}}:
       st(n, ST{dx.up(x), b})
     case 1n+n ST{x, S.Let{q, a, b}}:
-      K.c5(K.c3(K.t("V "), K.v(dx.d(x)), K.t(" = ")), xc(x, a, 1n), K.t("; "), pend1(dx.mode(x), dx.d(x)), st(n, ST{dx.up(x), b}))
+      K.c5(K.c3(dw(dx.mode(x)), K.v(dx.d(x)), K.t(" = ")), xc(x, a, 1n), K.t("; "), pend1(dx.mode(x), dx.d(x)), st(n, ST{dx.up(x), b}))
     case 1n+n ST{x, S.Ap{q, a, b}}:
       st(n, SP{x, S.head(a), S.args(S.Ap{q, a, b}, Nil{}), S.Ap{q, a, b}})
     case 1n+n ST{x, t}:
@@ -522,18 +780,24 @@ def st(+f: Nat, op: SO) -> K.Code:
     case 1n+n SL{x, Nil{}, b, m}:
       K.CX{}
     case 1n+n SL{x, cs, b, m}:
-      K.c4(par.open(dx.mode(x), m), comps.code(cs, x, dx.d(x)), par.close(dx.mode(x), m, dx.d(x)), st(n, ST{dx.ups(m, x), b}))
+      K.c2(par.code(dx.mode(x), cs, x, m), st(n, ST{dx.ups(m, x), b}))
     case 1n+n SQ{False{}, x, h, xs}:
       K.CX{}
     case 1n+n SQ{True{}, x, h, xs}:
-      K.c2(K.rens(List.take(&2, S.Arg, xs, K.pre.n(h)), dx.d(x), dx.d(x)),
+      K.c2(rens(List.take(&2, S.Arg, xs, K.pre.n(h)), dx.d(x), dx.d(x), dx.mode(x)),
         st(n, SM{dx.ups(K.pre.n(h), x), K.gx.li(dx.g(x), K.first.lab(K.lams.b(h))), K.chain.of(K.lams.b(h)),
           K.v(K.arg.lvl(Maybe.default(&2, S.Arg, List.get(&2, S.Arg, xs, K.pre.n(h)), S.Arg{S.Q1{}, S.Rfl{}}), dx.d(x))),
           List.drop(&2, S.Arg, xs, Nat.add(1n, K.pre.n(h))), dx.d(x)}))
     case 1n+n SM{x, K.LI{1n, tag, nl, pr}, S.Mat{k, h, S.Mat{j, i, e}}, s, later, d0}:
-      K.c5(K.c3(K.t("if ("), s, K.t(" == IMM(0)) { ")), st(n, SA{x, 1n, h, s, later, d0}), K.t("} else { "), st(n, SA{x, 2n, i, s, later, d0}), K.t("} "))
+      K.c5(K.c5(K.t("if ("), s, K.t(" == "), tk.zero(dx.mode(x)), K.t(") { ")), st(n, SA{x, 1n, h, s, later, d0}), K.t("} else { "), st(n, SA{x, 2n, i, s, later, d0}), K.t("} "))
+    case 1n+n SM{x, K.LI{0n, tag, 0n, False{}}, S.Mat{k1, h1, S.Mat{k2, h2, S.Efq{}}}, s, later, d0}:
+      st(n, S2{x, K.gx.li(dx.g(x), k1), K.gx.li(dx.g(x), k2), h1, h2, s, later, d0})
+    case 1n+n S2{x, K.LI{0n, t1, 0n, False{}}, K.LI{0n, t2, 0n, False{}}, h1, h2, s, later, d0}:
+      K.c5(K.c5(K.t("if ("), tk.num(dx.mode(x), s), K.t(" == "), K.CN{t1}, K.t(") { ")), st(n, SA{x, 0n, h1, s, later, d0}), K.t("} else { "), st(n, SA{x, 0n, h2, s, later, d0}), K.t("} "))
+    case 1n+n S2{x, l1, l2, h1, h2, s, later, d0}:
+      K.CX{}
     case 1n+n SM{x, K.LI{0n, tag, 0n, False{}}, c, s, later, d0}:
-      K.c3(K.c3(K.t("switch (NUM("), s, K.t(")) { ")), st(n, SW{x, c, s, later, d0}), K.t("default: return IMM(0); } "))
+      K.c3(K.c3(K.t("switch ("), tk.num(dx.mode(x), s), K.t(") { ")), st(n, SW{x, c, s, later, d0}), Bool.pick(K.Code, tagged(dx.mode(x)), K.t("default: return IMM(0); } "), K.t("default: return 0; } ")))
     case 1n+n SM{x, li, c, s, later, d0}:
       K.CX{}
     case 1n+n SW{x, S.Mat{k, h, m}, s, later, d0}:
@@ -549,11 +813,11 @@ def st(+f: Nat, op: SO) -> K.Code:
     case 1n+n SA{x, kind, S.Prj{S.Lam{S.Q0{}, b}}, s, later, d0}:
       st(n, SA{dx.up(x), kind, b, s, later, d0})
     case 1n+n SA{x, 2n, S.Prj{S.Lam{q, b}}, s, later, d0}:
-      K.c5(K.t("V "), K.v(dx.d(x)), K.t(" = PRED("), K.c2(s, K.t("); ")), st(n, SA{dx.up(x), 9n, b, s, later, d0}))
+      K.c5(dw(dx.mode(x)), K.v(dx.d(x)), K.t(" = "), K.c2(tk.pred(dx.mode(x), s), K.t("; ")), st(n, SA{dx.up(x), 9n, b, s, later, d0}))
     case 1n+n SA{x, kind, S.Prj{S.Lam{q, b}}, s, later, d0}:
       K.CX{}
     case 1n+n SA{x, kind, S.Mat{z, rest, e}, s, later, d0}:
-      K.c2(K.rens(later, d0, dx.d(x)), st(n, ST{dx.ups(K.alen(later), x), K.lams.bn(K.alen(later), rest)}))
+      K.c2(rens(later, d0, dx.d(x), dx.mode(x)), st(n, ST{dx.ups(K.alen(later), x), K.lams.bn(K.alen(later), rest)}))
     case 1n+n SA{x, kind, o, s, later, d0}:
       K.CX{}
 
@@ -564,11 +828,28 @@ def qual(mode: Nat) -> String:
   match mode:
     case 0n:
       "BB_DEV V d"
-    case m:
+    case 1n:
       "static V x"
+    case m:
+      "static V f"
 
-def fn.head(mode: Nat, k: Nat, +v: S.Tm, ty: Bool) -> K.Code:
-  K.c5(K.t(qual(mode)), K.CN{k}, K.t("("), K.c2(K.params(K.lams.q(v), 0n, "", ty), K.void0(K.qs.live(K.lams.q(v)))), K.t(")"))
+def def.ty(d: Maybe<&2, S.Def>) -> S.Tm:
+  match d:
+    case Some{S.Def{T, v}}:
+      T
+    case None{}:
+      S.Rfl{}
+
+# a def's type
+def ty.at(b: GB, k: Nat) -> S.Tm:
+  def.ty(List.get(&2, S.Def, gb.bk(b), k))
+
+# the expansion's function is of words; the device's and the number
+# lane's are of numbers, typed by the def's type
+def fn.head(+b: GB, +mode: Nat, +k: Nat, +v: S.Tm, +ty: Bool) -> K.Code:
+  Bool.pick(K.Code, tagged(mode),
+    K.c5(K.t(qual(mode)), K.CN{k}, K.t("("), K.c2(K.params(K.lams.q(v), 0n, "", ty), K.void0(K.qs.live(K.lams.q(v)))), K.t(")")),
+    K.c5(K.c4(K.t(Bool.pick(String, Nat.is_eq(mode, 0n), "BB_DEV ", "static ")), K.t(rty(ty.at(b, k), b)), K.t(" "), K.t(pfx(mode))), K.CN{k}, K.t("("), K.c2(tparams(ty.at(b, k), b, 0n, "", ty), K.void0(K.qs.live(K.lams.q(v)))), K.t(")")))
 
 # the levels of the live parameters
 def plv(qs: List<&2, S.Q>, +l: Nat) -> List<&2, Nat>:
@@ -582,22 +863,22 @@ def plv(qs: List<&2, S.Q>, +l: Nat) -> List<&2, Nat>:
 
 def dx.of(b: GB, mode: Nat, +k: Nat, +v: S.Tm, forky: List<&2, Nat>, loopy: List<&2, Nat>) -> DX:
   match b:
-    case GB{labs, ars, bl, bk, dn}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk}:
       DX{K.GX{labs, ars, bl, Nil{}, List.length(&2, S.Q, K.lams.q(v)), k, k}, mode, k, plv(K.lams.q(v), 0n), forky, loopy}
 
-def fn.pick(plain: Bool, i: String, b: GB, +mode: Nat, +k: Nat, +v: S.Tm, forky: List<&2, Nat>, loopy: List<&2, Nat>) -> K.Code:
+def fn.pick(plain: Bool, i: String, +b: GB, +mode: Nat, +k: Nat, +v: S.Tm, forky: List<&2, Nat>, loopy: List<&2, Nat>) -> K.Code:
   match plain:
     case True{}:
-      K.c4(fn.head(mode, k, v, True{}), K.t(" { for (;;) { "), st(fuel(), ST{dx.of(b, mode, k, v, forky, loopy), K.lams.b(v)}), K.t("} }\n"))
+      K.c4(fn.head(b, mode, k, v, True{}), K.t(" { for (;;) { "), st(fuel(), ST{dx.of(b, mode, k, v, forky, loopy), K.lams.b(v)}), K.t("} }\n"))
     case False{}:
-      K.c4(fn.head(mode, k, v, True{}), K.t(" { return "), K.t(i), K.t("; }\n"))
+      K.c4(fn.head(b, mode, k, v, True{}), K.t(" { return "), K.t(i), K.t("; }\n"))
 
 def fn.go(+i: String, b: GB, mode: Nat, k: Nat, v: S.Tm, forky: List<&2, Nat>, loopy: List<&2, Nat>) -> K.Code:
   fn.pick(String.is_empty(i), i, b, mode, k, v, forky, loopy)
 
 # Def k's function in a mode: Base's arithmetic by C's, else its body.
-def fn(+b: GB, mode: Nat, +k: Nat, forky: List<&2, Nat>, loopy: List<&2, Nat>) -> K.Code:
-  fn.go(K.intr(nm(gb.dn(b), k)), b, mode, k, K.body.at(gb.bk(b), k), forky, loopy)
+def fn(+b: GB, +mode: Nat, +k: Nat, forky: List<&2, Nat>, loopy: List<&2, Nat>) -> K.Code:
+  fn.go(Bool.pick(String, tagged(mode), K.intr(nm(gb.dn(b), k)), nintr(nm(gb.dn(b), k))), b, mode, k, K.body.at(gb.bk(b), k), forky, loopy)
 
 # Which defs
 # ----------
@@ -613,13 +894,6 @@ def bad(c: K.Code) -> Bool:
     case o:
       False{}
 
-def def.ty(d: Maybe<&2, S.Def>) -> S.Tm:
-  match d:
-    case Some{S.Def{T, v}}:
-      T
-    case None{}:
-      S.Rfl{}
-
 # def k is fit for the device, the defs it calls aside
 def lok(+b: GB, sc: List<&2, Nat>, +k: Nat) -> Bool:
   Bool.and(ty.ok(def.ty(List.get(&2, S.Def, gb.bk(b), k)), sc), Bool.not(bad(fn(b, 0n, k, Nil{}, Nil{}))))
@@ -629,7 +903,7 @@ def keep.ok(ks: List<&2, Nat>, +b: GB, +sc: List<&2, Nat>) -> List<&2, Nat>:
     case Nil{}:
       Nil{}
     case Con{+k, r}:
-      cons.if(lok(b, sc, k), k, keep.ok(r, b, sc))
+      K.cons.if(lok(b, sc, k), k, keep.ok(r, b, sc))
 
 def subset(ks: List<&2, Nat>, +big: List<&2, Nat>) -> Bool:
   match ks:
@@ -698,7 +972,7 @@ def loopy.of(ks: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
     case Nil{}:
       Nil{}
     case Con{+k, r}:
-      cons.if(loops(b, k), k, loopy.of(r, b))
+      K.cons.if(loops(b, k), k, loopy.of(r, b))
 
 # What a body does as statements: the defs it calls for a let's value or
 # for its answer, and 999999n where it has a parallel let.
@@ -741,7 +1015,7 @@ def forky.step(ds: List<&2, Nat>, +fk: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
     case Nil{}:
       fk
     case Con{+j, r}:
-      forky.step(r, cons.if(Bool.and(Bool.not(K.has(fk, j)), Bool.and(Bool.not(is.intr(gb.dn(b), j)), meets(stc(fuel(), K.body.at(gb.bk(b), j), Nil{}), Con{999999n, fk}))), j, fk), b)
+      forky.step(r, K.cons.if(Bool.and(Bool.not(K.has(fk, j)), Bool.and(Bool.not(is.intr(gb.dn(b), j)), meets(stc(fuel(), K.body.at(gb.bk(b), j), Nil{}), Con{999999n, fk}))), j, fk), b)
 
 def forky.it(n: Nat, +ds: List<&2, Nat>, fk: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
   match n:
@@ -772,7 +1046,7 @@ def heads(ks: List<&2, Nat>, +b: GB, +mode: Nat) -> K.Code:
     case Nil{}:
       K.CE{}
     case Con{+k, r}:
-      K.c3(fn.head(mode, k, K.body.at(gb.bk(b), k), False{}), K.t(";\n"), heads(r, b, mode))
+      K.c3(fn.head(b, mode, k, K.body.at(gb.bk(b), k), False{}), K.t(";\n"), heads(r, b, mode))
 
 # n of a task's arguments, from a[i] on, each between l and r
 def aargs(n: Nat, +i: Nat, +l: String, +r: String) -> List<&2, K.Code>:
@@ -808,12 +1082,36 @@ def xcases(ks: List<&2, Nat>, +ars: List<&2, Nat>, +fk: List<&2, Nat>) -> K.Code
     case Con{+k, r}:
       K.c2(xcase(K.has(fk, k), k, ar.at(ars, k)), xcases(r, ars, fk))
 
+# `case k: return <out>(d<k>(<in>(a[0]), ..));` for each def: a task's
+# words in, the device's numbers, its answer a word again
+def dcases(ks: List<&2, Nat>, +b: GB) -> K.Code:
+  match ks:
+    case Nil{}:
+      K.CE{}
+    case Con{+k, s}:
+      K.c5(K.c3(K.t("case "), K.CN{k}, K.t(": return ")), K.c4(K.t(rout.at(b, rk(ty.at(b, k)))), K.t("(d"), K.CN{k}, K.t("(")), dargs(ty.at(b, k), b, 0n, ""), K.t(")); "), dcases(s, b))
+
+# The number lane's def k under the general code's name: f<k>, of words,
+# calls n<k>, of numbers; and t<k>, the task a fork makes of a call of
+# n<k>: a closure of its arguments, each a number in a word.
+def wrap.go(+b: GB, +k: Nat, +v: S.Tm, +T: S.Tm) -> K.Code:
+  K.c5(K.c5(K.t("static V f"), K.CN{k}, K.t("("), K.c2(K.params(K.lams.q(v), 0n, "", True{}), K.void0(K.qs.live(K.lams.q(v)))), K.t(") { return ")),
+    K.c5(K.t(rout.at(b, rk(T))), K.t("(n"), K.CN{k}, K.t("("), wargs(T, b, 0n, "")), K.t(")); }\n"),
+    K.c5(K.c3(K.t("static V t"), K.CN{k}, K.t("(V c, V u) { N* p = P(c); (void)u; ")), targs(T, b, 0n), K.t("node_free(p); return (V)n"), K.c2(K.CN{k}, K.t("(")), K.c2(K.args.code(aargs(K.qs.live(K.lams.q(v)), 0n, "a", "")), K.t("); }\n"))), K.CE{})
+
+def wraps(ks: List<&2, Nat>, +b: GB) -> K.Code:
+  match ks:
+    case Nil{}:
+      K.CE{}
+    case Con{+k, r}:
+      K.c2(wrap.go(b, k, K.body.at(gb.bk(b), k), ty.at(b, k)), wraps(r, b))
+
 def minus(js: List<&2, Nat>, +ds: List<&2, Nat>) -> List<&2, Nat>:
   match js:
     case Nil{}:
       Nil{}
     case Con{+j, r}:
-      cons.if(Bool.not(K.has(ds, j)), j, minus(r, ds))
+      K.cons.if(Bool.not(K.has(ds, j)), j, minus(r, ds))
 
 # What the GPU lane adds to a program. devs: the defs it has code for.
 # pre: what the host's C starts with. extra: the expansions and the
@@ -829,7 +1127,7 @@ def plan.f(+b: GB, +ds: List<&2, Nat>, +fk: List<&2, Nat>, +lp: List<&2, Nat>, +
       K.c3(K.t("static V bb_x(uint32_t fid, V* a) { switch (fid) { "), xcases(ds, gb.ars(b), fk), K.t("default: return IMM(0); } }\n")),
       K.c3(K.t("static V bb_f(uint32_t fid, V* a) { switch (fid) { "), cases(ds, gb.ars(b), "f", "a[", "]"), K.t("default: return IMM(0); } }\n")), K.CE{}), ""),
     head ++ "#define BB_MAXA " ++ ma ++ "\n" ++ K.flat(K.c3(heads(ds, b, 0n), fns(ds, b, 0n, Nil{}, Nil{}),
-      K.c3(K.t("BB_DEV V bb_dispatch(uint32_t fid, const V* a) { switch (fid) { "), cases(ds, gb.ars(b), "d", "BB_IN(a[", "])"), K.t("default: return IMM(0); } }\n"))), tail),
+      K.c3(K.t("BB_DEV V bb_dispatch(uint32_t fid, const V* a) { switch (fid) { "), dcases(ds, b), K.t("default: return IMM(0); } }\n"))), tail),
     cpu}
 
 def plan.e(none: Bool, +b: GB, +ds: List<&2, Nat>, cpu: List<&2, Nat>, head: String, tail: String) -> Plan:
@@ -848,4 +1146,38 @@ def plan.b(+b: GB, +sc: List<&2, Nat>, +js: List<&2, Nat>, head: String, tail: S
 # The GPU lane's part of the program whose main is def k. head and tail:
 # the runtime's text for the device's file (rt/gpu_head.cu, gpu_tail.cu).
 def plan(+bk: S.Book, dn: List<&2, String>, +g: E.Glo, k: Nat, head: String, tail: String) -> Plan:
-  plan.b(GB{K.labs.of(g), K.ars.of(bk), K.bl.of(g), bk, dn}, scal(E.glo.types(g), K.bl.of(g)), bangs.all(bk, 0n, K.reach(10000000n, [k], Nil{}, bk), Nil{}), head, tail)
+  plan.b(GB{K.labs.of(g), K.ars.of(bk), K.bl.of(g), bk, dn, tyk(E.glo.types(g), K.bl.of(g), 0n), tyk(E.glo.types(g), K.bl.of(g), 8n)}, K.scal(E.glo.types(g), K.bl.of(g)), bangs.all(bk, 0n, K.reach(10000000n, [k], Nil{}, bk), Nil{}), head, tail)
+
+# The number lane on the CPU
+# --------------------------
+
+# The defs the host's C has as statements of numbers (mode 2), and their
+# text. A def is one when it is fit (its type and body are of numbers
+# only), every def it may call is fit, and it has no `!` call of its own
+# (that one stays with the compiler's general code, which hands it to the
+# runtime). Their functions have the general ones' names and types, f<k>
+# of words, so every caller calls them as it did.
+type NPlan is Data:
+  NPlan{+nums: List<&2, Nat>, +text: String}
+
+def nobang(+b: GB, k: Nat) -> Bool:
+  List.is_empty(&2, Nat, bangs(K.body.at(gb.bk(b), k), Nil{}))
+
+def nums.of(ks: List<&2, Nat>, +okl: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
+  match ks:
+    case Nil{}:
+      Nil{}
+    case Con{+k, r}:
+      K.cons.if(Bool.and(nobang(b, k), subset(dreach(fuel(), [k], Nil{}, gb.bk(b), gb.dn(b)), okl)), k, nums.of(r, okl, b))
+
+def nplan.c(+b: GB, +ns: List<&2, Nat>) -> NPlan:
+  NPlan{ns, K.flat(K.c3(heads(ns, b, 2n), wraps(ns, b), fns(ns, b, 2n, Nil{}, Nil{})), "")}
+
+def nplan.b(+b: GB, +okl: List<&2, Nat>) -> NPlan:
+  nplan.c(b, nums.of(okl, okl, b))
+
+def nplan.a(+b: GB, sc: List<&2, Nat>, rs: List<&2, Nat>) -> NPlan:
+  nplan.b(b, keep.ok(rs, b, sc))
+
+def nplan(+bk: S.Book, dn: List<&2, String>, +g: E.Glo, k: Nat) -> NPlan:
+  nplan.a(GB{K.labs.of(g), K.ars.of(bk), K.bl.of(g), bk, dn, tyk(E.glo.types(g), K.bl.of(g), 0n), tyk(E.glo.types(g), K.bl.of(g), 8n)}, K.scal(E.glo.types(g), K.bl.of(g)), K.reach(10000000n, [k], Nil{}, bk))

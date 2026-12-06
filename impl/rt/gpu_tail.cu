@@ -12,14 +12,14 @@ void bb_gpu_sim(uint32_t n, const uint32_t* fid, const V* args, V* res);
 
 // --gpu sim: the tasks one after another on this core, by the device's code
 void bb_gpu_sim(uint32_t n, const uint32_t* fid, const V* args, V* res) {
-  for (uint32_t i = 0; i < n; i++) res[i] = BB_OUT(bb_dispatch(fid[i], args + (size_t)i * BB_MAXA));
+  for (uint32_t i = 0; i < n; i++) res[i] = bb_dispatch(fid[i], args + (size_t)i * BB_MAXA);
 }
 
 #ifdef __CUDACC__
 // one task a lane
 __global__ void bb_kernel(uint32_t n, const uint32_t* fid, const V* args, V* res) {
   uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < n) res[i] = BB_OUT(bb_dispatch(fid[i], args + (size_t)i * BB_MAXA));
+  if (i < n) res[i] = bb_dispatch(fid[i], args + (size_t)i * BB_MAXA);
 }
 static int bb_ready = -1;
 static char bb_name[256] = "none";
