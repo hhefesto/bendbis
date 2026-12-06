@@ -358,19 +358,32 @@ def cc(+out: String) -> IO(Unit):
 def ccs(+out: String) -> IO(Unit):
   do IO<Unit>:
     pe : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_PORTABLE")
-    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-o", out, out ++ ".c", "-lpthread", "-x", "c", out ++ ".gpu.cu"])), "", 100000000, 600000))
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-o", out, out ++ ".c", "-lpthread", "-x", "c", out ++ ".gpu.cu", "-lm"])), "", 100000000, 600000))
     cc.fin(r)
 
-def ccg.end(r: Result<&1, &1, U32 & String, U32 & (String & String)>, out: String) -> IO(Unit):
+# nvcc built the device's file: clang builds the host's C as it does
+# where there is no device, and nvcc links the two
+def ccg.host(+out: String) -> IO(Unit):
+  do IO<Unit>:
+    pe : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_PORTABLE")
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-c", "-o", out ++ ".o", out ++ ".c"])), "", 100000000, 600000))
+    cc.fin(r)
+    l : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("nvcc", ["-Wno-deprecated-gpu-targets", "-o", out, out ++ ".o", out ++ ".gpu.o", "-lpthread", "-lm"], "", 100000000, 600000))
+    cc.fin(l)
+
+def ccg.end(r: Result<&1, &1, U32 & String, U32 & (String & String)>, +out: String) -> IO(Unit):
   match r:
     case Done{x}:
-      cc.fin(x)
+      do IO<Unit>:
+        cc.fin(x)
+        ccg.host(out)
     case Fail{e}:
       ccs(out)
 
+# (--fmad=false: no multiply joined to an add on the device either)
 def ccg(+out: String) -> IO(Unit):
   IO.bind(Result<&1, &1, U32 & String, U32 & (String & String)>, Unit,
-    Process.run("nvcc", ["-O3", "-w", "-o", out, out ++ ".c", out ++ ".gpu.cu", "-lpthread", "-lm"], "", 100000000, 600000),
+    Process.run("nvcc", ["-O3", "-w", "--fmad=false", "-Wno-deprecated-gpu-targets", "-c", "-o", out ++ ".gpu.o", out ++ ".gpu.cu"], "", 100000000, 600000),
     r => ccg.end(r, out))
 
 def names(ks: List<&2, Nat>, +dn: List<&2, String>) -> String:
@@ -381,12 +394,20 @@ def names(ks: List<&2, Nat>, +dn: List<&2, String>) -> String:
       " " ++ E.strip(G.nm(dn, k)) ++ names(r, dn)
 
 # say which defs called with a `!` the GPU lane does not take
-def note(cpu: List<&2, Nat>, dn: List<&2, String>) -> IO(Unit):
+def unfit.text(us: List<&2, Nat>, +dn: List<&2, String>) -> String:
+  match us:
+    case Nil{}:
+      ""
+    case Con{u, r}:
+      " (not fit for the device:" ++ names(Con{u, r}, dn) ++ ")"
+
+# and which of the defs they may call are not fit for the device
+def note(cpu: List<&2, Nat>, unfit: List<&2, Nat>, +dn: List<&2, String>) -> IO(Unit):
   match cpu:
     case Nil{}:
       IO.pure(Unit, Unit{})
     case Con{k, r}:
-      IO.print_err("bendbis: these ! calls run on the CPU, their defs are not of numbers only:" ++ names(Con{k, r}, dn))
+      IO.print_err("bendbis: these ! calls run on the CPU, the GPU lane does not take their defs:" ++ names(Con{k, r}, dn) ++ unfit.text(unfit, dn))
 
 def build3(nogpu: Bool, gpu: String, +out: String) -> IO(Unit):
   match nogpu:
@@ -399,10 +420,10 @@ def build3(nogpu: Bool, gpu: String, +out: String) -> IO(Unit):
 
 def build2(p: G.Plan, np: G.NPlan, rt: String, +bk: S.Book, +dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String) -> IO(Unit):
   match p np:
-    case G.Plan{devs, pre, extra, +gpu, cpu} G.NPlan{nums, ntext}:
+    case G.Plan{devs, pre, extra, +gpu, cpu, unfit} G.NPlan{nums, ntext}:
       do IO<Unit>:
-        note(cpu, dn)
-        put(out ++ ".c", K.program(rt, bk, dn, g, k, is.io(V.eval(V.bt.of(bk), Nil{}, def.ty(List.get(&2, S.Def, bk, k))), k.of(g, "IO")), devs, pre, extra ++ ntext, nums))
+        note(cpu, unfit, dn)
+        put(out ++ ".c", K.program(rt, bk, dn, g, k, is.io(V.eval(V.bt.of(bk), Nil{}, def.ty(List.get(&2, S.Def, bk, k))), k.of(g, "IO")), devs, pre, ntext ++ extra, nums))
         build3(String.is_empty(gpu), gpu, out)
 
 def build(+bk: S.Book, +dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String, +home: String) -> IO(Unit):

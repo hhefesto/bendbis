@@ -82,7 +82,7 @@ def nintr(+n: String) -> String:
     K.KVS{"U32.and", "(uint32_t)(v0 & v1)"}, K.KVS{"U32.or", "(uint32_t)(v0 | v1)"}, K.KVS{"U32.xor", "(uint32_t)(v0 ^ v1)"},
     K.KVS{"U32.not", "(uint32_t)~v0"}, K.KVS{"U32.shl", "(uint32_t)(v0 << 1)"}, K.KVS{"U32.shr", "(uint32_t)(v0 >> 1)"},
     K.KVS{"U32.shln", "(v1 >= 32 ? (uint32_t)0 : (uint32_t)(v0 << v1))"}, K.KVS{"U32.shrn", "(v1 >= 32 ? (uint32_t)0 : (uint32_t)(v0 >> v1))"}, K.KVS{"U32.cmp", "(uint32_t)(v0 < v1 ? 0 : v0 == v1 ? 1 : 2)"},
-    K.KVS{"U32.inc", "(uint32_t)(v0 + 1)"}, K.KVS{"U32.to_nat", "(uint64_t)v0"}, K.KVS{"U32.from_nat", "(uint32_t)v0"},
+    K.KVS{"U32.inc", "(uint32_t)(v0 + 1)"}, K.KVS{"U32.to_nat", "(uint64_t)v0"}, K.KVS{"U32.from_nat", "(uint32_t)v0"}, K.KVS{"U32.min", "(v0 < v1 ? v0 : v1)"}, K.KVS{"U32.max", "(v0 < v1 ? v1 : v0)"},
     K.KVS{"U32.to_f32", "(float)v0"}, K.KVS{"F32.to_u32", "f_to_u32(v0)"}, K.KVS{"F32.from_nat", "(float)v0"}, K.KVS{"F32.bits", "FBITS(v0)"},
     K.KVS{"F32.add", "(v0 + v1)"}, K.KVS{"F32.sub", "(v0 - v1)"}, K.KVS{"F32.mul", "(v0 * v1)"}, K.KVS{"F32.div", "(v0 / v1)"},
     K.KVS{"F32.mod", "(float)fmod(v0, v1)"}, K.KVS{"F32.pow", "(float)pow(v0, v1)"}, K.KVS{"F32.atan2", "(float)atan2(v0, v1)"},
@@ -108,6 +108,32 @@ def mintr(+n: String) -> String:
 
 def is.mac(dn: List<&2, String>, k: Nat) -> Bool:
   Bool.not(String.is_empty(mintr(nm(dn, k))))
+
+# Those the device has (d<k>): its cells are the device's copy; no array
+# is made there (Array.new and Array.clone are the CPU's).
+def dmintr(+n: String) -> String:
+  K.intr.go([K.KVS{"Array.get", "aget(v1, v2)"}, K.KVS{"Array.get_unchecked", "aget(v1, v2)"}, K.KVS{"Array.set", "aset(v1, v2, v3)"},
+    K.KVS{"Array.swap", "aswap(v1, v2, v3)"}, K.KVS{"Array.size", "asize(v1)"},
+    K.KVS{"Array.fork", "afork(v1)"}, K.KVS{"Array.join", "ajoin(v1, v2)"},
+    K.KVS{"Bool.pick", "((v1) ? (v2) : (v3))"}], n)
+
+# Those the expansion has (x<k>): it has no cell, an array is a token
+# there (rt/runtime.c), so Array.fork and Array.join only.
+def xmintr(+n: String) -> String:
+  K.intr.go([K.KVS{"Array.fork", "xfork(v1)"}, K.KVS{"Array.join", "xjoin(v1, v2)"}, K.KVS{"Bool.pick", "((v1) ? (v2) : (v3))"}], n)
+
+# a macro's text in a mode (0 the device, 1 the expansion, 2 the CPU's number lane), "" where the mode has none
+def mac.text(mode: Nat, +n: String) -> String:
+  match mode:
+    case 0n:
+      dmintr(n)
+    case 1n:
+      xmintr(n)
+    case m:
+      mintr(n)
+
+def is.xmac(dn: List<&2, String>, k: Nat) -> Bool:
+  Bool.not(String.is_empty(xmintr(nm(dn, k))))
 
 # a def the general code has C for and the number lane has none: it is
 # the general code's (its Base body, bit by bit, is not what runs)
@@ -195,16 +221,16 @@ def bangs.all(bk: S.Book, +k: Nat, +seen: List<&2, Nat>, acc: List<&2, Nat>) -> 
 
 # The book and its tables.
 type GB is Data:
-  GB{+labs: List<&2, K.LI>, +ars: List<&2, Nat>, +bl: E.BL, +bk: S.Book, +dn: List<&2, String>, +u32k: Nat, +natk: Nat, +recs: List<&2, Nat>, +ltys: List<&2, Nat>, +f32k: Nat, +arrk: Nat, +sigk: Nat}
+  GB{+labs: List<&2, K.LI>, +ars: List<&2, Nat>, +bl: E.BL, +bk: S.Book, +dn: List<&2, String>, +u32k: Nat, +natk: Nat, +recs: List<&2, Nat>, +ltys: List<&2, Nat>, +f32k: Nat, +arrk: Nat, +sigk: Nat, +lane: Nat}
 
 def gb.bk(b: GB) -> S.Book:
   match b:
-    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
       bk
 
 def gb.dn(b: GB) -> List<&2, String>:
   match b:
-    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
       dn
 
 # the def's place of the datatype whose first constructor is Base's i-th
@@ -224,27 +250,33 @@ def glo.k(g: E.Glo, n: String) -> Nat:
 
 def gb.u32k(b: GB) -> Nat:
   match b:
-    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
       u32k
 
 def gb.f32k(b: GB) -> Nat:
   match b:
-    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
       f32k
 
 def gb.arrk(b: GB) -> Nat:
   match b:
-    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
       arrk
 
 def gb.sigk(b: GB) -> Nat:
   match b:
-    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
       sigk
 
-# the CPU's number lane (the device's GB has no place for Sigma)
-def gb.cpu(b: GB) -> Bool:
-  Nat.is_lt(gb.sigk(b), 900000n)
+# which lane the book is read for: 0 the device, 2 the CPU's number lane
+def gb.lane(b: GB) -> Nat:
+  match b:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
+      lane
+
+# def k is a macro of the book's lane
+def mac.ok(+b: GB, k: Nat) -> Bool:
+  Bool.not(String.is_empty(mac.text(gb.lane(b), nm(gb.dn(b), k))))
 
 # Keys
 # ----
@@ -414,7 +446,7 @@ def ltys.of(ts: List<&2, E.TI>) -> List<&2, Nat>:
 # datatype with no live field.
 def kind(b: GB, +k: Nat) -> Nat:
   match b:
-    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
       E.pkn(K.has(recs, k), 7n, E.pkn(is.pair(k), 6n, E.pkn(Nat.is_eq(k, 990001n), 4n, E.pkn(Nat.is_eq(k, 990002n), 5n,
         E.pkn(Nat.is_eq(k, f32k), 3n, E.pkn(Nat.is_eq(k, u32k), 1n, E.pkn(Nat.is_eq(k, natk), 2n, 0n)))))))
 
@@ -579,7 +611,7 @@ def targs(T: S.Tm, +b: GB, +i: Nat) -> K.Code:
 
 def gb.recs(b: GB) -> List<&2, Nat>:
   match b:
-    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
       recs
 
 def gb.isrec(b: GB, k: Nat) -> Bool:
@@ -616,26 +648,70 @@ def r.bxfs(fl: List<&2, Nat>, +b: GB, +i: Nat) -> K.Code:
     case Con{h, r}:
       K.c5(K.c3(K.t("n_->f["), K.CN{i}, K.t("] = ")), K.t(cout(b, Nat.sub(h, 1n))), K.c3(K.t("(r.f"), K.CN{i}, K.t("); ")), r.bxfs(r, b, 1n+i), K.CE{})
 
-def rdef.nm(+nm: String, +b: GB, +fl: List<&2, Nat>) -> K.Code:
-  K.c5(K.c5(K.t("typedef struct "), K.t(nm), K.t(" { "), r.tyfs(fl, b, 0n), K.c3(K.t("} "), K.t(nm), K.t(";\n"))),
-    K.c5(K.c5(K.t("static "), K.t(nm), K.t(" un"), K.t(nm), K.t("(V v) { N* p = P(v); int u = uniq(v); ")), K.t(nm), K.t(" r; "), r.unfs(fl, b, 0n), K.t("if (u) node_free(p); else unshare(v); return r; }\n")),
-    K.c5(K.c5(K.t("static V bx"), K.t(nm), K.t("("), K.t(nm), K.t(" r) { N* n_ = node(0, ")), K.CN{List.length(&2, Nat, fl)}, K.t("); "), r.bxfs(fl, b, 0n), K.t("return (V)n_; }\n")), K.CE{}, K.CE{})
+# mk's parameters: T0 f0, T1 f1, ..
+def r.mkps(fl: List<&2, Nat>, +b: GB, +i: Nat, +sep: String) -> K.Code:
+  match fl:
+    case Nil{}:
+      K.CE{}
+    case Con{h, r}:
+      K.c5(K.t(sep), K.t(cty(b, Nat.sub(h, 1n))), K.t(" f"), K.CN{i}, r.mkps(r, b, 1n+i, ", "))
 
-def rdef(+b: GB, +k: Nat, +fl: List<&2, Nat>) -> K.Code:
-  rdef.nm(cty(b, k), b, fl)
+# for each field i: <l>i<m>i<r>
+def r.each(fl: List<&2, Nat>, +i: Nat, +l: String, +m: String, +r: String) -> K.Code:
+  match fl:
+    case Nil{}:
+      K.CE{}
+    case Con{h, t}:
+      K.c5(K.t(l), K.CN{i}, K.t(m), K.c2(K.CN{i}, K.t(r)), r.each(t, 1n+i, l, m, r))
 
-# A pair's C: its struct (as a record's: f0, f1; un and bx), and mkp, the
-# pair of two values, which C picks by their types.
-def pdef(+b: GB, +k: Nat) -> K.Code:
-  K.c2(rdef(b, k, [1n+pair.a(k), 1n+pair.b(k)]),
-    K.c5(K.c5(K.t("static inline OVL "), K.t(cty(b, k)), K.t(" mkp("), K.t(cty(b, pair.a(k))), K.t(" a, ")), K.t(cty(b, pair.b(k))), K.t(" b) { return ("), K.t(cty(b, k)), K.t("){a, b}; }\n")))
+# a record's struct, and mk<name>, the record of its fields
+def rdef.ty(+nm: String, +b: GB, +fl: List<&2, Nat>) -> K.Code:
+  K.c2(K.c5(K.t("typedef struct "), K.t(nm), K.t(" { "), r.tyfs(fl, b, 0n), K.c3(K.t("} "), K.t(nm), K.t(";\n"))),
+    K.c5(K.c5(K.t("BB_FN "), K.t(nm), K.t(" mk"), K.t(nm), K.t("(")), r.mkps(fl, b, 0n, ""), K.c3(K.t(") { "), K.t(nm), K.t(" r; ")), r.each(fl, 0n, "r.f", " = f", "; "), K.t("return r; }\n")))
 
-def pdefs(ks: List<&2, Nat>, +b: GB) -> K.Code:
+# its words: wput writes them, field by field, wget reads them (a task's
+# arguments and answer: rt/runtime.c, rt/gpu_head.cu)
+def rdef.w(+nm: String, +fl: List<&2, Nat>) -> K.Code:
+  K.c2(K.c5(K.t("BB_FN V* wput(V* w, "), K.t(nm), K.t(" r) { "), r.each(fl, 0n, "w = wput(w, r.f", "); (void)", ";"), K.t("return w; }\n")),
+    K.c5(K.t("BB_FN const V* wget(const V* w, "), K.t(nm), K.t("* r, void* const* bk) { "), r.each(fl, 0n, "w = wget(w, &r->f", ", bk); (void)", ";"), K.t("return w; }\n")))
+
+# the general code's node of it taken apart (unR; the node let go: freed
+# where this was its one owner), and a node made of it (bxR)
+def rdef.host(+nm: String, +b: GB, +fl: List<&2, Nat>) -> K.Code:
+  K.c2(K.c5(K.c5(K.t("static "), K.t(nm), K.t(" un"), K.t(nm), K.t("(V v) { N* p = P(v); int u = uniq(v); ")), K.t(nm), K.t(" r; "), r.unfs(fl, b, 0n), K.t("if (u) node_free(p); else unshare(v); return r; }\n")),
+    K.c5(K.c5(K.t("static V bx"), K.t(nm), K.t("("), K.t(nm), K.t(" r) { N* n_ = node(0, ")), K.CN{List.length(&2, Nat, fl)}, K.t("); "), r.bxfs(fl, b, 0n), K.t("return (V)n_; }\n")))
+
+# a `!`'s argument as the expansion has it (its arrays' handles their
+# tokens), and its answer back (rt/runtime.c)
+def rdef.x(+nm: String, +fl: List<&2, Nat>) -> K.Code:
+  K.c2(K.c5(K.c5(K.t("static inline OVL "), K.t(nm), K.t(" xtok("), K.t(nm), K.t(" r) { ")), r.each(fl, 0n, "r.f", " = xtok(r.f", "); "), K.t("return r; }\n"), K.CE{}, K.CE{}),
+    K.c5(K.c5(K.t("static inline OVL "), K.t(nm), K.t(" xuntok("), K.t(nm), K.t(" r) { ")), r.each(fl, 0n, "r.f", " = xuntok(r.f", "); "), K.t("return r; }\n"), K.CE{}, K.CE{}))
+
+# A record's C. On the host: its struct, unR and bxR, and, where the
+# program has the GPU lane, its words and its tokens. On the device
+# (dev): its struct and its words.
+def rdef.nm(dev: Bool, +nm: String, +b: GB, +fl: List<&2, Nat>) -> K.Code:
+  match dev:
+    case True{}:
+      K.c2(rdef.ty(nm, b, fl), rdef.w(nm, fl))
+    case False{}:
+      K.c5(rdef.ty(nm, b, fl), rdef.host(nm, b, fl), K.t("#ifdef BB_GPU\n"), K.c2(rdef.w(nm, fl), rdef.x(nm, fl)), K.t("#endif\n"))
+
+def rdef(+dev: Bool, +b: GB, +k: Nat, +fl: List<&2, Nat>) -> K.Code:
+  rdef.nm(dev, cty(b, k), b, fl)
+
+# A pair's C: its struct (as a record's: f0, f1), and mkp, the pair of
+# two values, which C picks by their types.
+def pdef(+dev: Bool, +b: GB, +k: Nat) -> K.Code:
+  K.c2(rdef(dev, b, k, [1n+pair.a(k), 1n+pair.b(k)]),
+    K.c5(K.c5(K.t("BB_FN "), K.t(cty(b, k)), K.t(" mkp("), K.t(cty(b, pair.a(k))), K.t(" a, ")), K.t(cty(b, pair.b(k))), K.t(" b) { "), K.t(cty(b, k)), K.t(" r; r.f0 = a; r.f1 = b; return r; }\n")))
+
+def pdefs(ks: List<&2, Nat>, +dev: Bool, +b: GB) -> K.Code:
   match ks:
     case Nil{}:
       K.CE{}
     case Con{k, r}:
-      K.c2(pdefs(r, b), pdef(b, k))
+      K.c2(pdefs(r, dev, b), pdef(dev, b, k))
 
 def pk.add(+h: Nat, +acc: List<&2, Nat>) -> List<&2, Nat>:
   match h:
@@ -654,16 +730,55 @@ def sig.pairs(T: S.Tm, +b: GB, acc: List<&2, Nat>) -> List<&2, Nat>:
     case o:
       pk.add(tkey(o, b), acc)
 
-def rdefs(ks: List<&2, Nat>, +b: GB) -> K.Code:
+def rdefs(ks: List<&2, Nat>, +dev: Bool, +b: GB) -> K.Code:
   match ks:
     case Nil{}:
       K.CE{}
     case Con{+k, r}:
-      K.c2(rdef(b, k, rec.fs(K.body.at(gb.bk(b), k))), rdefs(r, b))
+      K.c2(rdef(dev, b, k, rec.fs(K.body.at(gb.bk(b), k))), rdefs(r, dev, b))
+
+# How many words a value of a type is (rdef.w): a number and an array
+# one, a record and a pair the sum of their fields'.
+type WO is Data:
+  WK{+k: Nat}
+  WF{+fs: List<&2, Nat>}
+
+def w.fs(kd: Nat, +k: Nat, +b: GB) -> List<&2, Nat>:
+  match kd:
+    case 6n:
+      [1n+pair.a(k), 1n+pair.b(k)]
+    case 7n:
+      rec.fs(K.body.at(gb.bk(b), k))
+    case j:
+      Nil{}
+
+def wsz(+f: Nat, op: WO, +b: GB) -> Nat:
+  match f op:
+    case 0n o:
+      1n
+    case 1n+n WK{+k}:
+      Nat.max(1n, wsz(n, WF{w.fs(kind(b, k), k, b)}, b))
+    case 1n+n WF{Nil{}}:
+      0n
+    case 1n+n WF{Con{h, r}}:
+      Nat.add(wsz(n, WK{Nat.sub(h, 1n)}, b), wsz(n, WF{r}, b))
+
+# the words of a def's live parameters, and of its answer
+def w.args(T: S.Tm, +b: GB) -> Nat:
+  match T:
+    case S.All{S.Q0{}, a, c}:
+      w.args(c, b)
+    case S.All{q, a, c}:
+      Nat.add(wsz(64n, WK{tk(a, b)}, b), w.args(c, b))
+    case o:
+      0n
+
+def w.res(T: S.Tm, +b: GB) -> Nat:
+  wsz(64n, WK{tk(rk.end(T), b)}, b)
 
 def gb.ars(b: GB) -> List<&2, Nat>:
   match b:
-    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
       ars
 
 # Where a def's code is being written. mode: 0 for the device, 1 the
@@ -733,36 +848,33 @@ def fuel() -> Nat:
 # Expressions
 # -----------
 
-# a def's function: d<k> on the device, f<k> (the CPU's) in the expansion
+# a def's function: d<k> on the device, x<k> in the expansion, n<k> in the CPU's number lane
 def pfx(mode: Nat) -> String:
   match mode:
     case 0n:
       "d"
     case 1n:
-      "f"
+      "x"
     case m:
       "n"
 
-def call.if(ok: Bool, mode: Nat, j: Nat, cs: List<&2, K.Code>) -> K.Code:
+def call.if(ok: Bool, +p: String, j: Nat, cs: List<&2, K.Code>) -> K.Code:
   match ok:
     case True{}:
-      K.c5(K.t(pfx(mode)), K.CN{j}, K.t("("), K.args.code(cs), K.t(")"))
+      K.c5(K.t(p), K.CN{j}, K.t("("), K.args.code(cs), K.t(")"))
     case False{}:
       K.CX{}
 
-# a call of def j on cs, which must be all its live arguments
+# a call of def j on cs, which must be all its live arguments (in the
+# expansion, of a def that is a task there: tk<j>)
 def call.code(+x: DX, +j: Nat, +cs: List<&2, K.Code>) -> K.Code:
-  call.if(Nat.is_eq(List.length(&2, K.Code, cs), K.gx.ar(dx.g(x), j)), dx.mode(x), j, cs)
+  call.if(Nat.is_eq(List.length(&2, K.Code, cs), K.gx.ar(dx.g(x), j)), Bool.pick(String, Bool.and(Nat.is_eq(dx.mode(x), 1n), K.has(dx.loopy(x), j)), "tk", pfx(dx.mode(x))), j, cs)
 
-# Mode 1, the expansion, has the general code's words (a number marked
-# odd: IMM, IMMU, NUM, SUCC, PRED); the device and the CPU's number lane
-# have numbers as they are, each of its C type.
+# Every mode has numbers as they are, each of its C type (the general
+# code's words, a number marked odd, are met where a `!` starts and
+# ends: bb_in, bb_out).
 def tagged(mode: Nat) -> Bool:
-  match mode:
-    case 1n:
-      True{}
-    case m:
-      False{}
+  False{}
 
 # how a local is declared
 def dw(mode: Nat) -> K.Code:
@@ -865,8 +977,7 @@ def ex(+f: Nat, op: XO) -> K.Code:
     case 1n+n XK{x, k, 0n, p}:
       ex(n, XC{x, li.f32(Nat.is_eq(k, K.gx.bl(dx.g(x), 13n)), K.gx.li(dx.g(x), k)), p})
     case 1n+n XK{x, k, 1n+ty, p}:
-      K.c3(Bool.pick(K.Code, Nat.is_eq(ty, K.gx.bl(dx.g(x), 10n)), K.t("mkp("), K.c3(K.t("((R"), K.CN{ty}, K.t("){"))), K.args.code(K.unl(ex(n, XF{x, K.pay.live(p)}))),
-        Bool.pick(K.Code, Nat.is_eq(ty, K.gx.bl(dx.g(x), 10n)), K.t(")"), K.t("})")))
+      K.c3(Bool.pick(K.Code, Nat.is_eq(ty, K.gx.bl(dx.g(x), 10n)), K.t("mkp("), K.c3(K.t("mkR"), K.CN{ty}, K.t("("))), K.args.code(K.unl(ex(n, XF{x, K.pay.live(p)}))), K.t(")"))
     case 1n+n XF{x, Nil{}}:
       K.CE{}
     case 1n+n XF{x, Con{t, r}}:
@@ -893,28 +1004,26 @@ def ex(+f: Nat, op: XO) -> K.Code:
 # Calls that may fork
 # -------------------
 
+# the task a call of def j is: tk<j> (plan.f writes it)
 def task(+j: Nat, +cs: List<&2, K.Code>) -> K.Code:
-  K.c5(K.c5(K.t("bb_task("), K.CN{j}, K.t(", "), K.CN{List.length(&2, K.Code, cs)}, K.t(", ")), K.task.args(cs), K.t(")"), K.CE{}, K.CE{})
+  K.c5(K.t("tk"), K.CN{j}, K.t("("), K.args.code(cs), K.t(")"))
 
 def xcall(j: Nat, cs: List<&2, K.Code>) -> K.Code:
   K.c5(K.t("x"), K.CN{j}, K.t("("), K.args.code(cs), K.t(")"))
 
 # How the expansion takes a call of def j on n arguments: 2 it goes on
-# into it (j forks), 1 it is a task (j loops), 0 it runs it here.
+# into it (j forks), 1 it is a task (dx.loopy: the defs that are tasks
+# there), 0 it runs it here (x<j>).
 def xkind(+x: DX, +j: Nat, n: Nat) -> Nat:
   Bool.pick(Nat, Bool.not(Nat.is_eq(n, K.gx.ar(dx.g(x), j))), 0n, Bool.pick(Nat, K.has(dx.forky(x), j), 2n, Bool.pick(Nat, K.has(dx.loopy(x), j), 1n, 0n)))
 
 # pos 0: a parallel let's call, a task once g_lanes are side by side
 def xc.j(kind: Nat, pos: Nat, x: DX, +j: Nat, +cs: List<&2, K.Code>, t: S.Tm) -> K.Code:
   match kind pos:
-    case 0n p:
-      ex(fuel(), XE{x, t})
-    case 1n p:
-      task(j, cs)
-    case k 0n:
+    case 2n 0n:
       K.c5(K.t("(g_width >= g_lanes ? "), task(j, cs), K.t(" : "), xcall(j, cs), K.t(")"))
     case k p:
-      xcall(j, cs)
+      ex(fuel(), XE{x, t})
 
 def xc.at(+x: DX, +j: Nat, +cs: List<&2, K.Code>, t: S.Tm, pos: Nat) -> K.Code:
   xc.j(xkind(x, j, List.length(&2, K.Code, cs)), pos, x, j, cs, t)
@@ -957,6 +1066,15 @@ def xc(+x: DX, t: S.Tm, pos: Nat) -> K.Code:
 # Answers
 # -------
 
+# in the expansion, after a call: it met a task with no answer yet, so
+# the def answers at once (z_, nothing: what it answers is not used)
+def pend1(mode: Nat, l: Nat) -> K.Code:
+  match mode:
+    case 1n:
+      K.t("if (g_pend) return z_; ")
+    case k:
+      K.CE{}
+
 def tmps(cs: List<&2, K.Code>, +i: Nat, +mode: Nat) -> K.Code:
   match cs:
     case Nil{}:
@@ -975,7 +1093,7 @@ def asg(pl: List<&2, Nat>, +i: Nat) -> K.Code:
 def tail.go(loop: Bool, +x: DX, cs: List<&2, K.Code>, t: S.Tm) -> K.Code:
   match loop:
     case True{}:
-      K.c4(K.t("{ "), tmps(cs, 0n, dx.mode(x)), asg(dx.pl(x), 0n), K.t("continue; } "))
+      K.c5(K.t("{ "), tmps(cs, 0n, dx.mode(x)), pend1(dx.mode(x), 0n), asg(dx.pl(x), 0n), K.t("continue; } "))
     case False{}:
       K.c3(K.t("return "), xc(x, t, 1n), K.t("; "))
 
@@ -988,38 +1106,36 @@ def tail(+x: DX, j: Nat, xs: List<&2, S.Arg>, t: S.Tm) -> K.Code:
 # Parallel lets
 # -------------
 
-def comps.code(cs: List<&2, S.Tm>, +x: DX, +l: Nat) -> K.Code:
+# In the expansion a call that met a task with no answer yet has set
+# g_pend, and what it answered is not used: the def answers at once
+# (z_, nothing). A parallel let's calls are each expanded whatever the
+# ones before met (p<d>_ keeps what they met), so a round has the tasks
+# of all of them.
+def pend.keep(mode: Nat, +d: Nat) -> K.Code:
+  match mode:
+    case 1n:
+      K.c3(K.t("p"), K.CN{d}, K.t("_ |= g_pend; g_pend = 0; "))
+    case k:
+      K.CE{}
+
+def comps.code(cs: List<&2, S.Tm>, +x: DX, +l: Nat, +d: Nat) -> K.Code:
   match cs:
     case Nil{}:
       K.CE{}
     case Con{c, r}:
-      K.c5(dw(dx.mode(x)), K.v(l), K.t(" = "), K.c2(xc(x, c, 0n), K.t("; ")), comps.code(r, x, 1n+l))
+      K.c5(K.c3(dw(dx.mode(x)), K.v(l), K.t(" = ")), xc(x, c, 0n), K.t("; "), pend.keep(dx.mode(x), d), comps.code(r, x, 1n+l, d))
 
-def pend.or(m: Nat, +l: Nat) -> K.Code:
-  match m:
-    case 0n:
-      K.t("0")
-    case 1n+p:
-      K.c3(K.v(l), K.t(" == BB_PEND || "), pend.or(p, 1n+l))
-
-def par.open(mode: Nat, m: Nat) -> K.Code:
+def par.open(mode: Nat, m: Nat, +d: Nat) -> K.Code:
   match mode:
     case 1n:
-      K.c3(K.t("g_width *= "), K.CN{m}, K.t("; "))
+      K.c5(K.t("g_width *= "), K.CN{m}, K.t("; int p"), K.CN{d}, K.t("_ = 0; "))
     case k:
       K.CE{}
 
-def par.close(mode: Nat, +m: Nat, l: Nat) -> K.Code:
+def par.close(mode: Nat, +m: Nat, +d: Nat) -> K.Code:
   match mode:
     case 1n:
-      K.c5(K.t("g_width /= "), K.CN{m}, K.t("; if ("), pend.or(m, l), K.t(") return BB_PEND; "))
-    case k:
-      K.CE{}
-
-def pend1(mode: Nat, l: Nat) -> K.Code:
-  match mode:
-    case 1n:
-      K.c3(K.t("if ("), K.v(l), K.t(" == BB_PEND) return BB_PEND; "))
+      K.c5(K.t("g_width /= "), K.CN{m}, K.t("; if (p"), K.CN{d}, K.t("_) { g_pend = 1; return z_; } "))
     case k:
       K.CE{}
 
@@ -1138,7 +1254,7 @@ def par.code(mode: Nat, +cs: List<&2, S.Tm>, +x: DX, +m: Nat) -> K.Code:
     case 2n:
       pcpu(cs, x, m, dx.d(x))
     case k:
-      K.c3(par.open(dx.mode(x), m), comps.code(cs, x, dx.d(x)), par.close(dx.mode(x), m, dx.d(x)))
+      K.c3(par.open(dx.mode(x), m, dx.d(x)), comps.code(cs, x, dx.d(x), dx.d(x)), par.close(dx.mode(x), m, dx.d(x)))
 
 # Statements
 # ----------
@@ -1264,9 +1380,17 @@ def ty.at(b: GB, k: Nat) -> S.Tm:
 # the expansion's function is of words; the device's and the number
 # lane's are of numbers, typed by the def's type
 def fn.head(+b: GB, +mode: Nat, +k: Nat, +v: S.Tm, +ty: Bool) -> K.Code:
-  Bool.pick(K.Code, tagged(mode),
-    K.c5(K.t(qual(mode)), K.CN{k}, K.t("("), K.c2(K.params(K.lams.q(v), 0n, "", ty), K.void0(K.qs.live(K.lams.q(v)))), K.t(")")),
-    K.c5(K.c4(K.t(Bool.pick(String, Nat.is_eq(mode, 0n), "BB_DEV ", "static ")), K.t(rty(ty.at(b, k), b)), K.t(" "), K.t(pfx(mode))), K.CN{k}, K.t("("), K.c2(tparams(ty.at(b, k), b, 0n, "", ty), K.void0(K.qs.live(K.lams.q(v)))), K.t(")")))
+  K.c5(K.c4(K.t(Bool.pick(String, Nat.is_eq(mode, 0n), "BB_DEV ", "static ")), K.t(rty(ty.at(b, k), b)), K.t(" "), K.t(pfx(mode))), K.CN{k}, K.t("("), K.c2(tparams(ty.at(b, k), b, 0n, "", ty), K.void0(K.qs.live(K.lams.q(v)))), K.t(")"))
+
+# how a def's body starts: in the expansion, with z_ (nothing, of its
+# answer's type), which it answers at once where an argument met a task
+# with no answer yet
+def fn.open(+b: GB, mode: Nat, +k: Nat) -> K.Code:
+  match mode:
+    case 1n:
+      K.c3(K.t(" { "), K.t(rty(ty.at(b, k), b)), K.t(" z_ = {0}; if (g_pend) return z_; for (;;) { "))
+    case m:
+      K.t(" { for (;;) { ")
 
 # the levels of the live parameters
 def plv(qs: List<&2, S.Q>, +l: Nat) -> List<&2, Nat>:
@@ -1280,13 +1404,13 @@ def plv(qs: List<&2, S.Q>, +l: Nat) -> List<&2, Nat>:
 
 def dx.of(b: GB, mode: Nat, +k: Nat, +v: S.Tm, forky: List<&2, Nat>, loopy: List<&2, Nat>) -> DX:
   match b:
-    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk}:
+    case GB{labs, ars, bl, bk, dn, u32k, natk, recs, ltys, f32k, arrk, sigk, lane}:
       DX{K.GX{labs, ars, bl, Nil{}, List.length(&2, S.Q, K.lams.q(v)), k, k}, mode, k, plv(K.lams.q(v), 0n), forky, loopy, Con{sigk, recs}, ltys}
 
 def fn.pick(plain: Bool, i: String, +b: GB, +mode: Nat, +k: Nat, +v: S.Tm, forky: List<&2, Nat>, loopy: List<&2, Nat>) -> K.Code:
   match plain:
     case True{}:
-      K.c4(fn.head(b, mode, k, v, True{}), K.t(" { for (;;) { "), st(fuel(), ST{dx.of(b, mode, k, v, forky, loopy), K.lams.b(v)}), K.t("} }\n"))
+      K.c4(fn.head(b, mode, k, v, True{}), fn.open(b, mode, k), st(fuel(), ST{dx.of(b, mode, k, v, forky, loopy), K.lams.b(v)}), K.t("} }\n"))
     case False{}:
       K.c4(fn.head(b, mode, k, v, True{}), K.t(" { return "), K.t(i), K.t("; }\n"))
 
@@ -1295,7 +1419,7 @@ def fn.go(+i: String, b: GB, mode: Nat, k: Nat, v: S.Tm, forky: List<&2, Nat>, l
 
 # Def k's function in a mode: Base's arithmetic by C's, else its body.
 def fn(+b: GB, +mode: Nat, +k: Nat, forky: List<&2, Nat>, loopy: List<&2, Nat>) -> K.Code:
-  fn.go(Bool.pick(String, tagged(mode), K.intr(nm(gb.dn(b), k)), nintr(nm(gb.dn(b), k))), b, mode, k, K.body.at(gb.bk(b), k), forky, loopy)
+  fn.go(nintr(nm(gb.dn(b), k)), b, mode, k, K.body.at(gb.bk(b), k), forky, loopy)
 
 # Which defs
 # ----------
@@ -1313,7 +1437,7 @@ def bad(c: K.Code) -> Bool:
 
 # def k is fit for the device, the defs it calls aside
 def lok(+b: GB, sc: List<&2, Nat>, +k: Nat) -> Bool:
-  Bool.or(Bool.and(gb.cpu(b), is.mac(gb.dn(b), k)), Bool.and(Bool.not(gen.only(gb.dn(b), k)), Bool.and(ty.ok(def.ty(List.get(&2, S.Def, gb.bk(b), k)), b, sc), Bool.not(bad(fn(b, 0n, k, Nil{}, Nil{}))))))
+  Bool.or(mac.ok(b, k), Bool.and(Bool.not(gen.only(gb.dn(b), k)), Bool.and(ty.ok(def.ty(List.get(&2, S.Def, gb.bk(b), k)), b, sc), Bool.not(bad(fn(b, 0n, k, Nil{}, Nil{}))))))
 
 def keep.ok(ks: List<&2, Nat>, +b: GB, +sc: List<&2, Nat>) -> List<&2, Nat>:
   match ks:
@@ -1346,14 +1470,21 @@ def devs.if(ok: Bool, rj: List<&2, Nat>, acc: List<&2, Nat>) -> List<&2, Nat>:
 def devs.add(+rj: List<&2, Nat>, okl: List<&2, Nat>, acc: List<&2, Nat>) -> List<&2, Nat>:
   devs.if(subset(rj, okl), rj, acc)
 
+def devs.j(mac: Bool, j: Nat, +okl: List<&2, Nat>, +b: GB, acc: List<&2, Nat>) -> List<&2, Nat>:
+  match mac:
+    case True{}:
+      acc
+    case False{}:
+      devs.add(dreach(fuel(), [j], Nil{}, gb.bk(b), gb.dn(b)), okl, acc)
+
 # The defs the GPU lane takes: for each def called with a `!` that is
-# fit with every def it may call, those defs.
+# fit with every def it may call (and is no macro itself), those defs.
 def devs.go(js: List<&2, Nat>, +okl: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
   match js:
     case Nil{}:
       Nil{}
-    case Con{j, r}:
-      devs.add(dreach(fuel(), [j], Nil{}, gb.bk(b), gb.dn(b)), okl, devs.go(r, okl, b))
+    case Con{+j, r}:
+      devs.j(is.mac(gb.dn(b), j), j, okl, b, devs.go(r, okl, b))
 
 # Loops and forks
 # ---------------
@@ -1484,30 +1615,6 @@ def cases(ks: List<&2, Nat>, +ars: List<&2, Nat>, +p: String, +l: String, +r: St
     case Con{+k, s}:
       K.c5(K.c3(K.t("case "), K.CN{k}, K.t(": return ")), K.c3(K.t(p), K.CN{k}, K.t("(")), K.args.code(aargs(ar.at(ars, k), 0n, l, r)), K.t("); "), cases(s, ars, p, l, r))
 
-def xcase(forks: Bool, +k: Nat, +ar: Nat) -> K.Code:
-  match forks:
-    case True{}:
-      K.c5(K.c3(K.t("case "), K.CN{k}, K.t(": return x")), K.CN{k}, K.t("("), K.args.code(aargs(ar, 0n, "a[", "]")), K.t("); "))
-    case False{}:
-      K.c5(K.c3(K.t("case "), K.CN{k}, K.t(": return bb_task(")), K.CN{k}, K.t(", "), K.CN{ar}, K.t(", a); "))
-
-# where a `!` call starts: a def that forks is expanded, another is one task
-def xcases(ks: List<&2, Nat>, +ars: List<&2, Nat>, +fk: List<&2, Nat>) -> K.Code:
-  match ks:
-    case Nil{}:
-      K.CE{}
-    case Con{+k, r}:
-      K.c2(xcase(K.has(fk, k), k, ar.at(ars, k)), xcases(r, ars, fk))
-
-# `case k: return <out>(d<k>(<in>(a[0]), ..));` for each def: a task's
-# words in, the device's numbers, its answer a word again
-def dcases(ks: List<&2, Nat>, +b: GB) -> K.Code:
-  match ks:
-    case Nil{}:
-      K.CE{}
-    case Con{+k, s}:
-      K.c5(K.c3(K.t("case "), K.CN{k}, K.t(": return ")), K.c4(K.t(rout.at(b, rk(ty.at(b, k), b))), K.t("(d"), K.CN{k}, K.t("(")), dargs(ty.at(b, k), b, 0n, ""), K.t(")); "), dcases(s, b))
-
 # The number lane's def k under the general code's name: f<k>, of words,
 # calls n<k>, of numbers; and t<k>, the task a fork makes of a call of
 # n<k>: a closure of its arguments, each a number in a word.
@@ -1530,64 +1637,6 @@ def minus(js: List<&2, Nat>, +ds: List<&2, Nat>) -> List<&2, Nat>:
     case Con{+j, r}:
       K.cons.if(Bool.not(K.has(ds, j)), j, minus(r, ds))
 
-# What the GPU lane adds to a program. devs: the defs it has code for.
-# pre: what the host's C starts with. extra: the expansions and the
-# tables, after the host's defs. gpu: the device's file (OUT.gpu.cu), ""
-# where there is no such def. cpu: the defs called with a `!` that it
-# does not take.
-type Plan is Data:
-  Plan{+devs: List<&2, Nat>, +pre: String, +extra: String, +gpu: String, +cpu: List<&2, Nat>}
-
-def plan.f(+b: GB, +ds: List<&2, Nat>, +fk: List<&2, Nat>, +lp: List<&2, Nat>, +ma: String, cpu: List<&2, Nat>, head: String, tail: String) -> Plan:
-  Plan{ds, "#define BB_GPU 1\n#define BB_MAXA " ++ ma ++ "\n",
-    K.flat(K.c5(heads(fk, b, 1n), fns(fk, b, 1n, fk, lp),
-      K.c3(K.t("static V bb_x(uint32_t fid, V* a) { switch (fid) { "), xcases(ds, gb.ars(b), fk), K.t("default: return IMM(0); } }\n")),
-      K.c3(K.t("static V bb_f(uint32_t fid, V* a) { switch (fid) { "), cases(ds, gb.ars(b), "f", "a[", "]"), K.t("default: return IMM(0); } }\n")), K.CE{}), ""),
-    head ++ "#define BB_MAXA " ++ ma ++ "\n" ++ K.flat(K.c3(heads(ds, b, 0n), fns(ds, b, 0n, Nil{}, Nil{}),
-      K.c3(K.t("BB_DEV V bb_dispatch(uint32_t fid, const V* a) { switch (fid) { "), dcases(ds, b), K.t("default: return IMM(0); } }\n"))), tail),
-    cpu}
-
-def plan.e(none: Bool, +b: GB, +ds: List<&2, Nat>, cpu: List<&2, Nat>, head: String, tail: String) -> Plan:
-  match none:
-    case True{}:
-      Plan{Nil{}, "", "", "", cpu}
-    case False{}:
-      plan.f(b, ds, forky.it(List.length(&2, Nat, ds), ds, Nil{}, b), loopy.of(ds, b), Nat.show(maxar(ds, gb.ars(b))), cpu, head, tail)
-
-def plan.d(+b: GB, +ds: List<&2, Nat>, js: List<&2, Nat>, head: String, tail: String) -> Plan:
-  plan.e(List.is_empty(&2, Nat, ds), b, ds, minus(js, ds), head, tail)
-
-def plan.b(+b: GB, +sc: List<&2, Nat>, +js: List<&2, Nat>, head: String, tail: String) -> Plan:
-  plan.d(b, devs.go(js, keep.ok(dreach(fuel(), js, Nil{}, gb.bk(b), gb.dn(b)), b, sc), b), js, head, tail)
-
-# The GPU lane's part of the program whose main is def k. head and tail:
-# the runtime's text for the device's file (rt/gpu_head.cu, gpu_tail.cu).
-def plan(+bk: S.Book, dn: List<&2, String>, +g: E.Glo, k: Nat, head: String, tail: String) -> Plan:
-  plan.b(GB{K.labs.of(g), K.ars.of(bk), K.bl.of(g), bk, dn, tyk(E.glo.types(g), K.bl.of(g), 0n), tyk(E.glo.types(g), K.bl.of(g), 8n), Nil{}, Nil{}, 999996n, 999997n, 999998n}, K.scal(E.glo.types(g), K.bl.of(g)), bangs.all(bk, 0n, K.reach(10000000n, [k], Nil{}, bk), Nil{}), head, tail)
-
-# The number lane on the CPU
-# --------------------------
-
-# The defs the host's C has as statements of numbers (mode 2), and their
-# text. A def is one when it is fit (its type and body are of numbers
-# only), every def it may call is fit, and it has no `!` call of its own
-# (that one stays with the compiler's general code, which hands it to the
-# runtime). Their functions have the general ones' names and types, f<k>
-# of words, so every caller calls them as it did.
-type NPlan is Data:
-  NPlan{+nums: List<&2, Nat>, +text: String}
-
-def nobang(+b: GB, k: Nat) -> Bool:
-  List.is_empty(&2, Nat, bangs(K.body.at(gb.bk(b), k), Nil{}))
-
-# (a def that is a macro here keeps the general code's function)
-def nums.of(ks: List<&2, Nat>, +okl: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
-  match ks:
-    case Nil{}:
-      Nil{}
-    case Con{+k, r}:
-      K.cons.if(Bool.and(Bool.not(is.mac(gb.dn(b), k)), Bool.and(nobang(b, k), subset(dreach(fuel(), [k], Nil{}, gb.bk(b), gb.dn(b)), okl))), k, nums.of(r, okl, b))
-
 # the pairs the types of the defs ks name
 def pairs.of(ks: List<&2, Nat>, +b: GB, acc: List<&2, Nat>) -> List<&2, Nat>:
   match ks:
@@ -1609,26 +1658,293 @@ def mparams(qs: List<&2, S.Q>, +l: Nat, +sep: String) -> K.Code:
     case Con{q, r}:
       K.c3(K.t(sep), K.v(l), mparams(r, 1n+l, ", "))
 
-def mdef(+k: Nat, +b: GB) -> K.Code:
-  K.c5(K.c3(K.t("#define n"), K.CN{k}, K.t("(")), mparams(K.lams.q(K.body.at(gb.bk(b), k)), 0n, ""), K.t(") "), K.t(mintr(nm(gb.dn(b), k))), K.t("\n"))
+# a macro def's C in a mode: #define <d, x or n><k>(its live parameters) its text
+def mdef(+mode: Nat, +k: Nat, +b: GB) -> K.Code:
+  K.c5(K.c4(K.t("#define "), K.t(pfx(mode)), K.CN{k}, K.t("(")), mparams(K.lams.q(K.body.at(gb.bk(b), k)), 0n, ""), K.t(") "), K.t(mac.text(mode, nm(gb.dn(b), k))), K.t("\n"))
 
-def mdefs(ks: List<&2, Nat>, +b: GB) -> K.Code:
+def mdefs(ks: List<&2, Nat>, +mode: Nat, +b: GB) -> K.Code:
   match ks:
     case Nil{}:
       K.CE{}
     case Con{+k, r}:
-      K.c2(Bool.pick(K.Code, is.mac(gb.dn(b), k), mdef(k, b), K.CE{}), mdefs(r, b))
+      K.c2(Bool.pick(K.Code, String.is_empty(mac.text(mode, nm(gb.dn(b), k))), K.CE{}, mdef(mode, k, b)), mdefs(r, mode, b))
 
-# the array operations for the two kinds of cells (rt/runtime.c: A_HELPERS)
+# the array operations for the two kinds of cells: on the host
+# (rt/runtime.c: A_HELPERS; X_HELPERS, the expansion's, where the program
+# has the GPU lane), and on the device (rt/gpu_head.cu: A_DEV)
 def ahelp(+f: Nat, +u: Nat) -> K.Code:
   K.t("A_HELPERS(AF, float, " ++ pname(pair.k(990001n, f)) ++ ", " ++ pname(pair.k(990001n, u)) ++ ", " ++ pname(pair.k(990001n, 990001n)) ++ ", FV)\n"
-    ++ "A_HELPERS(AU, uint32_t, " ++ pname(pair.k(990002n, u)) ++ ", " ++ pname(pair.k(990002n, u)) ++ ", " ++ pname(pair.k(990002n, 990002n)) ++ ", IMMU)\n")
+    ++ "A_HELPERS(AU, uint32_t, " ++ pname(pair.k(990002n, u)) ++ ", " ++ pname(pair.k(990002n, u)) ++ ", " ++ pname(pair.k(990002n, 990002n)) ++ ", IMMU)\n"
+    ++ "#ifdef BB_GPU\nX_HELPERS(AF, " ++ pname(pair.k(990001n, 990001n)) ++ ")\nX_HELPERS(AU, " ++ pname(pair.k(990002n, 990002n)) ++ ")\n#endif\n")
 
-# The lane's text: the records, the pairs, the array operations, the
-# macros, then the defs (their heads, the general code's names for
-# them, their bodies).
+def ahelp.dev(+f: Nat, +u: Nat) -> K.Code:
+  K.t("A_DEV(AF, float, " ++ pname(pair.k(990001n, f)) ++ ", " ++ pname(pair.k(990001n, u)) ++ ", " ++ pname(pair.k(990001n, 990001n)) ++ ")\n"
+    ++ "A_DEV(AU, uint32_t, " ++ pname(pair.k(990002n, u)) ++ ", " ++ pname(pair.k(990002n, u)) ++ ", " ++ pname(pair.k(990002n, 990002n)) ++ ")\n")
+
+# The GPU lane
+# ------------
+
+# the defs of ks that are no macro: each has functions of its own
+def nomac(ks: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
+  match ks:
+    case Nil{}:
+      Nil{}
+    case Con{+k, r}:
+      K.cons.if(Bool.not(is.mac(gb.dn(b), k)), k, nomac(r, b))
+
+# the macros of ks that read or write a cell: the expansion has none of them
+def cellm(ks: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
+  match ks:
+    case Nil{}:
+      Nil{}
+    case Con{+k, r}:
+      K.cons.if(Bool.and(is.mac(gb.dn(b), k), Bool.not(is.xmac(gb.dn(b), k))), k, cellm(r, b))
+
+# def k may run in the expansion as it is: it does not loop, and no def
+# it may call reads or writes a cell
+def xpure(+b: GB, +cm: List<&2, Nat>, +k: Nat) -> Bool:
+  Bool.and(Bool.not(loops(b, k)), Bool.not(meets(dreach(fuel(), [k], Nil{}, gb.bk(b), gb.dn(b)), cm)))
+
+# The defs the expansion has a function for (x<k>): those that fork,
+# and those that may run there as they are. Every other def is a task
+# where the expansion calls it.
+def xs.of(ks: List<&2, Nat>, +fk: List<&2, Nat>, +cm: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
+  match ks:
+    case Nil{}:
+      Nil{}
+    case Con{+k, r}:
+      K.cons.if(Bool.or(K.has(fk, k), xpure(b, cm, k)), k, xs.of(r, fk, cm, b))
+
+# a def that forks names a macro that reads or writes a cell: the
+# expansion cannot be written (the lane then takes no def)
+def xbad(fk: List<&2, Nat>, +cm: List<&2, Nat>, +b: GB) -> Bool:
+  match fk:
+    case Nil{}:
+      False{}
+    case Con{k, r}:
+      Bool.or(meets(lrefs(K.body.at(gb.bk(b), k), Nil{}), cm), xbad(r, cm, b))
+
+# the most words a task's arguments are, and its answer
+def maxwa(ks: List<&2, Nat>, +b: GB) -> Nat:
+  match ks:
+    case Nil{}:
+      1n
+    case Con{k, r}:
+      Nat.max(w.args(ty.at(b, k), b), maxwa(r, b))
+
+def maxwr(ks: List<&2, Nat>, +b: GB) -> Nat:
+  match ks:
+    case Nil{}:
+      1n
+    case Con{k, r}:
+      Nat.max(w.res(ty.at(b, k), b), maxwr(r, b))
+
+# for each live parameter: w = wput(w, v<level>);
+def wputs(T: S.Tm, +l: Nat) -> K.Code:
+  match T:
+    case S.All{S.Q0{}, a, c}:
+      wputs(c, 1n+l)
+    case S.All{q, a, c}:
+      K.c4(K.t("w = wput(w, "), K.v(l), K.t("); "), wputs(c, 1n+l))
+    case o:
+      K.CE{}
+
+# for each live parameter: <its type> v<level>; a = wget(a, &v<level>, bk);
+def wgets(T: S.Tm, +b: GB, +l: Nat) -> K.Code:
+  match T:
+    case S.All{S.Q0{}, a, c}:
+      wgets(c, b, 1n+l)
+    case S.All{q, a, c}:
+      K.c5(K.c3(K.t(cty(b, tk(a, b))), K.t(" "), K.v(l)), K.t("; a = wget(a, &"), K.v(l), K.t(", bk); "), wgets(c, b, 1n+l))
+    case o:
+      K.CE{}
+
+# the live parameters' names: v<level>, ..
+def vnames(T: S.Tm, +l: Nat, +sep: String) -> K.Code:
+  match T:
+    case S.All{S.Q0{}, a, c}:
+      vnames(c, 1n+l, sep)
+    case S.All{q, a, c}:
+      K.c3(K.t(sep), K.v(l), vnames(c, 1n+l, ", "))
+    case o:
+      K.CE{}
+
+# for the i-th live parameter: w = wput(w, xtok(<the general code's word a[i] as its number>));
+def ins(T: S.Tm, +b: GB, +i: Nat) -> K.Code:
+  match T:
+    case S.All{S.Q0{}, a, c}:
+      ins(c, b, i)
+    case S.All{q, a, c}:
+      K.c5(K.t("w = wput(w, xtok("), K.t(cin(b, tk(a, b))), K.t("(a["), K.c2(K.CN{i}, K.t("]))); ")), ins(c, b, 1n+i))
+    case o:
+      K.CE{}
+
+# tk<k>: a call of def k as a task, in the expansion. Its arguments'
+# words are the task; it answers the task's answer, or sets g_pend where
+# it has none yet (then the task is one of this round's).
+def tkdef(+b: GB, +k: Nat, +T: S.Tm) -> K.Code:
+  K.c5(K.c5(K.t("static "), K.t(rty(T, b)), K.t(" tk"), K.CN{k}, K.t("(")), K.c2(tparams(T, b, 0n, "", True{}), K.void0(K.qs.live(K.lams.q(K.body.at(gb.bk(b), k))))),
+    K.c3(K.t(") { "), K.t(rty(T, b)), K.t(" z_ = {0}; if (g_pend) return z_; V a[BB_MAXA] = {0}; V* w = a; ")), wputs(T, 0n),
+    K.c3(K.t("const V* r = bb_task("), K.CN{k}, K.t(", a); if (!r) { g_pend = 1; return z_; } wget(r, &z_, 0); return z_; }\n")))
+
+def tkdefs(ks: List<&2, Nat>, +b: GB) -> K.Code:
+  match ks:
+    case Nil{}:
+      K.CE{}
+    case Con{+k, r}:
+      K.c2(tkdef(b, k, ty.at(b, k)), tkdefs(r, b))
+
+# `case k: { <the task's words a as def k's arguments> wput(r, <p>k(..)); return; }`
+# for each def: on the device p is d; where a `!` starts, x for a def
+# the expansion has a function for (xs), tk for another
+def wcase(+b: GB, +k: Nat, +T: S.Tm, +p: String) -> K.Code:
+  K.c5(K.c3(K.t("case "), K.CN{k}, K.t(": { ")), wgets(T, b, 0n), K.c3(K.t("wput(r, "), K.t(p), K.CN{k}), K.c3(K.t("("), vnames(T, 0n, ""), K.t(")); return; } ")), K.CE{})
+
+def dcases(ks: List<&2, Nat>, +b: GB) -> K.Code:
+  match ks:
+    case Nil{}:
+      K.CE{}
+    case Con{+k, s}:
+      K.c2(wcase(b, k, ty.at(b, k), "d"), dcases(s, b))
+
+def xcases(ks: List<&2, Nat>, +xs: List<&2, Nat>, +b: GB) -> K.Code:
+  match ks:
+    case Nil{}:
+      K.CE{}
+    case Con{+k, s}:
+      K.c2(wcase(b, k, ty.at(b, k), Bool.pick(String, K.has(xs, k), "x", "tk")), xcases(s, xs, b))
+
+# `case k: { <the general code's words a, as numbers, tokens for arrays, to the words w> return; }`
+def icases(ks: List<&2, Nat>, +b: GB) -> K.Code:
+  match ks:
+    case Nil{}:
+      K.CE{}
+    case Con{+k, s}:
+      K.c5(K.t("case "), K.CN{k}, K.t(": { "), K.c2(ins(ty.at(b, k), b, 0n), K.t("return; } ")), icases(s, b))
+
+# `case k: { <the answer's words a as the general code's word> }`
+def ocase(+b: GB, +k: Nat, +T: S.Tm) -> K.Code:
+  K.c5(K.c3(K.t("case "), K.CN{k}, K.t(": { ")), K.t(rty(T, b)), K.t(" z_; wget(a, &z_, bk); return "), K.t(rout.at(b, rk(T, b))), K.t("(xuntok(z_)); } "))
+
+def ocases(ks: List<&2, Nat>, +b: GB) -> K.Code:
+  match ks:
+    case Nil{}:
+      K.CE{}
+    case Con{+k, s}:
+      K.c2(ocase(b, k, ty.at(b, k)), ocases(s, b))
+
+# What the GPU lane adds to a program. devs: the defs it has code for.
+# pre: what the host's C starts with. extra: the expansions and the
+# tables, after the host's defs and the number lane's. gpu: the device's
+# file (OUT.gpu.cu), "" where there is no such def. cpu: the defs called
+# with a `!` that it does not take; unfit: the defs those may call that
+# are not fit for the device (or, where all are, the defs that fork and
+# read or write a cell themselves: the expansion has no cell).
+type Plan is Data:
+  Plan{+devs: List<&2, Nat>, +pre: String, +extra: String, +gpu: String, +cpu: List<&2, Nat>, +unfit: List<&2, Nat>}
+
+# ds: the defs the lane takes, macros too; nm: those that are no macro;
+# fk: those that fork; xs: those the expansion has a function for; ts:
+# those that are tasks there
+def plan.f(+b: GB, +ds: List<&2, Nat>, +nm: List<&2, Nat>, +fk: List<&2, Nat>, +xs: List<&2, Nat>, +ts: List<&2, Nat>, +ma: String, +mr: String, cpu: List<&2, Nat>, unfit: List<&2, Nat>, head: String, tail: String) -> Plan:
+  Plan{nm, "#define BB_GPU 1\n#define BB_MAXA " ++ ma ++ "\n#define BB_MAXR " ++ mr ++ "\n",
+    K.flat(K.c5(K.c2(mdefs(ds, 1n, b), tkdefs(nm, b)), heads(xs, b, 1n), fns(xs, b, 1n, fk, ts),
+      K.c5(K.c3(K.t("static void bb_in(uint32_t fid, V* a, V* w) { switch (fid) { "), icases(nm, b), K.t("default: return; } }\n")),
+        K.c3(K.t("static void bb_x(uint32_t fid, const V* a, V* r) { void* const* bk = 0; switch (fid) { "), xcases(nm, xs, b), K.t("default: return; } }\n")),
+        K.c3(K.t("static V bb_out(uint32_t fid, const V* a) { void* const* bk = 0; switch (fid) { "), ocases(nm, b), K.t("default: return IMM(0); } }\n")),
+        K.CE{}, K.CE{}),
+      K.c3(K.t("static V bb_f(uint32_t fid, V* a) { switch (fid) { "), cases(nm, gb.ars(b), "f", "a[", "]"), K.t("default: return IMM(0); } }\n"))), ""),
+    head ++ "#define BB_MAXA " ++ ma ++ "\n#define BB_MAXR " ++ mr ++ "\n" ++ K.flat(K.c5(
+      K.c3(rdefs(gb.recs(b), True{}, b), pdefs(pairs.of(nm, b, pairs.arr(gb.f32k(b), gb.u32k(b))), True{}, b), ahelp.dev(gb.f32k(b), gb.u32k(b))),
+      mdefs(ds, 0n, b), heads(nm, b, 0n), fns(nm, b, 0n, Nil{}, Nil{}),
+      K.c3(K.t("BB_DEV void bb_dispatch(uint32_t fid, const V* a, V* r, void* const* bk) { switch (fid) { "), dcases(nm, b), K.t("default: return; } }\n"))), tail),
+    cpu, unfit}
+
+def plan.x(+b: GB, +ds: List<&2, Nat>, +nm: List<&2, Nat>, +fk: List<&2, Nat>, +xs: List<&2, Nat>, cpu: List<&2, Nat>, unfit: List<&2, Nat>, head: String, tail: String) -> Plan:
+  plan.f(b, ds, nm, fk, xs, minus(nm, xs), Nat.show(Nat.max(maxar(nm, gb.ars(b)), maxwa(nm, b))), Nat.show(maxwr(nm, b)), cpu, unfit, head, tail)
+
+# the defs that fork and name a macro that reads or writes a cell
+def xbads(fk: List<&2, Nat>, +cm: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
+  match fk:
+    case Nil{}:
+      Nil{}
+    case Con{+k, r}:
+      K.cons.if(meets(lrefs(K.body.at(gb.bk(b), k), Nil{}), cm), k, xbads(r, cm, b))
+
+def plan.c(none: Bool, +b: GB, +ds: List<&2, Nat>, +nm: List<&2, Nat>, +fk: List<&2, Nat>, +cm: List<&2, Nat>, +js: List<&2, Nat>, unfit: List<&2, Nat>, head: String, tail: String) -> Plan:
+  match none:
+    case True{}:
+      Plan{Nil{}, "", "", "", js, union(xbads(fk, cm, b), unfit)}
+    case False{}:
+      plan.x(b, ds, nm, fk, xs.of(nm, fk, cm, b), minus(js, ds), unfit, head, tail)
+
+def plan.e(+b: GB, +ds: List<&2, Nat>, +nm: List<&2, Nat>, +fk: List<&2, Nat>, +cm: List<&2, Nat>, +js: List<&2, Nat>, unfit: List<&2, Nat>, head: String, tail: String) -> Plan:
+  plan.c(Bool.or(List.is_empty(&2, Nat, nm), xbad(fk, cm, b)), b, ds, nm, fk, cm, js, unfit, head, tail)
+
+def plan.d(+b: GB, +ds: List<&2, Nat>, +js: List<&2, Nat>, unfit: List<&2, Nat>, head: String, tail: String) -> Plan:
+  plan.e(b, ds, nomac(ds, b), forky.it(List.length(&2, Nat, ds), ds, Nil{}, b), cellm(ds, b), js, unfit, head, tail)
+
+def plan.a(+b: GB, +js: List<&2, Nat>, +rs: List<&2, Nat>, +okl: List<&2, Nat>, head: String, tail: String) -> Plan:
+  plan.d(b, devs.go(js, okl, b), js, minus(rs, okl), head, tail)
+
+def plan.o(+b: GB, +sc: List<&2, Nat>, +js: List<&2, Nat>, +rs: List<&2, Nat>, head: String, tail: String) -> Plan:
+  plan.a(b, js, rs, keep.ok(rs, b, sc), head, tail)
+
+def plan.b(+b: GB, +sc: List<&2, Nat>, +js: List<&2, Nat>, head: String, tail: String) -> Plan:
+  plan.o(b, sc, js, dreach(fuel(), js, Nil{}, gb.bk(b), gb.dn(b)), head, tail)
+
+def plan.r(+bk: S.Book, dn: List<&2, String>, +g: E.Glo, k: Nat, head: String, tail: String, sc: List<&2, Nat>, +recs: List<&2, Nat>) -> Plan:
+  plan.b(GB{K.labs.of(g), K.ars.of(bk), K.bl.of(g), bk, dn, tyk(E.glo.types(g), K.bl.of(g), 0n), tyk(E.glo.types(g), K.bl.of(g), 8n), recs, ltys.of(E.glo.types(g)),
+    tyk(E.glo.types(g), K.bl.of(g), 13n), glo.k(g, "Array"), E.bl.get(K.bl.of(g), 10n), 0n}, union(recs, sc), bangs.all(bk, 0n, K.reach(10000000n, [k], Nil{}, bk), Nil{}), head, tail)
+
+def plan.t(+bk: S.Book, dn: List<&2, String>, +g: E.Glo, k: Nat, head: String, tail: String, +sc: List<&2, Nat>) -> Plan:
+  plan.r(bk, dn, g, k, head, tail, sc, recs.of(E.glo.types(g), bk, sc))
+
+# The GPU lane's part of the program whose main is def k. head and tail:
+# the runtime's text for the device's file (rt/gpu_head.cu, gpu_tail.cu).
+def plan(+bk: S.Book, dn: List<&2, String>, +g: E.Glo, k: Nat, head: String, tail: String) -> Plan:
+  plan.t(bk, dn, g, k, head, tail, Con{tyk(E.glo.types(g), K.bl.of(g), 13n), K.scal(E.glo.types(g), K.bl.of(g))})
+
+# The number lane on the CPU
+# --------------------------
+
+# The defs the host's C has as statements of numbers (mode 2), and their
+# text. A def is one when it is fit (its type and body are of numbers
+# only), every def it may call is fit, and neither it nor one of those
+# has a `!` call (that one stays with the compiler's general code, which
+# hands it to the runtime). Their functions have the general ones' names and types, f<k>
+# of words, so every caller calls them as it did.
+type NPlan is Data:
+  NPlan{+nums: List<&2, Nat>, +text: String}
+
+def nobang(+b: GB, k: Nat) -> Bool:
+  List.is_empty(&2, Nat, bangs(K.body.at(gb.bk(b), k), Nil{}))
+
+def nobangs(ks: List<&2, Nat>, +b: GB) -> Bool:
+  match ks:
+    case Nil{}:
+      True{}
+    case Con{k, r}:
+      Bool.and(nobang(b, k), nobangs(r, b))
+
+# def k with the defs rs it may call: all fit, none with a `!` call
+def num.ok(+rs: List<&2, Nat>, +okl: List<&2, Nat>, +b: GB) -> Bool:
+  Bool.and(subset(rs, okl), nobangs(rs, b))
+
+# (a def that is a macro here keeps the general code's function)
+def nums.of(ks: List<&2, Nat>, +okl: List<&2, Nat>, +b: GB) -> List<&2, Nat>:
+  match ks:
+    case Nil{}:
+      Nil{}
+    case Con{+k, r}:
+      K.cons.if(Bool.and(Bool.not(is.mac(gb.dn(b), k)), num.ok(dreach(fuel(), [k], Nil{}, gb.bk(b), gb.dn(b)), okl, b)), k, nums.of(r, okl, b))
+
+# The lane's text: the records, the pairs (of every fit def's type: the
+# GPU lane's expansion has them too), the array operations, the macros,
+# then the defs (their heads, the general code's names for them, their
+# bodies).
 def nplan.c(+b: GB, +ns: List<&2, Nat>, +okl: List<&2, Nat>) -> NPlan:
-  NPlan{ns, K.flat(K.c5(rdefs(gb.recs(b), b), K.c3(pdefs(pairs.of(ns, b, pairs.arr(gb.f32k(b), gb.u32k(b))), b), ahelp(gb.f32k(b), gb.u32k(b)), mdefs(okl, b)), heads(ns, b, 2n), wraps(ns, b), fns(ns, b, 2n, Nil{}, Nil{})), "")}
+  NPlan{ns, K.flat(K.c5(rdefs(gb.recs(b), False{}, b), K.c3(pdefs(pairs.of(okl, b, pairs.arr(gb.f32k(b), gb.u32k(b))), False{}, b), ahelp(gb.f32k(b), gb.u32k(b)), mdefs(okl, 2n, b)), heads(ns, b, 2n), wraps(ns, b), fns(ns, b, 2n, Nil{}, Nil{})), "")}
 
 def nplan.b(+b: GB, +okl: List<&2, Nat>) -> NPlan:
   nplan.c(b, nums.of(okl, okl, b), okl)
@@ -1638,7 +1954,7 @@ def nplan.a(+b: GB, sc: List<&2, Nat>, rs: List<&2, Nat>) -> NPlan:
 
 def nplan.r(+bk: S.Book, dn: List<&2, String>, +g: E.Glo, k: Nat, sc: List<&2, Nat>, +recs: List<&2, Nat>) -> NPlan:
   nplan.a(GB{K.labs.of(g), K.ars.of(bk), K.bl.of(g), bk, dn, tyk(E.glo.types(g), K.bl.of(g), 0n), tyk(E.glo.types(g), K.bl.of(g), 8n), recs, ltys.of(E.glo.types(g)),
-    tyk(E.glo.types(g), K.bl.of(g), 13n), glo.k(g, "Array"), E.bl.get(K.bl.of(g), 10n)}, union(recs, sc), K.reach(10000000n, [k], Nil{}, bk))
+    tyk(E.glo.types(g), K.bl.of(g), 13n), glo.k(g, "Array"), E.bl.get(K.bl.of(g), 10n), 2n}, union(recs, sc), K.reach(10000000n, [k], Nil{}, bk))
 
 def nplan.t(+bk: S.Book, dn: List<&2, String>, +g: E.Glo, k: Nat, +sc: List<&2, Nat>) -> NPlan:
   nplan.r(bk, dn, g, k, sc, recs.of(E.glo.types(g), bk, sc))

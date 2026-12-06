@@ -417,6 +417,7 @@ static inline V arr_atomic_cas(V a, V i, V x, V v) {
 // the compiler writes a call and no type. A handle is not counted here
 // but where Array.fork makes a second one and Array.join lets one go.
 #define OVL __attribute__((overloadable))
+#define BB_FN static inline OVL
 typedef struct AF { N* h; } AF;
 typedef struct AU { N* h; } AU;
 static inline AF af_in(V v) { return (AF){P(v)}; }
@@ -534,36 +535,42 @@ static void* worker(void* arg) {
 
 // The GPU lane
 // ------------
-// f!(xs), f a def of numbers only (Gpu.bend says which): the call is
+// f!(xs), f a def the GPU lane takes (Gpu.bend says which): the call is
 // expanded here, each parallel let's calls in turn, until g_lanes of them
-// are side by side; those are the tasks. A round's tasks are run
-// together on the GPU, one lane each, by the same def compiled for the
-// device (OUT.gpu.cu). A task with no answer yet answers BB_PEND, which
-// goes up at once; the expansion then starts again, until it meets no
-// task without an answer. An answer is kept by its task, the def and its
-// arguments: a def is a function, so the same task has the same answer.
+// are side by side; those are the tasks, and so is every call of a def
+// that loops and does not fork. A round's tasks are run together on the
+// GPU, one lane each, by the same def compiled for the device
+// (OUT.gpu.cu). A task with no answer yet sets g_pend, and the expansion
+// goes up at once; it then starts again, until it meets no task without
+// an answer. An answer is kept by its task, the def and its arguments'
+// words: a def is a function, so the same task has the same answer.
 // (Two equal tasks of one round are both run.) One `!` at a time is on
 // the GPU: one started meanwhile, or inside it, runs on the CPU.
 #ifdef BB_GPU
 #include <time.h>
+#define BB_MAXB 16              // the arrays one `!` may be given
 extern int bb_gpu_init(void);
 extern const char* bb_gpu_name(void);
+extern int bb_gpu_up(uint32_t nb, void* const* host, const size_t* bytes);
+extern int bb_gpu_down(uint32_t nb, void* const* host, const size_t* bytes);
 extern int bb_gpu_run(uint32_t n, const uint32_t* fid, const V* args, V* res);
-extern void bb_gpu_sim(uint32_t n, const uint32_t* fid, const V* args, V* res);
-#define BB_PEND ((V)0)
+extern void bb_gpu_sim(uint32_t n, const uint32_t* fid, const V* args, V* res, void* const* bk);
 static int rt_gpu = 1;          // 0 off; 1 on, where there is a device; 2 sim: the device's code, on one core here
 static uint64_t g_lanes = 16384, g_width = 1;
+static int g_pend = 0;          // the expansion met a task with no answer yet: what it computes from there on is not used
 static _Atomic int g_busy = 0;
-// a round's tasks
+// a round's tasks: each BB_MAXA words of arguments, BB_MAXR words of answer
 static uint32_t g_n = 0, g_cap = 0;
 static uint32_t* g_fid = 0; static V* g_args = 0; static V* g_res = 0;
 // the answers so far: a table by task, open, a power of two wide
 static uint32_t g_tcap = 0, g_tn = 0;
-static uint32_t* g_tfid = 0; static V* g_targs = 0; static V* g_tres = 0;   // g_tres[i] is BB_PEND where slot i is free
+static uint32_t* g_tfid = 0; static V* g_targs = 0; static V* g_tres = 0;   // g_tfid[i] is 0 where slot i is free, else 1 + the task's def
 static _Atomic uint64_t gs_cpu = 0;
 static uint64_t gs_bangs = 0, gs_rounds = 0, gs_tasks = 0, gs_most = 0, gs_fail = 0;
-static double gs_dev_ms = 0, gs_init_ms = 0;
-static V bb_x(uint32_t fid, V* a);
+static double gs_dev_ms = 0, gs_init_ms = 0, gs_copy_ms = 0;
+static void bb_in(uint32_t fid, V* a, V* w);
+static void bb_x(uint32_t fid, const V* w, V* r);
+static V bb_out(uint32_t fid, const V* r);
 static V bb_f(uint32_t fid, V* a);
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static void* g_alloc(void* p, size_t n) { p = realloc(p, n); if (!p) { fprintf(stderr, "bendbis: out of memory\n"); exit(1); } return p; }
@@ -573,47 +580,98 @@ static uint64_t g_hash(uint32_t fid, const V* a) {
   return h;
 }
 static int g_same(uint32_t i, uint32_t fid, const V* a) {
-  if (g_tfid[i] != fid) return 0;
-  for (uint32_t k = 0; k < BB_MAXA; k++) if (g_targs[(size_t)i * BB_MAXA + k] != a[k]) return 0;
-  return 1;
+  return g_tfid[i] == fid + 1 && !memcmp(g_targs + (size_t)i * BB_MAXA, a, BB_MAXA * sizeof(V));
 }
-static void g_put(uint32_t fid, const V* a, V res);
+static void g_put(uint32_t fid, const V* a, const V* res);
 static void g_grow(void) {
   uint32_t oc = g_tcap; uint32_t* of = g_tfid; V* oa = g_targs; V* orr = g_tres;
   g_tcap = oc ? oc * 2 : 1u << 16; g_tn = 0;
   g_tfid = (uint32_t*)g_alloc(0, (size_t)g_tcap * sizeof(uint32_t));
   g_targs = (V*)g_alloc(0, (size_t)g_tcap * BB_MAXA * sizeof(V));
-  g_tres = (V*)g_alloc(0, (size_t)g_tcap * sizeof(V));
-  memset(g_tres, 0, (size_t)g_tcap * sizeof(V));
-  for (uint32_t i = 0; i < oc; i++) if (orr[i] != BB_PEND) g_put(of[i], oa + (size_t)i * BB_MAXA, orr[i]);
+  g_tres = (V*)g_alloc(0, (size_t)g_tcap * BB_MAXR * sizeof(V));
+  memset(g_tfid, 0, (size_t)g_tcap * sizeof(uint32_t));
+  for (uint32_t i = 0; i < oc; i++) if (of[i]) g_put(of[i] - 1, oa + (size_t)i * BB_MAXA, orr + (size_t)i * BB_MAXR);
   free(of); free(oa); free(orr);
 }
-static void g_put(uint32_t fid, const V* a, V res) {
+static void g_put(uint32_t fid, const V* a, const V* res) {
   if (2 * (g_tn + 1) > g_tcap) g_grow();
   uint32_t i = (uint32_t)g_hash(fid, a) & (g_tcap - 1);
-  while (g_tres[i] != BB_PEND) { if (g_same(i, fid, a)) return; i = (i + 1) & (g_tcap - 1); }
-  g_tfid[i] = fid; g_tres[i] = res; g_tn++;
-  for (uint32_t k = 0; k < BB_MAXA; k++) g_targs[(size_t)i * BB_MAXA + k] = a[k];
+  while (g_tfid[i]) { if (g_same(i, fid, a)) return; i = (i + 1) & (g_tcap - 1); }
+  g_tfid[i] = fid + 1; g_tn++;
+  memcpy(g_targs + (size_t)i * BB_MAXA, a, BB_MAXA * sizeof(V));
+  memcpy(g_tres + (size_t)i * BB_MAXR, res, BB_MAXR * sizeof(V));
 }
-// a task met by the expansion: its answer if it has one, else it is one of this round's
-static V bb_task(uint32_t fid, uint32_t n, V* a) {
-  V key[BB_MAXA];
-  for (uint32_t k = 0; k < BB_MAXA; k++) key[k] = k < n ? a[k] : IMM(0);
+// a task met by the expansion (a: its BB_MAXA words): its answer's words
+// if it has one, else 0, and it is one of this round's
+static const V* bb_task(uint32_t fid, const V* a) {
   if (g_tcap) {
-    uint32_t i = (uint32_t)g_hash(fid, key) & (g_tcap - 1);
-    while (g_tres[i] != BB_PEND) { if (g_same(i, fid, key)) return g_tres[i]; i = (i + 1) & (g_tcap - 1); }
+    uint32_t i = (uint32_t)g_hash(fid, a) & (g_tcap - 1);
+    while (g_tfid[i]) { if (g_same(i, fid, a)) return g_tres + (size_t)i * BB_MAXR; i = (i + 1) & (g_tcap - 1); }
   }
   if (g_n >= g_cap) {
     g_cap = g_cap ? g_cap * 2 : 1u << 15;
     g_fid = (uint32_t*)g_alloc(g_fid, (size_t)g_cap * sizeof(uint32_t));
     g_args = (V*)g_alloc(g_args, (size_t)g_cap * BB_MAXA * sizeof(V));
-    g_res = (V*)g_alloc(g_res, (size_t)g_cap * sizeof(V));
+    g_res = (V*)g_alloc(g_res, (size_t)g_cap * BB_MAXR * sizeof(V));
   }
   g_fid[g_n] = fid;
-  for (uint32_t k = 0; k < BB_MAXA; k++) g_args[(size_t)g_n * BB_MAXA + k] = key[k];
+  memcpy(g_args + (size_t)g_n * BB_MAXA, a, BB_MAXA * sizeof(V));
   g_n++;
-  return BB_PEND;
+  return 0;
 }
+// Arrays. While a `!` is on the GPU lane its arrays' cells are the
+// device's: the expansion, here, has no cell of them. It has a token for
+// each handle: a word of the array's depth (5 bits from bit 1), its place
+// among this `!`'s arrays (4 bits from bit 6) and a version (from bit
+// 10). A task that answers an array answers it one version on, and a
+// join answers one version past both, so a task that comes after another
+// on the same array never has the other's words and is run itself. (Two
+// tasks with the same words are then side by side, on two handles of one
+// fork: one run answers both.)
+typedef struct BBlk { N* h; int in, out; } BBlk;
+static BBlk g_blk[BB_MAXB]; static uint32_t g_nblk = 0;
+static V g_tok(N* h) {
+  uint32_t i = 0;
+  while (i < g_nblk && g_blk[i].h != h) i++;
+  if (i == g_nblk) {
+    if (i == BB_MAXB) { fprintf(stderr, "bendbis: a ! call on more than %d arrays\n", BB_MAXB); exit(1); }
+    if (!A_K(h)) { fprintf(stderr, "bendbis: a ! call on an array whose cells are not 32 bits\n"); exit(1); }
+    g_blk[i].h = h; g_blk[i].in = 0; g_blk[i].out = 0; g_nblk++;
+  }
+  g_blk[i].in++;
+  return (V)1 | ((V)A_D(h) << 1) | ((V)i << 6);
+}
+static N* g_untok(V t) { BBlk* b = &g_blk[(t >> 6) & 15]; b->out++; return b->h; }
+static inline V tok_join(V a, V b) { V x = a >> 10, y = b >> 10; return (a & 1023) | (((x > y ? x : y) + 1) << 10); }
+// a `!`'s argument as the expansion has it (an array's handle its token), and its answer back
+static inline OVL uint32_t xtok(uint32_t x) { return x; }
+static inline OVL uint64_t xtok(uint64_t x) { return x; }
+static inline OVL float xtok(float x) { return x; }
+static inline OVL AF xtok(AF a) { return (AF){(N*)g_tok(a.h)}; }
+static inline OVL AU xtok(AU a) { return (AU){(N*)g_tok(a.h)}; }
+static inline OVL uint32_t xuntok(uint32_t x) { return x; }
+static inline OVL uint64_t xuntok(uint64_t x) { return x; }
+static inline OVL float xuntok(float x) { return x; }
+static inline OVL AF xuntok(AF a) { return (AF){g_untok((V)a.h)}; }
+static inline OVL AU xuntok(AU a) { return (AU){g_untok((V)a.h)}; }
+// Array.fork and Array.join in the expansion, on tokens
+#define X_HELPERS(AX, PXX) \
+  static inline OVL PXX xfork(AX a) { return (PXX){a, a}; } \
+  static inline OVL AX xjoin(AX a, AX b) { return (AX){(N*)tok_join((V)a.h, (V)b.h)}; }
+// A task's arguments and its answer go to the device and come back as
+// words, a number a word (a record and a pair field by field: Gpu.bend
+// writes theirs), an array its token.
+static inline OVL V* wput(V* w, uint32_t x) { *w = IMMU(x); return w + 1; }
+static inline OVL V* wput(V* w, uint64_t x) { *w = IMM(x); return w + 1; }
+static inline OVL V* wput(V* w, float x) { *w = IMMU(FBITS(x)); return w + 1; }
+static inline OVL V* wput(V* w, AF a) { *w = (V)a.h; return w + 1; }
+static inline OVL V* wput(V* w, AU a) { *w = (V)a.h; return w + 1; }
+static inline OVL const V* wget(const V* w, uint32_t* x, void* const* bk) { *x = U(*w); return w + 1; }
+static inline OVL const V* wget(const V* w, uint64_t* x, void* const* bk) { *x = NUM(*w); return w + 1; }
+static inline OVL const V* wget(const V* w, float* x, void* const* bk) { *x = FB(U(*w)); return w + 1; }
+static inline OVL const V* wget(const V* w, AF* a, void* const* bk) { a->h = (N*)*w; return w + 1; }
+static inline OVL const V* wget(const V* w, AU* a, void* const* bk) { a->h = (N*)*w; return w + 1; }
+static void g_die(const char* what, int e) { fprintf(stderr, "bendbis: the device failed (%d) and %s\n", e, what); exit(1); }
 static V rt_bang(uint32_t fid, uint32_t n, V* a) {
   int mode = rt_gpu, z = 0;
   (void)n;
@@ -624,31 +682,50 @@ static V rt_bang(uint32_t fid, uint32_t n, V* a) {
   }
   if (!mode) { atomic_fetch_add(&gs_cpu, 1); return bb_f(fid, a); }
   gs_bangs++;
-  if (g_tcap) { memset(g_tres, 0, (size_t)g_tcap * sizeof(V)); g_tn = 0; }
-  V r;
+  if (g_tcap) { memset(g_tfid, 0, (size_t)g_tcap * sizeof(uint32_t)); g_tn = 0; }
+  g_nblk = 0;
+  V w[BB_MAXA], rw[BB_MAXR];
+  memset(w, 0, sizeof w); memset(rw, 0, sizeof rw);
+  bb_in(fid, a, w);             // the call's words taken apart: from here on it is the lane's
+  void* bk[BB_MAXB]; size_t bb[BB_MAXB];
+  for (uint32_t i = 0; i < BB_MAXB; i++) { bk[i] = 0; bb[i] = 0; }
+  for (uint32_t i = 0; i < g_nblk; i++) { bk[i] = (void*)g_blk[i].h->f[2]; bb[i] = (size_t)4 << A_D(g_blk[i].h); }
+  int up = 0;                   // the arrays' cells are on the device
   for (;;) {
-    g_n = 0; g_width = 1;
-    r = bb_x(fid, a);
-    if (r != BB_PEND) break;
-    if (!g_n) { r = bb_f(fid, a); break; }
-    double t0 = now_ms();
-    if (mode == 2) bb_gpu_sim(g_n, g_fid, g_args, g_res);
-    else if (bb_gpu_run(g_n, g_fid, g_args, g_res)) {
-      gs_fail++;                // the device did not run them: here, then
-      for (uint32_t i = 0; i < g_n; i++) g_res[i] = bb_f(g_fid[i], g_args + (size_t)i * BB_MAXA);
+    g_n = 0; g_width = 1; g_pend = 0;
+    bb_x(fid, w, rw);
+    if (!g_pend) break;
+    if (!g_n) { fprintf(stderr, "bendbis: a ! call waits for no task\n"); exit(1); }
+    if (mode == 1) {
+      int e = 0;
+      if (!up && g_nblk) { double t0 = now_ms(); e = bb_gpu_up(g_nblk, bk, bb); gs_copy_ms += now_ms() - t0; up = !e; }
+      if (!e) { double t0 = now_ms(); e = bb_gpu_run(g_n, g_fid, g_args, g_res); gs_dev_ms += now_ms() - t0; }
+      if (e) {                  // the device did not run them: its code here, then, on the cells as the device left them
+        gs_fail++;
+        if (up && bb_gpu_down(g_nblk, bk, bb)) g_die("its arrays could not be read back", e);
+        up = 0; mode = 2;
+      }
     }
-    gs_dev_ms += now_ms() - t0;
+    if (mode == 2) { double t0 = now_ms(); bb_gpu_sim(g_n, g_fid, g_args, g_res, bk); gs_dev_ms += now_ms() - t0; }
     gs_rounds++; gs_tasks += g_n; if (g_n > gs_most) gs_most = g_n;
-    for (uint32_t i = 0; i < g_n; i++) g_put(g_fid[i], g_args + (size_t)i * BB_MAXA, g_res[i]);
+    for (uint32_t i = 0; i < g_n; i++) g_put(g_fid[i], g_args + (size_t)i * BB_MAXA, g_res + (size_t)i * BB_MAXR);
+  }
+  if (up) { double t0 = now_ms(); int e = bb_gpu_down(g_nblk, bk, bb); gs_copy_ms += now_ms() - t0; if (e) g_die("its arrays could not be read back", e); }
+  V r = bb_out(fid, rw);
+  // each array has as many handles as the answer holds of it
+  for (uint32_t i = 0; i < g_nblk; i++) {
+    BBlk* b = &g_blk[i];
+    if (b->out > b->in) dupn((V)b->h, (uint32_t)(b->out - b->in));
+    else for (int k = b->out; k < b->in; k++) drop((V)b->h);
   }
   atomic_store(&g_busy, 0);
   return r;
 }
 static void rt_gpu_report(void) {
   const char* what = rt_gpu == 0 ? "off" : rt_gpu == 2 ? "sim (the device's code, on one core here)" : gs_bangs ? bb_gpu_name() : "none";
-  fprintf(stderr, "gpu: %s; ! calls on it %llu, on the CPU %llu; rounds %llu, tasks %llu, most in a round %llu, rounds the device failed %llu; device %.3f ms, its start %.3f ms\n",
+  fprintf(stderr, "gpu: %s; ! calls on it %llu, on the CPU %llu; rounds %llu, tasks %llu, most in a round %llu, rounds the device failed %llu; device %.3f ms, its start %.3f ms, arrays to it and back %.3f ms\n",
     what, (unsigned long long)gs_bangs, (unsigned long long)atomic_load(&gs_cpu), (unsigned long long)gs_rounds, (unsigned long long)gs_tasks,
-    (unsigned long long)gs_most, (unsigned long long)gs_fail, gs_dev_ms, gs_init_ms);
+    (unsigned long long)gs_most, (unsigned long long)gs_fail, gs_dev_ms, gs_init_ms, gs_copy_ms);
 }
 #endif
 
