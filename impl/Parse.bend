@@ -914,12 +914,12 @@ def all.names(xs: List<&2, TT>) -> Bool:
     case Con{h, t}:
       Bool.and(eq(code(h), 1n), all.names(t))
 
-# %e : P, or %e@E : P
+# %e : P, or %E@e : P (E names e in P)
 def sm.rwt(+xs: List<&2, TT>) -> Sm:
   +j = fidx(xs, 15n)
   +l = slice(xs, 1n, Nat.sub(j, 1n))
   +k = fidx(l, 17n)
-  Bool.pick(Sm, Nat.is_gt(k, 0n), Sm{3n, nm(at(l, k)), 0n, Nil{}, take(l, Nat.sub(k, 1n)), drop(xs, j)},
+  Bool.pick(Sm, Nat.is_gt(k, 0n), Sm{3n, nm(at(l, 0n)), 0n, Nil{}, drop(l, k), drop(xs, j)},
     Sm{3n, "", 0n, Nil{}, l, drop(xs, j)})
 
 def sm.mk(f: Nat, +xs: List<&2, TT>, +n: Nat, +e: Nat) -> Sm:
@@ -1289,3 +1289,111 @@ def decls(ls: List<&2, Ln>, +f: Nat, uns: Bool) -> List<&2, A.Decl>:
 def parse(s: String) -> List<&2, A.Decl>:
   +ts = L.tokens(s)
   decls(lines(tree(ts)), Nat.add(200n, List.length(&2, L.Tok, ts)), False{})
+
+# Errors
+# ------
+
+type ON is Data:
+  OE{+e: A.Ex}
+  OEs{+es: List<&2, A.Ex>}
+  OP{+p: A.Pat}
+  OPs{+ps: List<&2, A.Pat>}
+  OCs{+cs: List<&2, A.Case>}
+
+# no EErr and no PErr inside
+def ok.go(+f: Nat, n: ON) -> Bool:
+  match f n:
+    case 0n o:
+      False{}
+    case 1n+g OE{A.EErr{m}}:
+      False{}
+    case 1n+g OE{A.ENat{n, e}}:
+      ok.go(g, OE{e})
+    case 1n+g OE{A.ECtr{n, xs}}:
+      ok.go(g, OEs{xs})
+    case 1n+g OE{A.ELam{q, x, b}}:
+      ok.go(g, OE{b})
+    case 1n+g OE{A.EApp{a, xs}}:
+      Bool.and(ok.go(g, OE{a}), ok.go(g, OEs{xs}))
+    case 1n+g OE{A.ETyp{n, plus, xs}}:
+      ok.go(g, OEs{xs})
+    case 1n+g OE{A.EAnn{x, t}}:
+      Bool.and(ok.go(g, OE{x}), ok.go(g, OE{t}))
+    case 1n+g OE{A.EEql{a, b, t}}:
+      Bool.and(ok.go(g, OE{a}), Bool.and(ok.go(g, OE{b}), ok.go(g, OE{t})))
+    case 1n+g OE{A.ERwt{e, nm, p, b}}:
+      Bool.and(ok.go(g, OE{e}), Bool.and(ok.go(g, OE{p}), ok.go(g, OE{b})))
+    case 1n+g OE{A.EAll{q, x, a, b}}:
+      Bool.and(ok.go(g, OE{a}), ok.go(g, OE{b}))
+    case 1n+g OE{A.ESig{x, a, b}}:
+      Bool.and(ok.go(g, OE{a}), ok.go(g, OE{b}))
+    case 1n+g OE{A.EMin{a, b}}:
+      Bool.and(ok.go(g, OE{a}), ok.go(g, OE{b}))
+    case 1n+g OE{A.ELet{q, x, v, b}}:
+      Bool.and(ok.go(g, OE{v}), ok.go(g, OE{b}))
+    case 1n+g OE{A.EDes{p, v, b}}:
+      Bool.and(ok.go(g, OP{p}), ok.go(g, OE{b}))
+    case 1n+g OE{A.EPar{xs, vs, b}}:
+      Bool.and(ok.go(g, OEs{vs}), ok.go(g, OE{b}))
+    case 1n+g OE{A.EMat{xs, cs}}:
+      ok.go(g, OCs{cs})
+    case 1n+g OE{e}:
+      True{}
+    case 1n+g OEs{Nil{}}:
+      True{}
+    case 1n+g OEs{Con{e, r}}:
+      Bool.and(ok.go(g, OE{e}), ok.go(g, OEs{r}))
+    case 1n+g OP{A.PErr{}}:
+      False{}
+    case 1n+g OP{A.PCtr{n, ps}}:
+      ok.go(g, OPs{ps})
+    case 1n+g OP{A.PNat{n, p}}:
+      ok.go(g, OP{p})
+    case 1n+g OP{p}:
+      True{}
+    case 1n+g OPs{Nil{}}:
+      True{}
+    case 1n+g OPs{Con{p, r}}:
+      Bool.and(ok.go(g, OP{p}), ok.go(g, OPs{r}))
+    case 1n+g OCs{Nil{}}:
+      True{}
+    case 1n+g OCs{Con{A.Case{ps, b}, r}}:
+      Bool.and(ok.go(g, OPs{ps}), Bool.and(ok.go(g, OE{b}), ok.go(g, OCs{r})))
+
+def ok.e(e: A.Ex) -> Bool:
+  ok.go(1000000n, OE{e})
+
+def ok.ps(ps: List<&2, A.Par>) -> Bool:
+  match ps:
+    case Nil{}:
+      True{}
+    case Con{A.Par{q, n, t}, r}:
+      Bool.and(ok.e(t), ok.ps(r))
+
+def ok.cs(cs: List<&2, A.Ctr>) -> Bool:
+  match cs:
+    case Nil{}:
+      True{}
+    case Con{A.Ctr{n, fs}, r}:
+      Bool.and(ok.ps(fs), ok.cs(r))
+
+def ok.d(d: A.Decl) -> Bool:
+  match d:
+    case A.DImp{p, a}:
+      True{}
+    case A.DTyp{n, ps, k, cs}:
+      Bool.and(ok.ps(ps), Bool.and(ok.e(k), ok.cs(cs)))
+    case A.DDef{n, u, ps, t, b}:
+      Bool.and(ok.ps(ps), Bool.and(ok.e(t), ok.e(b)))
+    case A.DLaw{n, t}:
+      ok.e(t)
+    case A.DErr{m}:
+      False{}
+
+# every declaration was read whole
+def ok(ds: List<&2, A.Decl>) -> Bool:
+  match ds:
+    case Nil{}:
+      True{}
+    case Con{d, r}:
+      Bool.and(ok.d(d), ok(r))

@@ -2,6 +2,17 @@ import Base
 import ./Spec.bend as S
 import ./LAWS.bend as L
 import ./impl/proof/Par.bend as Par
+import ./impl/proof/Fuel.bend as Fuel
+import ./impl/proof/Affine.bend as Affine
+import ./impl/proof/Notation.bend as Notation
+
+# The proofs of Bend's laws. Each is short here: its lemmas are in
+# impl/proof/, one module a family, each checked on its own
+# (bend impl/proof/X.bend --verdict). A law with no def below is open;
+# impl/NOTES.md says which, and why.
+
+# 1. What terms compute to
+# ------------------------
 
 def L.beta(bk, q, p, f, x):
   Par.conv(bk, S.Ap{q, S.Lam{p, f}, x}, S.inst(f, x),
@@ -25,6 +36,9 @@ def L.unfold(bk, k, T, v, at, closed):
 def L.cast(bk, P, f):
   Par.conv(bk, S.Rwt{S.Rfl{}, P, f}, f, S.Par.cast{P, f, f, Par.refl(bk, f), {==}, {==}})
 
+# 2. Which terms have which types
+# -------------------------------
+
 def L.dependent(bk, g, q, f, x, A, B, df, dx):
   S.Typed.ap{q, f, x, A, B, df, dx, {==}, {==}}
 
@@ -32,6 +46,22 @@ def L.one_universe(bk, g):
   (S.Typed.typ{S.Lab{1n}, S.Typed.lab{1n, S.QS(), {==}, {==}, {==}}, {==}, {==}},
    S.Typed.typ{S.Lab{2n}, S.Typed.lab{2n, S.QS(), {==}, {==}, {==}}, {==}, {==}})
 
+# 3. How terms run, and what a run costs
+# --------------------------------------
+
+def L.fuel(p, n, m, bk, t, v, h):
+  Fuel.fuel(p, n, m, bk, t, v, h)
+
+def L.lanes.span(k, r):
+  Fuel.lanes.span(k, r)
+
+# 4. The implementation
+# ---------------------
+
+def L.affine(bk, ok, k, T, v, at):
+  Affine.affine(bk, ok, k, T, v, at)
+
+# B.one, B.many and B.gpu are the calculus's own evaluator.
 def L.one(bk, ok, n, k):
   {==}
 
@@ -40,3 +70,15 @@ def L.many(bk, ok, n, k):
 
 def L.gpu(bk, ok, n, k):
   {==}
+
+def L.read_show(p):
+  Notation.read_show(p)
+
+def L.lower_same(p):
+  Notation.lower_same(p)
+
+def L.lower_idem(p):
+  Notation.lower_idem(p)
+
+def L.lower_plain(p, h):
+  Notation.lower_plain(p, h)

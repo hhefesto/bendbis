@@ -52,8 +52,11 @@ def segs.norm(xs: List<&2, String>, acc: List<&2, String>) -> List<&2, String>:
 def norm(+p: String) -> String:
   Bool.pick(String, String.starts_with(p, "/"), "/", "") ++ String.join(segs.norm(String.split(p, '/'), Nil{}), "/")
 
+def dot(+p: String) -> String:
+  Bool.pick(String, String.is_empty(p), ".", p)
+
 def dir(p: String) -> String:
-  norm(p ++ "/..")
+  dot(norm(p ++ "/.."))
 
 def join(d: String, +rel: String) -> String:
   Bool.pick(String, String.starts_with(rel, "/"), norm(rel), norm(d ++ "/" ++ rel))

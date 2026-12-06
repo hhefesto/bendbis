@@ -502,3 +502,79 @@ def def.eq(a: S.Def, b: S.Def) -> Bool:
   match a b:
     case S.Def{t, v} S.Def{u, w}:
       Bool.and(tm.eq(t, u), tm.eq(v, w))
+
+# every def named is in the book: no Ref at n or past it
+def refs.ok(t: S.Tm, +n: Nat) -> Bool:
+  match t:
+    case S.Var{i}:
+      True{}
+    case S.Ref{k}:
+      Nat.is_lt(k, n)
+    case S.Ann{x, u}:
+      Bool.and(refs.ok(x, n), refs.ok(u, n))
+    case S.Let{q, v, f}:
+      Bool.and(refs.ok(v, n), refs.ok(f, n))
+    case S.Typ{q}:
+      refs.ok(q, n)
+    case S.Min{a, b}:
+      Bool.and(refs.ok(a, n), refs.ok(b, n))
+    case S.All{q, a, b}:
+      Bool.and(refs.ok(a, n), refs.ok(b, n))
+    case S.Lam{q, f}:
+      refs.ok(f, n)
+    case S.Ap{q, f, x}:
+      Bool.and(refs.ok(f, n), refs.ok(x, n))
+    case S.Sig{q, a, b}:
+      Bool.and(refs.ok(a, n), refs.ok(b, n))
+    case S.Tup{q, a, b}:
+      Bool.and(refs.ok(a, n), refs.ok(b, n))
+    case S.Prj{h}:
+      refs.ok(h, n)
+    case S.Enu{ks}:
+      True{}
+    case S.Lab{k}:
+      True{}
+    case S.Mat{k, h, m}:
+      Bool.and(refs.ok(h, n), refs.ok(m, n))
+    case S.Efq{}:
+      True{}
+    case S.Eql{a, b, u}:
+      Bool.and(refs.ok(a, n), Bool.and(refs.ok(b, n), refs.ok(u, n)))
+    case S.Rfl{}:
+      True{}
+    case S.Rwt{e, p, f}:
+      Bool.and(refs.ok(e, n), Bool.and(refs.ok(p, n), refs.ok(f, n)))
+
+def closed.go(ds: List<&2, S.Def>, +n: Nat) -> Bool:
+  match ds:
+    case Nil{}:
+      True{}
+    case Con{S.Def{t, v}, r}:
+      Bool.and(refs.ok(t, n), Bool.and(refs.ok(v, n), closed.go(r, n)))
+
+# a book names only what it defines
+def closed(+bk: S.Book) -> Bool:
+  closed.go(bk, List.length(&2, S.Def, bk))
+
+# the book with the quantities the checker set, def by def
+def fixed(rs: List<&2, DR>, ds: List<&2, S.Def>) -> List<&2, S.Def>:
+  match rs ds:
+    case Con{DOk{e}, rr} Con{d, dr}:
+      Con{e, fixed(rr, dr)}
+    case Con{DNo{m}, rr} Con{d, dr}:
+      Con{d, fixed(rr, dr)}
+    case a b:
+      Nil{}
+
+# every def checks as it stands: the checker has no quantity to set
+def same(rs: List<&2, DR>, ds: List<&2, S.Def>) -> Bool:
+  match rs ds:
+    case Nil{} Nil{}:
+      True{}
+    case Con{DOk{e}, rr} Con{d, dr}:
+      Bool.and(def.eq(e, d), same(rr, dr))
+    case a b:
+      False{}
+
+def typed(+bk: S.Book) -> Bool:
+  same(book(bk), bk)
