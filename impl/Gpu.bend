@@ -1784,8 +1784,8 @@ def ins(T: S.Tm, +b: GB, +i: Nat) -> K.Code:
 # it has none yet (then the task is one of this round's).
 def tkdef(+b: GB, +k: Nat, +T: S.Tm) -> K.Code:
   K.c5(K.c5(K.t("static "), K.t(rty(T, b)), K.t(" tk"), K.CN{k}, K.t("(")), K.c2(tparams(T, b, 0n, "", True{}), K.void0(K.qs.live(K.lams.q(K.body.at(gb.bk(b), k))))),
-    K.c3(K.t(") { "), K.t(rty(T, b)), K.t(" z_ = {0}; if (g_pend) return z_; V a[BB_MAXA] = {0}; V* w = a; ")), wputs(T, 0n),
-    K.c3(K.t("const V* r = bb_task("), K.CN{k}, K.t(", a); if (!r) { g_pend = 1; return z_; } wget(r, &z_, 0); return z_; }\n")))
+    K.c3(K.t(") { "), K.t(rty(T, b)), K.c3(K.t(" z_ = {0}; if (g_pend) return z_; V a["), K.CN{Nat.max(1n, w.args(T, b))}, K.t("] = {0}; V* w = a; "))), wputs(T, 0n),
+    K.c5(K.c3(K.t("const V* r = bb_task("), K.CN{k}, K.t(", a, ")), K.CN{w.args(T, b)}, K.t(", "), K.CN{w.res(T, b)}, K.t("); if (!r) { g_pend = 1; return z_; } wget(r, &z_, 0); return z_; }\n")))
 
 def tkdefs(ks: List<&2, Nat>, +b: GB) -> K.Code:
   match ks:

@@ -321,7 +321,12 @@ gives the lane no task):
   program making its matrices, the expansion of 65536 tasks in 4
   rounds, their answers kept in a table). Upstream keeps its heap in
   memory the card shares (its guide says so; `cuMemAllocManaged` in
-  the C it emits) and copies nothing. Not acted on.
+  the C it emits) and copies nothing. Not acted on. Since then (not
+  run on a card): the host's 105 ms were mostly each task's room, the
+  widest def's 81 words of arguments and 65 of answer for every task;
+  with each task at its own def's words, here, on the device's code on
+  one core, the host's part is 24 ms at 1024 (it was 105), 8 at 512
+  (35), 21 at 2048 (72). `NOTES.md` says how.
 
 Checking and building, here, `impl/test/measure.sh` (under the wrapper,
 15 to 25 ms in every number):

@@ -40,7 +40,7 @@ if [ -n "${MOCK_MUT:-}" ]; then
   case "$MOCK_MUT" in
     grid) sed -i 's|cu_launch(bb_kern, (n + 255) / 256,|cu_launch(bb_kern, n / 256,|' "$r" ;;
     key) sed -i 's|"bb_kernel_" BB_S1(BB_KEY)|"bb_kernel_0"|g' "$r"; sed -i 's|BB_K1(BB_KEY)(uint32_t n,|bb_kernel_0(uint32_t n,|' "$t" ;;
-    keep) sed -i 's|if (up) { up = 0; if (g_tcap) { memset(g_tfid, 0, (size_t)g_tcap \* sizeof(uint32_t)); g_tn = 0; } continue; }|up = 0;|' "$r" ;;
+    keep) sed -i 's|if (up) { up = 0; if (g_tn) { memset(g_t, 0, (size_t)g_tcap \* sizeof(GT)); g_tn = 0; } g_twn = 0; continue; }|up = 0;|' "$r" ;;
     thread) sed -i 's|return bb_gpu_init() \&\& cu_cur(bb_ctx) == 0;|return bb_gpu_init();|' "$r" ;;
     *) echo "mock.sh: no such mutant: $MOCK_MUT"; exit 2 ;;
   esac

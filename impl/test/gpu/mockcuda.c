@@ -77,7 +77,8 @@ int cuMemFree_v2(CUptr p) {
 }
 int cuMemcpyHtoD_v2(CUptr d, const void* s, size_t n) { if (fails("cuMemcpyHtoD")) return 999; NEED_CTX; if (!within(d, n)) return 1; memcpy((void*)(uintptr_t)d, s, n); return 0; }
 int cuMemcpyDtoH_v2(void* d, CUptr s, size_t n) { if (fails("cuMemcpyDtoH")) return 999; NEED_CTX; if (!within(s, n)) return 1; memcpy(d, (void*)(uintptr_t)s, n); return 0; }
-// the kernel's arguments as the runtime gives them: n, the tasks' defs, their arguments, their answers (addresses on the device), the arrays' cells (16 addresses)
+// the kernel's arguments as the runtime gives them: n, the tasks' three numbers each (def, where its arguments start, where its answer does),
+// their arguments, their answers (addresses on the device), the arrays' cells (16 addresses)
 int cuLaunchKernel(void* f, unsigned gx, unsigned gy, unsigned gz, unsigned bx, unsigned by, unsigned bz, unsigned shared, void* stream, void** kp, void** extra) {
   if (fails("cuLaunchKernel")) return 719;
   NEED_CTX;
@@ -86,7 +87,13 @@ int cuLaunchKernel(void* f, unsigned gx, unsigned gy, unsigned gz, unsigned bx, 
   if ((uint64_t)gx * bx < n) return 1;
   CUptr fid = *(CUptr*)kp[1], args = *(CUptr*)kp[2], res = *(CUptr*)kp[3];
   CUptr* bk = (CUptr*)kp[4];
-  if (!within(fid, (size_t)n * 4) || !within(args, (size_t)n * 8) || !within(res, (size_t)n * 8)) return 1;
+  if (!within(fid, (size_t)n * 12)) return 1;
+  // each task's words start in what was allocated, and no task's before the one's before it
+  for (uint32_t i = 0; i < n; i++) {
+    const uint32_t* h = (const uint32_t*)(uintptr_t)fid + 3 * (size_t)i;
+    if (!within(args, (size_t)h[1] * 8) || !within(res, (size_t)h[2] * 8 + 8)) return 700;
+    if (i && (h[1] < h[-2] || h[2] < h[-1])) return 1;
+  }
   for (int i = 0; i < 16; i++) if (bk[i] && !within(bk[i], 4)) return 1;
   void (*sim)(uint32_t, const uint32_t*, const uint64_t*, uint64_t*, void* const*) =
     (void (*)(uint32_t, const uint32_t*, const uint64_t*, uint64_t*, void* const*))dlsym(RTLD_DEFAULT, "bb_gpu_sim");

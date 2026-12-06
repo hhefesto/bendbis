@@ -447,6 +447,25 @@ two-core i3); the tables are in `MEASURED.md`.
   expanded in 4 rounds on one thread, each answer kept in the table;
   the matrices made on one core); then the copies (memory the card can
   read at once, as upstream has it, or pinned).
+- **The host's 105 ms: found here, cut here, not run on a card since.**
+  Every task had the room of the program's widest def: in ana's
+  product one def takes an 8 by 8 block of floats in a record, so each
+  task was 81 words of arguments and 65 of answer (648 and 520 bytes)
+  where the product's own task has 23 words of arguments and one
+  of answer. At 1024 that is 16384 tasks a round: 19 MB to the
+  card and back each round, each task's 81 words hashed, compared and
+  copied twice on the host, and 143 MB touched. Now a task has the
+  words of its def's type (`rt/runtime.c`, "A round's tasks";
+  `gpu_tail.cu`). Here, the device's code on one core (`--gpu sim`,
+  whole run less the device's time): 512, 35 ms before and 8 now;
+  1024, 105 and 24; 2048, 72 and 21; the most memory at 1024, under
+  the stand-in for the driver (`test/gpu/mock.sh`), 143 MB
+  and 53. `--gpu-stats` now says the host's two parts (at 1024: the
+  expansions 8 ms, the answers kept 7 ms, 3 MB of tasks to the card
+  in a round where there were 10.6, and 0.13 back where there were
+  8.5). The card's own time (39 ms
+  at 1024) had those copies in it: how much less it is now is not
+  known. Left: the matrices' copies (26 ms).
 - **The CPU lanes on the box, built alike this time**: ahead on `tree`
   (3 to 4.6 times), `pow2` (1.4 to 1.6), ana's product from 512 (4 to
   15%); within 10% either way on `collatz` and `mix`; behind by a
