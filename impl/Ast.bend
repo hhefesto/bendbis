@@ -8,6 +8,7 @@ import Base
 type Ex is Data:
   EVar{+n: String}
   ENum{+n: Nat}
+  EFlt{+n: Nat}
   ENat{+n: Nat, +e: Ex}
   EChr{+c: Nat}
   EStr{+s: String}

@@ -223,3 +223,79 @@ Open (14), none found false:
   makes its fields `+`: all learnt from upstream's answers.
 - `F64`'s path in a lowered program: the absolute path of
   `impl/lib/F64.bend` (the command), `./impl/lib/F64.bend` (`B.lower`).
+
+## F32 and arrays (2026-12-06, not built blind)
+
+Added after the blind build, by the user's word ("Should I add F32 and
+arrays to this bendbis, so ana's own kernels can be the benchmark
+instead of stand-ins?" "Yes"), reading upstream's `bend base` and the C
+it emits. `README.md` still lists them as out: it is the human's.
+
+- **Base** (`lib/Base.bend`, at the end): `F32`, its operations and
+  `Array`, as `bend base` prints them. `Array.new` is written out
+  (`[v : T^p]` is not read); `Array.to_list`, `Array.write` and
+  `Array.show` are out (templates, effects).
+- **A float literal** (`1.5`, `1.0e-3`) is an `F32` of its bits. The
+  bits are what Base's `F32.read` answers in the binary upstream builds
+  of `Main.bend`, so a literal is upstream's; one with no finite F32 is
+  refused, as upstream refuses it. (`Parse.bend`: `flt.ex`. A proof that
+  runs the reader on a text with a float literal in it would find
+  `F32.read` has no step.)
+- **The machine's operations** (`Elab.bend`: `prims`): the 47 laws of
+  Base no def fills (`F32.add`, `U32.to_f32`, `Array.atomic.add`, ..).
+  Each is a def of the book whose body is, under its parameters, a match
+  on nothing (`Efq`): the calculus has no step for it, so where a
+  program is only checked a call of one stays as it is, as upstream's
+  does. They, and every `@unsafe` def (`Array.fork`, `Array.join`,
+  `Array.get_unchecked`), are taken on trust: the command does not ask
+  the checker, the affine check or the shrinking check of them
+  (`Elab.Out.tr`). `Bend.check`, the law's checker, is as it was and
+  trusts nothing: a book with one of them in it is not `sound`'s.
+- **Built** (`Compile.bend`, `rt/runtime.c`): an F32 is its 32 bits
+  where a U32's are; its operations are C's on `float`, each alone
+  (`-ffp-contract=off`), the ones libm has are the double's, rounded,
+  and `F32.show` and `F32.read` follow upstream's C. An array is a block
+  of 2^d cells behind a counted handle; cells are 32 bits each for U32s
+  and F32s. `Array.fork`'s two handles are one block, as upstream's are.
+- **The number lane** (`Gpu.bend`) takes F32 (a `float`), `Array<F32>`
+  and `Array<U32>` (a handle), pairs of the lane's types (a struct) and
+  records with F32 fields; the array operations and `Bool.pick` are C
+  macros there. So ana's matrix product (`test/ana/Gemm.bend`, ana's
+  file as it is) is C of floats in registers from its `!` down.
+- **Tested, not proved** (`test/f32.sh`): six programs, upstream's
+  binary against bendbis's, on one thread and on every thread: each
+  operation's bits on 12 pairs of numbers, `F32.show`'s text, literals,
+  an array filled and summed, and ana's matrix product on ten shapes
+  (tiles of 8, of 4, cells; k a multiple of 4 and not; transposed;
+  alpha and beta; batches). All the same bytes.
+- **Measured** (`test/lanes.sh`, rows `gemmf_*`; olimpo, Ryzen 3700X):
+  ana's matrix product, 4 products of 1024 by 1024 by 1024: 0.416 s
+  against upstream's 0.636 on one thread (1.53 times), 0.074 against
+  0.096 on 16 (1.30); of 512: 1.29 and 1.09 times. That is with the
+  binary built for this processor (AVX2). Built for any x86-64, as
+  upstream's is (`BENDBIS_PORTABLE=1`), bendbis loses three of the four
+  rows by 4 to 13%.
+
+Known wrong or missing here:
+
+- **A NaN's sign.** Where the two C compilers fold different operations
+  before the program runs, a NaN can come out with the other sign (seen:
+  `0x7FC00000` against upstream's `0xFFC00000` on a program that is NaN
+  throughout). Every other bit pattern tested is the same.
+- **A def that opens an array itself** (a match on `ALeaf` or `ANode`,
+  or one of the two written out) is compiled as for a tree, and an array
+  is a block: such a program is wrong when built. Base's own (`Array.get`
+  and the rest) are replaced whole. Not refused yet.
+- **In the number lane an array's handle is never let go** but by
+  `Array.join`: a handle a def drops stays counted, so its block is not
+  freed (a leak, no wrong answer). `--cells` shows it.
+- **A pair of pairs**, and a pair made where no def's type names it,
+  are not the number lane's: the first keeps its def in the general
+  code, the second does not build (C has no `mkp` for it).
+- **`bendbis FILE`, with no `-o`,** prints `<function>` for a stuck F32
+  call where upstream prints the call (`F32.add(1.5, 22.5)`).
+- **Upstream says of a checked file that it relies on `@unsafe`**
+  ("5 defs rely on unsafe or foreign code"); bendbis says ALL PROOFS
+  CHECK there.
+- **The GPU lane** has none of this: a `!` whose defs use F32, an array
+  or a record runs on the CPU.

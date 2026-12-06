@@ -176,12 +176,14 @@ def load(+fuel: Nat, op: LO, +home: String) -> IO(LS):
 # Checking
 # --------
 
-def fails(rs: List<&2, C.DR>, ns: List<&2, String>) -> List<&2, String>:
+# the defs that do not check; one taken on trust (tr: @unsafe, or one of
+# the machine's operations) is not asked
+def fails(rs: List<&2, C.DR>, ns: List<&2, String>, +k: Nat, +tr: List<&2, Nat>) -> List<&2, String>:
   match rs ns:
     case Con{C.DNo{m}, rr} Con{n, nr}:
-      Con{E.strip(n) ++ " (" ++ Nat.show(m) ++ ")", fails(rr, nr)}
+      List.append(&2, String, Bool.pick(List<&2, String>, S.mem(tr, k), Nil{}, [E.strip(n) ++ " (" ++ Nat.show(m) ++ ")"]), fails(rr, nr, 1n+k, tr))
     case Con{C.DOk{d}, rr} Con{n, nr}:
-      fails(rr, nr)
+      fails(rr, nr, 1n+k, tr)
     case a b:
       Nil{}
 
@@ -326,9 +328,10 @@ def lcat(a: List<String>, b: List<String>) -> List<String>:
 # What clang is given, through env (nixpkgs' wrapper adds its hardening,
 # a stack protector and register zeroing, and drops -march=native, unless
 # told not to): -O3, loops unrolled up to 32 times, no stack protector,
-# thread-locals of an executable.
+# thread-locals of an executable, no multiply joined to an add (an F32
+# step is one operation, as its definition has it).
 def cbase() -> List<String>:
-  ["NIX_HARDENING_ENABLE=", "NIX_ENFORCE_NO_NATIVE=0", "clang", "-O3", "-w", "-fno-stack-protector", "-fomit-frame-pointer", "-ftls-model=local-exec",
+  ["NIX_HARDENING_ENABLE=", "NIX_ENFORCE_NO_NATIVE=0", "clang", "-O3", "-w", "-fno-stack-protector", "-fomit-frame-pointer", "-ftls-model=local-exec", "-ffp-contract=off",
    "-mllvm", "-unroll-runtime", "-mllvm", "-unroll-max-count=32", "-mllvm", "-unroll-threshold=2000", "-mllvm", "-unroll-partial-threshold=2000"]
 
 # The binary is built for the processor it is built on (its vector
@@ -346,7 +349,7 @@ def native.flag(pe: Result<&1, &1, U32 & String, String>) -> List<String>:
 def cc(+out: String) -> IO(Unit):
   do IO<Unit>:
     pe : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_PORTABLE")
-    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-o", out, out ++ ".c", "-lpthread"])), "", 100000000, 600000))
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("env", lcat(cbase(), lcat(native.flag(pe), ["-o", out, out ++ ".c", "-lpthread", "-lm"])), "", 100000000, 600000))
     cc.fin(r)
 
 # The device's file is there: nvcc builds both, where there is one; else
@@ -367,7 +370,7 @@ def ccg.end(r: Result<&1, &1, U32 & String, U32 & (String & String)>, out: Strin
 
 def ccg(+out: String) -> IO(Unit):
   IO.bind(Result<&1, &1, U32 & String, U32 & (String & String)>, Unit,
-    Process.run("nvcc", ["-O3", "-w", "-o", out, out ++ ".c", out ++ ".gpu.cu", "-lpthread"], "", 100000000, 600000),
+    Process.run("nvcc", ["-O3", "-w", "-o", out, out ++ ".c", out ++ ".gpu.cu", "-lpthread", "-lm"], "", 100000000, 600000),
     r => ccg.end(r, out))
 
 def names(ks: List<&2, Nat>, +dn: List<&2, String>) -> String:
@@ -447,24 +450,24 @@ def nrun.one(aff: Bool, shr: Bool, +n: String) -> List<&2, String>:
       Nil{}
 
 # the defs whose live part is not affine, or whose calls of themselves do not shrink
-def nrun(ds: List<&2, S.Def>, ns: List<&2, String>, +k: Nat) -> List<&2, String>:
+def nrun(ds: List<&2, S.Def>, ns: List<&2, String>, +k: Nat, +tr: List<&2, Nat>) -> List<&2, String>:
   match ds ns:
     case Con{S.Def{T, +v}, dr} Con{n, nr}:
-      List.append(&2, String, nrun.one(R.affine(v), R.shrinking(k, v), n), nrun(dr, nr, 1n+k))
+      List.append(&2, String, nrun.one(Bool.or(S.mem(tr, k), R.affine(v)), Bool.or(S.mem(tr, k), R.shrinking(k, v)), n), nrun(dr, nr, 1n+k, tr))
     case a b:
       Nil{}
 
-def go2b(a: Ask, fs: List<&2, String>, +bk: S.Book, +dn: List<&2, String>, g: E.Glo, todo: Nat, perr: Nat) -> IO(Unit):
-  go3(a, List.append(&2, String, fs, nrun(bk, dn, 0n)), todo, perr, bk, dn, g)
+def go2b(a: Ask, fs: List<&2, String>, +bk: S.Book, +dn: List<&2, String>, g: E.Glo, todo: Nat, perr: Nat, tr: List<&2, Nat>) -> IO(Unit):
+  go3(a, List.append(&2, String, fs, nrun(bk, dn, 0n, tr)), todo, perr, bk, dn, g)
 
 def go2(a: Ask, o: E.Out, +rs: List<&2, C.DR>, perr: Nat) -> IO(Unit):
   match o:
-    case E.Out{bk, +dn, g, todo}:
-      go2b(a, fails(rs, dn), C.fixed(rs, bk), dn, g, todo, perr)
+    case E.Out{bk, +dn, g, todo, +tr}:
+      go2b(a, fails(rs, dn, 0n, tr), C.fixed(rs, bk), dn, g, todo, perr, tr)
 
 def out.bk(o: E.Out) -> S.Book:
   match o:
-    case E.Out{bk, dn, g, todo}:
+    case E.Out{bk, dn, g, todo, tr}:
       bk
 
 def go1(a: Ask, +o: E.Out, perr: Nat) -> IO(Unit):

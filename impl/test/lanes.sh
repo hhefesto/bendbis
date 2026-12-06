@@ -7,6 +7,8 @@
 # over 3 s, of 1 over 10 s). A row is won when bendbis's time is under
 # upstream's. The `!` of a program runs on the CPU here (--gpu off on both
 # sides): the GPU lane is timed where there is an NVIDIA card (test/gpu/).
+# gemmf_* is ana's own matrix product (ana/Gemm.bend, on F32 and one
+# Array<F32>, as ana has it); a program's `import ./X.bend` goes with it.
 #   LANES_ONLY: a regex of program names to run (default: all)
 #   LANES_BIG=1: the largest sizes too
 # Both are built with no nixpkgs hardening (NIX_HARDENING_ENABLE empty: this
@@ -43,6 +45,8 @@ gemm8_7 ana/gemm8 gemm!(8n,_5n) gemm!(10n,_7n)
 gemm8_8 ana/gemm8 gemm!(8n,_5n) gemm!(12n,_8n)
 scan_14 ana/scan scan!(8n,_10n) scan!(10n,_14n)
 scan_18 ana/scan scan!(8n,_10n) scan!(12n,_18n)
+gemmf_512 ana/gemm_f32 run(18n,_256,_6n,_4n) run(20n,_512,_8n,_4n)
+gemmf_1024 ana/gemm_f32 run(18n,_256,_6n,_4n) run(22n,_1024,_8n,_4n)
 "
 big="
 pow2_30 gpu/pow2 pow2!(22n pow2!(30n
@@ -78,6 +82,7 @@ while read -r p src from to; do
     awk -v from="$from" -v to="$to" '{ i = index($0, from); if (i) $0 = substr($0, 1, i - 1) to substr($0, i + length(from)); print }' "$here/$src.bend" > "$tmp/$p.bend"
     grep -qF "$to" "$tmp/$p.bend" || { echo "$p: no $to in the source"; bad=$((bad + 1)); continue; }
   fi
+  for imp in $(sed -n 's|^import \./\([A-Za-z0-9_]*\.bend\).*|\1|p' "$tmp/$p.bend"); do cp "$here/$(dirname "$src")/$imp" "$tmp/" 2>/dev/null; done
   ( cd "$tmp" && timeout 600 "$bb" "$p.bend" -o "$p.bb" >/dev/null 2>"$p.bb.err" ) || { printf '%s\t-\tBENDBIS DID NOT BUILD IT\t\t\t\t\n' "$p" | tee -a "$out"; bad=$((bad + 1)); continue; }
   ( cd "$tmp" && { [ "${LANES_AS_PACKAGED:-}" = 1 ] || export NIX_HARDENING_ENABLE=; } && timeout 600 "$bend" "$p.bend" -o "$p.up" >/dev/null 2>"$p.up.err" ) || { printf '%s\t-\tUPSTREAM DID NOT BUILD IT\t\t\t\t\n' "$p" | tee -a "$out"; bad=$((bad + 1)); continue; }
   for th in 1 "$n"; do

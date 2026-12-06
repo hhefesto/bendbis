@@ -49,7 +49,7 @@ type LawE is Data:
 
 # the labels and places the notation's sugar needs
 type BL is Data:
-  BL{+u32: Nat, +wcon: Nat, +wnil: Nat, +tru: Nat, +fls: Nat, +chr: Nat, +scon: Nat, +snil: Nat, +zero: Nat, +succ: Nat, +sigma: Nat, +tonat: Nat, +natadd: Nat}
+  BL{+u32: Nat, +wcon: Nat, +wnil: Nat, +tru: Nat, +fls: Nat, +chr: Nat, +scon: Nat, +snil: Nat, +zero: Nat, +succ: Nat, +sigma: Nat, +tonat: Nat, +natadd: Nat, +f32: Nat}
 
 type Glo is Data:
   Glo{+names: M.Tab<GE>, +types: List<&2, TI>, +laws: List<&2, LawE>, +bl: BL}
@@ -395,32 +395,34 @@ def pend.after(ps: List<&2, Nat>, hit: Bool, +k: Nat) -> List<&2, Nat>:
 
 def bl.get(bl: BL, i: Nat) -> Nat:
   match bl i:
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 0n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 0n:
       u32
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 1n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 1n:
       wcon
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 2n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 2n:
       wnil
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 3n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 3n:
       tru
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 4n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 4n:
       fls
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 5n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 5n:
       chr
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 6n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 6n:
       scon
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 7n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 7n:
       snil
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 8n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 8n:
       zero
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 9n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 9n:
       succ
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 10n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 10n:
       sigma
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} 11n:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 11n:
       tonat
-    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd} j:
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} 12n:
       natadd
+    case BL{u32, wcon, wnil, tru, fls, chr, scon, snil, zero, succ, sigma, tonat, natadd, f32} j:
+      f32
 
 def ctor1(lab: Nat, a: S.Tm) -> S.Tm:
   S.Tup{S.Q1{}, S.Lab{lab}, S.Tup{S.Q1{}, a, S.Lab{0n}}}
@@ -437,6 +439,10 @@ def word.tm(k: Nat, +n: Nat, +wcon: Nat, +wnil: Nat, +tru: Nat, +fls: Nat) -> S.
 
 def u32.tm(+bl: BL, n: Nat) -> S.Tm:
   ctor1(bl.get(bl, 0n), word.tm(32n, n, bl.get(bl, 1n), bl.get(bl, 2n), bl.get(bl, 3n), bl.get(bl, 4n)))
+
+# an F32 of the bits n
+def f32.tm(+bl: BL, n: Nat) -> S.Tm:
+  ctor1(bl.get(bl, 13n), word.tm(32n, n, bl.get(bl, 1n), bl.get(bl, 2n), bl.get(bl, 3n), bl.get(bl, 4n)))
 
 def chr.tm(+bl: BL, c: Nat) -> S.Tm:
   ctor1(bl.get(bl, 5n), u32.tm(bl, c))
@@ -999,6 +1005,8 @@ def tm(+f: Nat, op: DO) -> S.Tm:
       poison(8n)
     case 1n+g DE{cx, A.EVar{n}}:
       var.tm(cx, n)
+    case 1n+g DE{cx, A.EFlt{n}}:
+      f32.tm(cx.bl(cx), n)
     case 1n+g DE{cx, A.ENum{n}}:
       u32.tm(cx.bl(cx), n)
     case 1n+g DE{cx, A.ENat{n, A.ENil{}}}:
@@ -1118,7 +1126,43 @@ def tm(+f: Nat, op: DO) -> S.Tm:
 # ------------
 
 type G1 is Data:
-  G1{+names: M.Tab<GE>, +types: List<&2, TI>, +laws: List<&2, LawE>, +nk: Nat, +nl: Nat, +nt: Nat, +dn: List<&2, String>}
+  G1{+names: M.Tab<GE>, +types: List<&2, TI>, +laws: List<&2, LawE>, +nk: Nat, +nl: Nat, +nt: Nat, +dn: List<&2, String>, +tr: List<&2, Nat>}
+
+# The machine's operations: the laws of Base no def fills (`bend base`).
+# Each is a def the calculus has no step for: under its parameters, a
+# match on nothing, which the evaluator leaves as the call it is.
+def prims() -> List<&2, String>:
+  ["U32.to_f32", "F32.to_u32", "F32.add", "F32.sub", "F32.mul", "F32.div", "F32.mod", "F32.pow", "F32.atan2", "F32.neg", "F32.abs", "F32.sqrt",
+   "F32.exp", "F32.log", "F32.log2", "F32.log10", "F32.sin", "F32.cos", "F32.tan", "F32.asin", "F32.acos", "F32.atan", "F32.sinh", "F32.cosh",
+   "F32.tanh", "F32.floor", "F32.ceil", "F32.trunc", "F32.is_eq", "F32.is_ne", "F32.is_lt", "F32.is_le", "F32.is_gt", "F32.is_ge", "F32.show",
+   "F32.bits", "F32.read", "F32.from_nat", "Array.atomic.add", "Array.atomic.min", "Array.atomic.max", "Array.atomic.and", "Array.atomic.or",
+   "Array.atomic.xor", "Array.atomic.exch", "Array.atomic.cas", "Array.atomic.fadd"]
+
+def str.in(xs: List<&2, String>, +n: String) -> Bool:
+  match xs:
+    case Nil{}:
+      False{}
+    case Con{x, r}:
+      Bool.or(String.eq(x, n), str.in(r, n))
+
+# a law of a trusted file (Base) that is one of the machine's operations
+def is.prim(trust: Bool, +n: String) -> Bool:
+  Bool.and(trust, str.in(prims(), n))
+
+# a law's parameters: how many, and the def that takes them and stops
+def law.np(t: A.Ex) -> Nat:
+  match t:
+    case A.EAll{q, x, a, b}:
+      1n+law.np(b)
+    case o:
+      0n
+
+def prim.body(t: A.Ex) -> S.Tm:
+  match t:
+    case A.EAll{q, x, a, b}:
+      S.Lam{qq(q), prim.body(b)}
+    case o:
+      S.Efq{}
 
 def par.qs(fs: List<&2, A.Par>) -> List<&2, Nat>:
   match fs:
@@ -1204,17 +1248,19 @@ def plen(ps: List<&2, A.Par>) -> Nat:
 
 def p1.typ(st: G1, fx: FX, +n: String, +ps: List<&2, A.Par>, +cs: List<&2, A.Ctr>) -> G1:
   match st fx:
-    case G1{names, types, laws, +nk, +nl, +nt, dn} FX{+pre, als, trust}:
-      G1{reg.cis(mk.cis(cs, pre, nl), M.set(GE, names, pre ++ n, GD{nk, plen(ps), nq(ps, hd.q(ps)), True{}, 1n+nt}), nt), Con{TI{nk, mk.cis(cs, pre, nl)}, types}, laws, 1n+nk, Nat.add(nl, List.length(&2, A.Ctr, cs)), 1n+nt, Con{pre ++ n, dn}}
+    case G1{names, types, laws, +nk, +nl, +nt, dn, tr} FX{+pre, als, trust}:
+      G1{reg.cis(mk.cis(cs, pre, nl), M.set(GE, names, pre ++ n, GD{nk, plen(ps), nq(ps, hd.q(ps)), True{}, 1n+nt}), nt), Con{TI{nk, mk.cis(cs, pre, nl)}, types}, laws, 1n+nk, Nat.add(nl, List.length(&2, A.Ctr, cs)), 1n+nt, Con{pre ++ n, dn}, tr}
 
-def p1.put(st: G1, +cn: String, np: Nat, nq: Nat, ty: Bool) -> G1:
+# a def's name and place; un: it is taken on trust (@unsafe, or one of
+# the machine's operations), and its place is kept in tr
+def p1.put(st: G1, +cn: String, np: Nat, nq: Nat, ty: Bool, un: Bool) -> G1:
   match st:
-    case G1{names, types, laws, +nk, nl, nt, dn}:
-      G1{M.set(GE, names, cn, GD{nk, np, nq, ty, 0n}), types, laws, 1n+nk, nl, nt, Con{cn, dn}}
+    case G1{names, types, laws, +nk, nl, nt, dn, +tr}:
+      G1{M.set(GE, names, cn, GD{nk, np, nq, ty, 0n}), types, laws, 1n+nk, nl, nt, Con{cn, dn}, Bool.pick(List<&2, Nat>, un, Con{nk, tr}, tr)}
 
 def g1.laws(st: G1) -> List<&2, LawE>:
   match st:
-    case G1{names, types, laws, nk, nl, nt, dn}:
+    case G1{names, types, laws, nk, nl, nt, dn, tr}:
       laws
 
 def fx.pre(fx: FX) -> String:
@@ -1224,19 +1270,26 @@ def fx.pre(fx: FX) -> String:
 
 def p1.law(st: G1, +fx: FX, n: String, t: A.Ex) -> G1:
   match st:
-    case G1{names, types, laws, nk, nl, nt, dn}:
-      G1{names, types, Con{LawE{fx.pre(fx) ++ n, t, fx}, laws}, nk, nl, nt, dn}
+    case G1{names, types, laws, nk, nl, nt, dn, tr}:
+      G1{names, types, Con{LawE{fx.pre(fx) ++ n, t, fx}, laws}, nk, nl, nt, dn, tr}
+
+def p1.law.if(prim: Bool, st: G1, +fx: FX, +n: String, +t: A.Ex) -> G1:
+  match prim:
+    case True{}:
+      p1.put(st, fx.pre(fx) ++ n, law.np(t), 0n, False{}, True{})
+    case False{}:
+      p1.law(st, fx, n, t)
 
 def p1.decl(d: A.Decl, +st: G1, +fx: FX) -> G1:
   match d:
     case A.DTyp{n, ps, k, cs}:
       p1.typ(st, fx, n, ps, cs)
     case A.DDef{n, uns, +ps, A.ENil{}, b}:
-      p1.put(st, law.name(g1.laws(st), fx, n), plen(ps), 0n, False{})
+      p1.put(st, law.name(g1.laws(st), fx, n), plen(ps), 0n, False{}, uns)
     case A.DDef{n, uns, +ps, t, b}:
-      p1.put(st, fx.pre(fx) ++ n, plen(ps), nq(ps, hd.q(ps)), kindy(t))
-    case A.DLaw{n, t}:
-      p1.law(st, fx, n, t)
+      p1.put(st, fx.pre(fx) ++ n, plen(ps), nq(ps, hd.q(ps)), kindy(t), uns)
+    case A.DLaw{+n, t}:
+      p1.law.if(is.prim(fx.trust(fx), n), st, fx, n, t)
     case o:
       st
 
@@ -1265,7 +1318,7 @@ def bl.mk(+names: M.Tab<GE>) -> BL:
   BL{lab.of(M.get(GE, names, "#U32")), lab.of(M.get(GE, names, "#WCon")), lab.of(M.get(GE, names, "#WNil")), lab.of(M.get(GE, names, "#True")),
     lab.of(M.get(GE, names, "#False")), lab.of(M.get(GE, names, "#Chr")), lab.of(M.get(GE, names, "#SCon")), lab.of(M.get(GE, names, "#SNil")),
     lab.of(M.get(GE, names, "#Zero")), lab.of(M.get(GE, names, "#Succ")), k.of(M.get(GE, names, "Sigma")), k.of(M.get(GE, names, "U32.to_nat")),
-    k.of(M.get(GE, names, "Nat.add"))}
+    k.of(M.get(GE, names, "Nat.add")), lab.of(M.get(GE, names, "#F32"))}
 
 def fuel() -> Nat:
   100000n
@@ -1308,38 +1361,42 @@ def p2.decl(d: A.Decl, +g: Glo, +fx: FX, +k: Nat) -> List<&2, S.Def>:
       p2.law(law.find(glo.laws(g), law.name(glo.laws(g), fx, n)), g, fx, k, ps, b)
     case A.DDef{n, uns, +ps, t, b}:
       [S.Def{tm(fuel(), DAll{cx0(g, fx, k), ps, t}), tm(fuel(), DLam{cx0(g, fx, k), ps, b})}]
+    case A.DLaw{n, +t}:
+      Bool.pick(List<&2, S.Def>, is.prim(fx.trust(fx), n), [S.Def{tm(fuel(), DE{cx0(g, fx, k), t}), prim.body(t)}], Nil{})
     case o:
       Nil{}
 
-def d.n(d: A.Decl) -> Nat:
+def d.n(d: A.Decl, trust: Bool) -> Nat:
   match d:
     case A.DTyp{n, ps, k, cs}:
       1n
     case A.DDef{n, uns, ps, t, b}:
       1n
+    case A.DLaw{n, t}:
+      Bool.pick(Nat, is.prim(trust, n), 1n, 0n)
     case o:
       0n
 
-def ds.n(ds: List<&2, A.Decl>) -> Nat:
+def ds.n(ds: List<&2, A.Decl>, +trust: Bool) -> Nat:
   match ds:
     case Nil{}:
       0n
     case Con{d, r}:
-      Nat.add(d.n(d), ds.n(r))
+      Nat.add(d.n(d, trust), ds.n(r, trust))
 
 def p2.ds(ds: List<&2, A.Decl>, +g: Glo, +fx: FX, +k: Nat) -> List<&2, S.Def>:
   match ds:
     case Nil{}:
       Nil{}
     case Con{+d, r}:
-      List.append(&2, S.Def, p2.decl(d, g, fx, k), p2.ds(r, g, fx, Nat.add(k, d.n(d))))
+      List.append(&2, S.Def, p2.decl(d, g, fx, k), p2.ds(r, g, fx, Nat.add(k, d.n(d, fx.trust(fx)))))
 
 def p2.mods(ms: List<&2, Mod>, +g: Glo, +k: Nat) -> List<&2, S.Def>:
   match ms:
     case Nil{}:
       Nil{}
-    case Con{Mod{fx, +ds}, r}:
-      List.append(&2, S.Def, p2.ds(ds, g, fx, k), p2.mods(r, g, Nat.add(k, ds.n(ds))))
+    case Con{Mod{+fx, +ds}, r}:
+      List.append(&2, S.Def, p2.ds(ds, g, fx, k), p2.mods(r, g, Nat.add(k, ds.n(ds, fx.trust(fx)))))
 
 # the laws no def fills
 def todo(laws: List<&2, LawE>, +names: M.Tab<GE>) -> Nat:
@@ -1352,17 +1409,17 @@ def todo(laws: List<&2, LawE>, +names: M.Tab<GE>) -> Nat:
 # A book, its defs' names in order, what its names mean, and how many
 # laws are open.
 type Out is Data:
-  Out{+bk: S.Book, +dn: List<&2, String>, +g: Glo, +todo: Nat}
+  Out{+bk: S.Book, +dn: List<&2, String>, +g: Glo, +todo: Nat, +tr: List<&2, Nat>}
 
 def out(+ms: List<&2, Mod>, st: G1) -> Out:
   match st:
-    case G1{+names, types, +laws, nk, nl, nt, dn}:
+    case G1{+names, types, +laws, nk, nl, nt, dn, tr}:
       +g = {Glo{names, List.reverse(&2, TI, types), laws, bl.mk(names)} : Glo}
-      Out{p2.mods(ms, g, 0n), List.reverse(&2, String, dn), g, todo(laws, names)}
+      Out{p2.mods(ms, g, 0n), List.reverse(&2, String, dn), g, todo(laws, names), tr}
 
 # The book of some files, each after the files it imports.
 def elab(+ms: List<&2, Mod>) -> Out:
-  out(ms, p1.mods(ms, G1{M.TN{}, Nil{}, Nil{}, 0n, 10n, 0n, Nil{}}))
+  out(ms, p1.mods(ms, G1{M.TN{}, Nil{}, Nil{}, 0n, 10n, 0n, Nil{}, Nil{}}))
 
 # a name less its file's prefix: what follows the last '~'
 def strip.go(s: String, +acc: String) -> String:

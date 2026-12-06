@@ -95,7 +95,7 @@ def live.n(qs: List<&2, Nat>) -> Nat:
       Nat.add(Bool.pick(Nat, Nat.is_eq(q, 0n), 0n, 1n), live.n(r))
 
 def li.kind(+lab: Nat, +bl: E.BL, one: Bool, +nl: Nat) -> Nat:
-  E.pkn(Nat.is_eq(lab, E.bl.get(bl, 8n)), 1n, E.pkn(Nat.is_eq(lab, E.bl.get(bl, 9n)), 2n, E.pkn(Nat.is_eq(lab, E.bl.get(bl, 0n)), 3n,
+  E.pkn(Nat.is_eq(lab, E.bl.get(bl, 8n)), 1n, E.pkn(Nat.is_eq(lab, E.bl.get(bl, 9n)), 2n, E.pkn(Bool.or(Nat.is_eq(lab, E.bl.get(bl, 0n)), Nat.is_eq(lab, E.bl.get(bl, 13n))), 3n,
     E.pkn(Bool.and(one, Nat.is_eq(nl, 1n)), 4n, 0n))))
 
 def li.cs(cs: List<&2, E.CI>, +tag: Nat, +bl: E.BL, +one: Bool, +pr: Nat) -> List<&2, LI>:
@@ -808,7 +808,22 @@ def intr(+n: String) -> String:
     KVS{"U32.and", "(v0 & v1)"}, KVS{"U32.or", "(v0 | v1)"}, KVS{"U32.xor", "U32_XOR(v0, v1)"},
     KVS{"U32.not", "U32_NOT(v0)"}, KVS{"U32.shl", "U32_SHL(v0)"}, KVS{"U32.shr", "U32_SHR(v0)"},
     KVS{"U32.shln", "u32_shln(v0, v1)"}, KVS{"U32.shrn", "u32_shrn(v0, v1)"}, KVS{"U32.cmp", "cmp3(v0, v1)"},
-    KVS{"U32.inc", "U32_INC(v0)"}, KVS{"U32.to_nat", "U32_NAT(v0)"}, KVS{"U32.from_nat", "NAT_U32(v0)"}], n)
+    KVS{"U32.inc", "U32_INC(v0)"}, KVS{"U32.to_nat", "U32_NAT(v0)"}, KVS{"U32.from_nat", "NAT_U32(v0)"},
+    KVS{"U32.to_f32", "FV((float)U(v0))"}, KVS{"F32.to_u32", "f32_to_u32(v0)"}, KVS{"F32.from_nat", "FV((float)NUM(v0))"}, KVS{"F32.bits", "v0"},
+    KVS{"F32.add", "FV(F(v0) + F(v1))"}, KVS{"F32.sub", "FV(F(v0) - F(v1))"}, KVS{"F32.mul", "FV(F(v0) * F(v1))"}, KVS{"F32.div", "FV(F(v0) / F(v1))"},
+    KVS{"F32.mod", "FV((float)fmod(F(v0), F(v1)))"}, KVS{"F32.pow", "FV((float)pow(F(v0), F(v1)))"}, KVS{"F32.atan2", "FV((float)atan2(F(v0), F(v1)))"},
+    KVS{"F32.neg", "FV(-F(v0))"}, KVS{"F32.abs", "FV((float)fabs(F(v0)))"}, KVS{"F32.sqrt", "FV((float)sqrt(F(v0)))"}, KVS{"F32.exp", "FV((float)exp(F(v0)))"}, KVS{"F32.log", "FV((float)log(F(v0)))"}, KVS{"F32.log2", "FV((float)log2(F(v0)))"},
+    KVS{"F32.log10", "FV((float)log10(F(v0)))"}, KVS{"F32.sin", "FV((float)sin(F(v0)))"}, KVS{"F32.cos", "FV((float)cos(F(v0)))"}, KVS{"F32.tan", "FV((float)tan(F(v0)))"},
+    KVS{"F32.asin", "FV((float)asin(F(v0)))"}, KVS{"F32.acos", "FV((float)acos(F(v0)))"}, KVS{"F32.atan", "FV((float)atan(F(v0)))"}, KVS{"F32.sinh", "FV((float)sinh(F(v0)))"},
+    KVS{"F32.cosh", "FV((float)cosh(F(v0)))"}, KVS{"F32.tanh", "FV((float)tanh(F(v0)))"}, KVS{"F32.floor", "FV((float)floor(F(v0)))"}, KVS{"F32.ceil", "FV((float)ceil(F(v0)))"},
+    KVS{"F32.trunc", "FV((float)trunc(F(v0)))"},
+    KVS{"F32.is_eq", "IMM(F(v0) == F(v1))"}, KVS{"F32.is_ne", "IMM(F(v0) != F(v1))"}, KVS{"F32.is_lt", "IMM(F(v0) < F(v1))"}, KVS{"F32.is_le", "IMM(F(v0) <= F(v1))"},
+    KVS{"F32.is_gt", "IMM(F(v0) > F(v1))"}, KVS{"F32.is_ge", "IMM(F(v0) >= F(v1))"}, KVS{"F32.show", "f32_show(v0)"}, KVS{"F32.read", "f32_read(v0)"},
+    KVS{"F32.min", "(F(v0) < F(v1) ? v0 : v1)"}, KVS{"F32.max", "(F(v0) < F(v1) ? v1 : v0)"}, KVS{"F32.square", "FV(F(v0) * F(v0))"},
+    KVS{"Array.new", "arr_new(v1, v2)"}, KVS{"Array.size", "arr_size(v1)"}, KVS{"Array.get", "arr_get(v1, v2)"}, KVS{"Array.get_unchecked", "arr_get(v1, v2)"},
+    KVS{"Array.set", "arr_set(v1, v2, v3)"}, KVS{"Array.swap", "arr_swap(v1, v2, v3)"}, KVS{"Array.clone", "arr_clone(v1)"},
+    KVS{"Array.atomic.add", "arr_atomic_add(v0, v1, v2)"}, KVS{"Array.atomic.min", "arr_atomic_min(v0, v1, v2)"}, KVS{"Array.atomic.max", "arr_atomic_max(v0, v1, v2)"}, KVS{"Array.atomic.and", "arr_atomic_and(v0, v1, v2)"}, KVS{"Array.atomic.or", "arr_atomic_or(v0, v1, v2)"}, KVS{"Array.atomic.xor", "arr_atomic_xor(v0, v1, v2)"}, KVS{"Array.atomic.exch", "arr_atomic_exch(v0, v1, v2)"}, KVS{"Array.atomic.fadd", "arr_atomic_fadd(v0, v1, v2)"},
+    KVS{"Array.atomic.cas", "arr_atomic_cas(v0, v1, v2, v3)"}], n)
 
 def params(qs: List<&2, S.Q>, +l: Nat, +sep: String, +ty: Bool) -> Code:
   match qs:

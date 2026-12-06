@@ -20,6 +20,7 @@
 #include <unistd.h>
 #include <sched.h>
 #include <sys/mman.h>
+#include <math.h>
 
 typedef uint64_t V;
 typedef struct N { _Atomic uint32_t rc; uint16_t tag; uint16_t n; V f[]; } N;
@@ -130,12 +131,14 @@ static inline int rc_dec(N* p) {
   return c == 0;
 }
 
+static void arr_free(N* p);   // an array's block and handle (Arrays, below)
 static void drop_slow(V v);
 static inline void drop(V v) { if (!ISI(v)) drop_slow(v); }
 static __attribute__((noinline)) void drop_slow(V v) {
   for (;;) {
     N* p = P(v);
     if (!rc_dec(p)) return;
+    if (unlikely(p->tag == 0xFFFE)) { arr_free(p); return; }
     uint16_t n = p->n, i = (p->tag == CLO) ? 1 : 0;
     V last = IMM(0);
     if (n > i) { for (; i + 1 < n; i++) drop(p->f[i]); last = p->f[n - 1]; }
@@ -258,6 +261,181 @@ static void io_put(FILE* o, V s) {
   drop(s);
 }
 static inline void io_print(V s) { io_put(stdout, s); }
+
+// F32
+// ---
+// An F32 is its 32 bits where a U32's are: the word's upper half, over a
+// lower half of 1. Its operations are C's on float, each alone (built
+// with -ffp-contract=off: no multiply joins an add); the ones libm has
+// are the double's, rounded, and F32.show's text and F32.read's reading
+// are as upstream's C has them, so a program answers bit for bit what
+// upstream's binary answers.
+static inline float F(V v) { union { uint32_t u; float f; } p = { U(v) }; return p.f; }
+static inline V FV(float x) { union { float f; uint32_t u; } p = { x }; return IMMU(p.u); }
+static inline uint32_t f_to_u32(float v) { return v >= 0.0f && v < 4294967296.0f ? (uint32_t)v : 0; }
+static inline V f32_to_u32(V a) { return IMMU(f_to_u32(F(a))); }
+
+static int f32_text(char* buf, float v) {
+  int n = 0, p = 0;
+  if (v != v) return sprintf(buf, "nan");
+  for (; p < 9; p += 1) {
+    n = snprintf(buf, 40, "%.*e", p, (double)v);
+    if (strtof(buf, 0) == v) break;
+  }
+  char* ep = strchr(buf, 'e');
+  if (!ep) return n;
+  int ex = atoi(ep + 1);
+  if (ex >= 21 || ex <= -7) return (int)(ep - buf) + sprintf(ep, "e%+d", ex);
+  if (ex <= p) return snprintf(buf, 40, "%.*f", p - ex, (double)v);
+  int s = *buf == '-';
+  memmove(buf + s + 1, buf + s + 2, (size_t)p);
+  memset(buf + s + 1 + p, '0', (size_t)(ex - p));
+  buf[s + 1 + ex] = 0;
+  return s + 1 + ex;
+}
+// a C text of n bytes as a String
+static V str_of(const char* s, int n) {
+  V r = IMM(0);
+  for (int i = n - 1; i >= 0; i--) r = mk2(1, IMMU((uint8_t)s[i]), r);
+  return r;
+}
+static V f32_show(V a) { char buf[48]; int n = f32_text(buf, F(a)); return str_of(buf, n); }
+// Some{x} where the whole text is a number as strtof reads one, with no
+// x, X or ( in it; else None
+static V f32_read(V s) {
+  size_t n = 0, cap = 64; char* t = (char*)malloc(cap);
+  for (V c = s; !ISI(c); c = P(c)->f[1]) {
+    uint32_t x = U(P(c)->f[0]);
+    if (n + 2 > cap) { cap *= 2; t = (char*)realloc(t, cap); }
+    t[n++] = x < 0x80 ? (char)x : '?';
+  }
+  t[n] = 0; drop(s);
+  char* end; float v = strtof(t, &end);
+  V out = n > 0 && (size_t)(end - t) == n && !strpbrk(t, "xX(") ? mk1(1, FV(v)) : IMM(0);
+  free(t);
+  return out;
+}
+
+// Arrays
+// ------
+// An Array<T> of depth d is a block of 2^d cells behind a counted handle
+// (tag ARR; f[0] the depth, f[1] the cells' kind, f[2] the block): Base's
+// tree of ALeaf and ANode is its meaning, the block is how it is kept.
+// Cells are 32 bits each while every value put in them is a U32's or an
+// F32's word (kind 1), else words (kind 0). An index is taken modulo the
+// size, as Base's Array.get takes it. Array.fork's two handles are one
+// block counted twice: both read and write the same cells, as upstream's
+// do (@unsafe: the calculus's own Array.fork copies). A def that opens
+// an array itself (a match on ALeaf or ANode) is not compiled for one.
+#define ARR 0xFFFE
+#define A_D(p) ((p)->f[0])
+#define A_K(p) ((p)->f[1])
+#define A_32(p) ((uint32_t*)(p)->f[2])
+#define A_W(p) ((V*)(p)->f[2])
+#define IS32(v) (ISI(v) && (uint32_t)(v) == 1)
+static void* arr_mem(size_t bytes) {
+  void* m = bytes >= HUGE ? (void*)big_map(bytes) : aligned_alloc(64, (bytes + 63) & ~(size_t)63);
+  if (!m) { fprintf(stderr, "bendbis: out of memory\n"); exit(1); }
+  return m;
+}
+static void arr_unmem(void* m, size_t bytes) { if (bytes >= HUGE) munmap(m, bytes); else free(m); }
+static V arr_new(V d, V v) {
+  uint64_t dep = NUM(d);
+  if (dep > 31) { fprintf(stderr, "bendbis: an Array of depth %llu\n", (unsigned long long)dep); exit(1); }
+  size_t n = (size_t)1 << dep;
+  N* p = node(ARR, 3);
+  A_D(p) = dep; A_K(p) = IS32(v) ? 1 : 0;
+  if (A_K(p)) {
+    uint32_t* c = (uint32_t*)arr_mem(n * 4); uint32_t x = U(v);
+    p->f[2] = (V)c;
+    if (x == 0 && n * 4 >= HUGE) { /* a fresh map is zero */ } else for (size_t i = 0; i < n; i++) c[i] = x;
+  } else {
+    V* c = (V*)arr_mem(n * 8);
+    p->f[2] = (V)c;
+    if (n > 1) dupn(v, (uint32_t)(n - 1));
+    for (size_t i = 0; i < n; i++) c[i] = v;
+  }
+  return (V)p;
+}
+static void arr_free(N* p) {
+  size_t n = (size_t)1 << A_D(p);
+  if (A_K(p)) arr_unmem((void*)p->f[2], n * 4);
+  else { V* c = A_W(p); for (size_t i = 0; i < n; i++) drop(c[i]); arr_unmem(c, n * 8); }
+  node_free(p);
+}
+// 32-bit cells to words: a value that is no U32's word was put in
+static void arr_wide(N* p) {
+  size_t n = (size_t)1 << A_D(p);
+  uint32_t* o = A_32(p); V* c = (V*)arr_mem(n * 8);
+  for (size_t i = 0; i < n; i++) c[i] = IMMU(o[i]);
+  arr_unmem(o, n * 4);
+  p->f[2] = (V)c; A_K(p) = 0;
+}
+#define A_IX(p, i) ((size_t)U(i) & (((size_t)1 << A_D(p)) - 1))
+static inline V arr_at(N* p, size_t j) { return A_K(p) ? IMMU(A_32(p)[j]) : rdup(A_W(p)[j]); }
+static inline V arr_get(V a, V i) { N* p = P(a); return mk2(0, a, arr_at(p, A_IX(p, i))); }
+static inline V arr_size(V a) { return mk2(0, a, IMMU((uint32_t)1 << A_D(P(a)))); }
+static inline V arr_set(V a, V i, V v) {
+  N* p = P(a); size_t j = A_IX(p, i);
+  if (A_K(p) && !IS32(v)) arr_wide(p);
+  if (A_K(p)) A_32(p)[j] = U(v); else { V o = A_W(p)[j]; A_W(p)[j] = v; drop(o); }
+  return a;
+}
+static inline V arr_swap(V a, V i, V v) {
+  N* p = P(a); size_t j = A_IX(p, i); V o;
+  if (A_K(p) && !IS32(v)) arr_wide(p);
+  if (A_K(p)) { o = IMMU(A_32(p)[j]); A_32(p)[j] = U(v); } else { o = A_W(p)[j]; A_W(p)[j] = v; }
+  return mk2(0, a, o);
+}
+static V arr_clone(V a) {
+  N* p = P(a); size_t n = (size_t)1 << A_D(p);
+  N* q = node(ARR, 3);
+  A_D(q) = A_D(p); A_K(q) = A_K(p);
+  if (A_K(p)) { uint32_t* c = (uint32_t*)arr_mem(n * 4); memcpy(c, A_32(p), n * 4); q->f[2] = (V)c; }
+  else { V* c = (V*)arr_mem(n * 8); for (size_t i = 0; i < n; i++) c[i] = rdup(A_W(p)[i]); q->f[2] = (V)c; }
+  return mk2(0, a, (V)q);
+}
+// The atomics, on an Array<U32> (fadd: an Array<F32>): the array, and the
+// cell's old value.
+#define A_ATOM(name, expr) static inline V arr_atomic_##name(V a, V i, V v) { \
+  N* p = P(a); uint32_t* c = &A_32(p)[A_IX(p, i)]; uint32_t x = U(v), o = __atomic_load_n(c, __ATOMIC_RELAXED), w; \
+  do { w = (expr); } while (!__atomic_compare_exchange_n(c, &o, w, 1, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED)); \
+  return mk2(0, a, IMMU(o)); }
+A_ATOM(add, o + x) A_ATOM(min, o < x ? o : x) A_ATOM(max, o > x ? o : x) A_ATOM(and, o & x) A_ATOM(or, o | x) A_ATOM(xor, o ^ x) A_ATOM(exch, x)
+A_ATOM(fadd, U(FV(F(IMMU(o)) + F(IMMU(x)))))
+static inline V arr_atomic_cas(V a, V i, V x, V v) {
+  N* p = P(a); uint32_t* c = &A_32(p)[A_IX(p, i)]; uint32_t o = U(x);
+  __atomic_compare_exchange_n(c, &o, U(v), 0, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED);
+  return mk2(0, a, IMMU(o));
+}
+
+// The number lane's F32, arrays and pairs (Gpu.bend). An F32 is a float;
+// an Array<F32> or an Array<U32> is its handle (AF, AU: its block is of
+// 32-bit cells, as every array of F32s or U32s is); a pair is a struct
+// the compiler writes (P<a>_<b>), made by mkp. C picks mkp and the array
+// operations by the types of their arguments (clang's overloadable), so
+// the compiler writes a call and no type. A handle is not counted here
+// but where Array.fork makes a second one and Array.join lets one go.
+#define OVL __attribute__((overloadable))
+typedef struct AF { N* h; } AF;
+typedef struct AU { N* h; } AU;
+static inline AF af_in(V v) { return (AF){P(v)}; }
+static inline V af_out(AF a) { return (V)a.h; }
+static inline AU au_in(V v) { return (AU){P(v)}; }
+static inline V au_out(AU a) { return (V)a.h; }
+static inline float FB(uint32_t u) { union { uint32_t u; float f; } p = { u }; return p.f; }
+static inline uint32_t FBITS(float x) { union { float f; uint32_t u; } p = { x }; return p.u; }
+#define A_CELLS(a, CT) ((CT*)(a).h->f[2])
+#define A_MASK(a) ((((uint32_t)1) << (a).h->f[0]) - 1)
+#define A_HELPERS(AX, CT, PXC, PXU, PXX, OUT) \
+  static inline OVL PXC aget(AX a, uint32_t i) { return (PXC){a, A_CELLS(a, CT)[i & A_MASK(a)]}; } \
+  static inline OVL AX aset(AX a, uint32_t i, CT v) { A_CELLS(a, CT)[i & A_MASK(a)] = v; return a; } \
+  static inline OVL PXC aswap(AX a, uint32_t i, CT v) { CT* c = &A_CELLS(a, CT)[i & A_MASK(a)]; CT o = *c; *c = v; return (PXC){a, o}; } \
+  static inline OVL PXU asize(AX a) { return (PXU){a, A_MASK(a) + 1}; } \
+  static inline OVL PXX afork(AX a) { rdup((V)a.h); return (PXX){a, a}; } \
+  static inline OVL AX ajoin(AX a, AX b) { drop((V)b.h); return a; } \
+  static inline OVL PXX aclone(AX a) { N* p = P(arr_clone((V)a.h)); AX b = { P(p->f[1]) }; node_free(p); return (PXX){a, b}; } \
+  static inline OVL AX anew(uint64_t d, CT v) { return (AX){P(arr_new(IMM(d), OUT(v)))}; }
 
 // Forks
 // -----

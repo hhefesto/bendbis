@@ -80,7 +80,7 @@ def core.fix(ok: Bool, +bk: S.Book) -> Maybe<&2, S.Book>:
 
 def core.out(o: E.Out) -> Maybe<&2, S.Book>:
   match o:
-    case E.Out{+bk, dn, g, todo}:
+    case E.Out{+bk, dn, g, todo, tr}:
       core.fix(C.closed(bk), bk)
 
 # a plain text's book, with the quantities the checker sets

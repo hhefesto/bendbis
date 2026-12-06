@@ -139,6 +139,8 @@ def tc(t: L.Tok) -> Nat:
       33n
     case L.TTil{}:
       34n
+    case L.TFlt{s}:
+      36n
     case L.TImp{s}:
       35n
     case L.TOp{k}:
@@ -163,6 +165,8 @@ def tk.nm(t: L.Tok) -> String:
     case L.THole{s}:
       s
     case L.TImp{s}:
+      s
+    case L.TFlt{s}:
       s
     case L.TF64{s}:
       s
@@ -486,6 +490,22 @@ def lb.i(b: LB) -> Nat:
 # Forms
 # -----
 
+# A float literal: the F32 nearest the decimal, as Base's F32.read takes
+# it (so a literal is what upstream's is), its 32 bits as a number. One
+# with no finite F32 is refused, as upstream refuses it.
+def flt.fin(+n: U32) -> A.Ex:
+  Bool.pick(A.Ex, U32.is_eq(U32.and(n, 2139095040), 2139095040), A.EErr{"a float literal with a finite f32 value"}, A.EFlt{U32.to_nat(n)})
+
+def flt.of(m: Maybe<&2, F32>) -> A.Ex:
+  match m:
+    case None{}:
+      A.EErr{"a float literal"}
+    case Some{x}:
+      flt.fin(F32.bits(x))
+
+def flt.ex(s: String) -> A.Ex:
+  flt.of(F32.read(s))
+
 # What a run of items is: its form's number k, and the pieces it is made
 # of (a name s, a number n, a token t, three runs a, b and c).
 type Fm is Data:
@@ -525,6 +545,8 @@ def fm.one(c0: Nat, +x: TT) -> Fm:
       fm0(16n, "", nv(x), Nil{}, Nil{}, Nil{})
     case 3n:
       fm0(17n, "", nv(x), Nil{}, Nil{}, Nil{})
+    case 36n:
+      fm0(31n, nm(x), 0n, Nil{}, Nil{}, Nil{})
     case 5n:
       fm0(18n, "", nv(x), Nil{}, Nil{}, Nil{})
     case 6n:
@@ -1083,6 +1105,8 @@ def px(+fuel: Nat, op: PO) -> PR:
           RE{A.ETyp{s, eq(n, 1n), r.l(px(f, PA{commas(a)}))}}
         case 15n:
           RE{A.EVar{s}}
+        case 31n:
+          RE{flt.ex(s)}
         case 16n:
           RE{A.ENum{n}}
         case 17n:

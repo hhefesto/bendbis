@@ -1,9 +1,10 @@
 # Base, as bendbis has it: the part of Bend 2's Base that is in (Unit,
-# Bool, Nat, U32, Maybe, List, String and Char, the Equal lemmas, IO.print
-# and what a do block needs), as `bend base` prints it (bendlang/bend
-# 0e2f38f7, Apache License 2.0; see ../../NOTICE), less templates, arrays,
-# maps, F32 and every other effect. One change, at the end: IO.OP has a
-# fourth constructor, Print, and IO.print is a def (see there).
+# Bool, Nat, U32, F32, Maybe, List, String and Char, arrays, the Equal
+# lemmas, IO.print and what a do block needs), as `bend base` prints it
+# (bendlang/bend 0e2f38f7, Apache License 2.0; see ../../NOTICE), less
+# templates, maps and every other effect. Two changes, at the end: F32
+# and arrays are gathered there (see there), and IO.OP has a fourth
+# constructor, Print, and IO.print is a def (see there).
 
 type Empty is Data:
 
@@ -57,6 +58,9 @@ def Word(n: Nat) -> Data:
 
 type U32 is Data:
   U32{data: Word(32n)}
+
+type F32 is Data:
+  F32{data: Word(32n)}
 
 type Char is Data:
   Chr{code: U32}
@@ -1714,6 +1718,468 @@ def Bool.show(b: Bool) -> String:
 
 def Char.show(c: Char) -> String:
   SCon{c, SNil{}}
+
+# bendbis: F32 and arrays, as `bend base` prints them. An operation that
+# is a law with no def (F32.add, U32.to_f32, Array.atomic.add, ..) is the
+# machine's: the calculus has no step for it, so a call of one stays as
+# it is where it is only checked, and a built program computes it.
+# Array.new is written out (upstream's `[v : T^p]` is not read here);
+# Array.to_list, Array.write and Array.show are out (templates, effects).
+
+# F32
+# ---
+
+law U32.to_f32:
+  for a: U32
+  F32
+
+law F32.to_u32:
+  for a: F32
+  U32
+
+law F32.add:
+  for a: F32
+  for b: F32
+  F32
+
+law F32.sub:
+  for a: F32
+  for b: F32
+  F32
+
+law F32.mul:
+  for a: F32
+  for b: F32
+  F32
+
+law F32.div:
+  for a: F32
+  for b: F32
+  F32
+
+law F32.mod:
+  for a: F32
+  for b: F32
+  F32
+
+law F32.pow:
+  for a: F32
+  for b: F32
+  F32
+
+law F32.atan2:
+  for a: F32
+  for b: F32
+  F32
+
+law F32.neg:
+  for a: F32
+  F32
+
+law F32.abs:
+  for a: F32
+  F32
+
+law F32.sqrt:
+  for a: F32
+  F32
+
+law F32.exp:
+  for a: F32
+  F32
+
+law F32.log:
+  for a: F32
+  F32
+
+law F32.log2:
+  for a: F32
+  F32
+
+law F32.log10:
+  for a: F32
+  F32
+
+law F32.sin:
+  for a: F32
+  F32
+
+law F32.cos:
+  for a: F32
+  F32
+
+law F32.tan:
+  for a: F32
+  F32
+
+law F32.asin:
+  for a: F32
+  F32
+
+law F32.acos:
+  for a: F32
+  F32
+
+law F32.atan:
+  for a: F32
+  F32
+
+law F32.sinh:
+  for a: F32
+  F32
+
+law F32.cosh:
+  for a: F32
+  F32
+
+law F32.tanh:
+  for a: F32
+  F32
+
+law F32.floor:
+  for a: F32
+  F32
+
+law F32.ceil:
+  for a: F32
+  F32
+
+law F32.trunc:
+  for a: F32
+  F32
+
+law F32.is_eq:
+  for a: F32
+  for b: F32
+  Bool
+
+law F32.is_ne:
+  for a: F32
+  for b: F32
+  Bool
+
+law F32.is_lt:
+  for a: F32
+  for b: F32
+  Bool
+
+law F32.is_le:
+  for a: F32
+  for b: F32
+  Bool
+
+law F32.is_gt:
+  for a: F32
+  for b: F32
+  Bool
+
+law F32.is_ge:
+  for a: F32
+  for b: F32
+  Bool
+
+law F32.show:
+  for a: F32
+  String
+
+law F32.bits:
+  for a: F32
+  U32
+
+law F32.read:
+  for s: String
+  Maybe<&2, F32>
+
+def F32.min(a: F32, b: F32) -> F32:
+  match a b:
+    case F32{+x} F32{+y}:
+      Bool.pick(F32, F32.is_lt(F32{x}, F32{y}), F32{x}, F32{y})
+
+def F32.max(a: F32, b: F32) -> F32:
+  match a b:
+    case F32{+x} F32{+y}:
+      Bool.pick(F32, F32.is_lt(F32{x}, F32{y}), F32{y}, F32{x})
+
+def F32.clamp(x: F32, lo: F32, hi: F32) -> F32:
+  F32.min(F32.max(x, lo), hi)
+
+# At t = 0 and t = 1 return that endpoint as is, keeping signed zero and never
+# multiplying the other one (an infinite endpoint would give NaN). Between them
+# the weighted sum avoids overflowing b - a for finite endpoints of opposite
+# signs.
+def F32.lerp(a: F32, b: F32, t: F32) -> F32:
+  match t:
+    case F32{+z}:
+      F32.lerp.zero(a, b, F32{z}, F32.is_eq(F32{z}, 0.0))
+
+def F32.lerp.zero(a: F32, b: F32, +t: F32, zero: Bool) -> F32:
+  match zero:
+    case True{}:
+      a
+    case False{}:
+      F32.lerp.one(a, b, t, F32.is_eq(t, 1.0))
+
+def F32.lerp.one(a: F32, b: F32, +t: F32, one: Bool) -> F32:
+  match one:
+    case True{}:
+      b
+    case False{}:
+      F32.add(F32.mul(a, F32.sub(1.0, t)), F32.mul(b, t))
+
+def F32.square(a: F32) -> F32:
+  match a:
+    case F32{+x}:
+      F32.mul(F32{x}, F32{x})
+
+# Outside [2^-60, 2^60] the squares would overflow or underflow, so scale
+# both sides by a power of two first; inside, the scale is 1 and exact.
+def F32.hypot(a: F32, b: F32) -> F32:
+  +x = F32.abs(a)
+  +y = F32.abs(b)
+  +m = F32.max(x, y)
+  +hi = F32.is_gt(m, 1.152921504606847e18)
+  +lo = F32.is_lt(m, 8.673617379884035e-19)
+  +s = Bool.pick(F32, hi, 8.470329472543003e-22,
+    Bool.pick(F32, lo, 1.2676506002282294e30, 1.0))
+  +u = Bool.pick(F32, hi, 1.1805916207174113e21,
+    Bool.pick(F32, lo, 7.888609052210118e-31, 1.0))
+  +p = F32.mul(x, s)
+  +q = F32.mul(y, s)
+  F32.mul(F32.sqrt(F32.add(F32.mul(p, p), F32.mul(q, q))), u)
+
+# A rounded zero keeps the input sign, including at the negative half.
+def F32.round.zero(a: F32, r: F32, zero: Bool) -> F32:
+  match zero:
+    case True{}:
+      F32.mul(a, 0.0)
+    case False{}:
+      r
+
+def F32.round(a: F32) -> F32:
+  match a:
+    case F32{+x}:
+      +f = F32.floor(F32{x})
+      +r = F32.add(f, Bool.pick(F32, F32.is_ge(F32.sub(F32{x}, f), 0.5), 1.0, 0.0))
+      F32.round.zero(F32{x}, r, F32.is_eq(r, 0.0))
+
+def F32.pi() -> F32:
+  3.14159265
+
+# The full Nat conversion is intrinsic on every backend, like U32.to_f32.
+law F32.from_nat:
+  for n: Nat
+  F32
+
+# Preserve the direct cast below 2^32; wider Nats need both word halves.
+# Past 2^48-1 no Nat fits, so the direct cast gives 0.
+def F32.to_nat.wide(+a: F32, wide: Bool) -> Nat:
+  match wide:
+    case False{}:
+      U32.to_nat(F32.to_u32(a))
+    case True{}:
+      +hi = U32.to_nat(F32.to_u32(F32.div(a, 4294967296.0)))
+      +lo = U32.to_nat(F32.to_u32(F32.mod(a, 4294967296.0)))
+      Nat.add(Nat.mul(hi, Nat.mul(65536n, 65536n)), lo)
+
+def F32.to_nat(a: F32) -> Nat:
+  match a:
+    case F32{+x}:
+      +wide = Bool.and(F32.is_ge(F32{x}, 4294967296.0),
+        F32.is_lt(F32{x}, 281474976710656.0))
+      F32.to_nat.wide(F32{x}, wide)
+
+# F32.show with a point before an e, or at the end, when it has none
+def F32.show.dot(s: String) -> String:
+  match s:
+    case SNil{}:
+      ".0"
+    case SCon{Chr{+c}, t}:
+      F32.show.dot.at(c, t, U32.is_eq(c, 46) || U32.is_eq(c, 110)
+        || U32.is_eq(c, 105), U32.is_eq(c, 101))
+
+def F32.show.dot.at(+c: U32, t: String, stop: Bool, e: Bool) -> String:
+  match stop e:
+    case True{} _:
+      SCon{Chr{c}, t}
+    case False{} True{}:
+      ".0" ++ SCon{Chr{c}, t}
+    case False{} False{}:
+      SCon{Chr{c}, F32.show.dot(t)}
+
+
+type Array<-T: Type> is Type:
+  ALeaf{value: T}
+  ANode{xs: Array<T>, ys: Array<T>}
+
+# Array
+# -----
+
+def Array.size.node(-T: Type, ys: Array<T>, r: Array<T> & U32) ->
+  Array<T> & U32:
+  (xs2, n) = r
+  (ANode{xs2, ys}, U32.shl(n))
+
+def Array.size(-T: Type, a: Array<T>) -> Array<T> & U32:
+  match a:
+    case ALeaf{x}:
+      (ALeaf{x}, 1)
+    case ANode{xs, ys}:
+      Array.size.node(T, ys, Array.size(T, xs))
+
+def Array.swap.lo(-T: Type, ys: Array<T>, r: Array<T> & T) -> Array<T> & T:
+  (nxs, old) = r
+  (ANode{nxs, ys}, old)
+
+def Array.swap.hi(-T: Type, xs: Array<T>, r: Array<T> & T) -> Array<T> & T:
+  (nys, old) = r
+  (ANode{xs, nys}, old)
+
+# the recursion descends into a subtree, and z says which: the caller
+# computes it from the index and the subtree's half size
+def Array.swap.go(-T: Type, a: Array<T>, n: U32, +i: U32, v: T, z: Bool) -> Array<T> & T:
+  match a z:
+    case ALeaf{x} _:
+      (ALeaf{v}, x)
+    case ANode{xs, ys} True{}:
+      +h = U32.shr(n)
+      Array.swap.lo(T, ys, Array.swap.go(T, xs, h, i, v, U32.is_lt(i, U32.shr(h))))
+    case ANode{xs, ys} False{}:
+      +h = U32.shr(n)
+      +j = U32.sub(i, h)
+      Array.swap.hi(T, xs, Array.swap.go(T, ys, h, j, v, U32.is_lt(j, U32.shr(h))))
+
+def Array.swap.at(-T: Type, i: U32, v: T, an: Array<T> & U32) -> Array<T> & T:
+  (a, +n) = an
+  +j = U32.and(i, U32.sub(n, 1))
+  Array.swap.go(T, a, n, j, v, U32.is_lt(j, U32.shr(n)))
+
+def Array.swap(-T: Type, a: Array<T>, +i: U32, v: T) -> Array<T> & T:
+  Array.swap.at(T, i, v, Array.size(T, a))
+
+def Array.clone.node(
+  -T: Data, cx: Array<T> & Array<T>, cy: Array<T> & Array<T>
+) -> Array<T> & Array<T>:
+  (xa, xb) = cx
+  (ya, yb) = cy
+  (ANode{xa, ya}, ANode{xb, yb})
+
+def Array.clone(-T: Data, a: Array<T>) -> Array<T> & Array<T>:
+  match a:
+    case ALeaf{+x}:
+      (ALeaf{x}, ALeaf{x})
+    case ANode{xs, ys}:
+      Array.clone.node(T, Array.clone(T, xs), Array.clone(T, ys))
+
+# A fork is two handles to one array in O(1). Both read and write the
+# same cells, so racing writes go through the atomics; a match on a
+# handle copies its part, as a clone does. An atomic takes an Array<U32>
+# (fadd an Array<F32>) and returns the array with the old value.
+
+@unsafe
+def Array.fork(-T: Type, +a: Array<T>) -> Array<T> & Array<T>:
+  (a, a)
+
+@unsafe
+def Array.join(-T: Type, a: Array<T>, b: Array<T>) -> Array<T>:
+  a
+
+law Array.atomic.add:
+  for  a: Array<U32>
+  for +i: U32
+  for +v: U32
+  Array<U32> & U32
+
+law Array.atomic.min:
+  for  a: Array<U32>
+  for +i: U32
+  for +v: U32
+  Array<U32> & U32
+
+law Array.atomic.max:
+  for  a: Array<U32>
+  for +i: U32
+  for +v: U32
+  Array<U32> & U32
+
+law Array.atomic.and:
+  for  a: Array<U32>
+  for +i: U32
+  for +v: U32
+  Array<U32> & U32
+
+law Array.atomic.or:
+  for  a: Array<U32>
+  for +i: U32
+  for +v: U32
+  Array<U32> & U32
+
+law Array.atomic.xor:
+  for  a: Array<U32>
+  for +i: U32
+  for +v: U32
+  Array<U32> & U32
+
+law Array.atomic.exch:
+  for  a: Array<U32>
+  for +i: U32
+  for +v: U32
+  Array<U32> & U32
+
+law Array.atomic.cas:
+  for  a: Array<U32>
+  for +i: U32
+  for +x: U32
+  for +v: U32
+  Array<U32> & U32
+
+law Array.atomic.fadd:
+  for  a: Array<F32>
+  for +i: U32
+  for +v: F32
+  Array<F32> & F32
+
+# An Array of depth d holds 2^d cells, each v: d is a depth, not a length
+# (14n holds 16384 cells, the first power of two >= 12288). Compiled, d plus
+# log2 of T's words per cell is at most 31, and a boxed v stops at depth 23.
+def Array.new(-T: Data, +d: Nat, +v: T) -> Array<T>:
+  match d:
+    case 0n:
+      ALeaf{v}
+    case 1n+p:
+      ANode{Array.new(T, p, v), Array.new(T, p, v)}
+
+def Array.set.fin(-T: Type, r: Array<T> & T) -> Array<T>:
+  (na, old) = r
+  na
+
+def Array.set(-T: Type, a: Array<T>, i: U32, v: T) -> Array<T>:
+  Array.set.fin(T, Array.swap(T, a, i, v))
+
+def Array.get.go(-T: Data, a: Array<T>, n: U32, +i: U32, z: Bool) -> Array<T> & T:
+  match a z:
+    case ALeaf{+x} _:
+      (ALeaf{x}, x)
+    case ANode{xs, ys} True{}:
+      +h = U32.shr(n)
+      Array.swap.lo(T, ys, Array.get.go(T, xs, h, i, U32.is_lt(i, U32.shr(h))))
+    case ANode{xs, ys} False{}:
+      +h = U32.shr(n)
+      +j = U32.sub(i, h)
+      Array.swap.hi(T, xs, Array.get.go(T, ys, h, j, U32.is_lt(j, U32.shr(h))))
+
+def Array.get.at(-T: Data, i: U32, an: Array<T> & U32) -> Array<T> & T:
+  (a, +n) = an
+  +j = U32.and(i, U32.sub(n, 1))
+  Array.get.go(T, a, n, j, U32.is_lt(j, U32.shr(n)))
+
+def Array.get(-T: Data, a: Array<T>, +i: U32) -> Array<T> & T:
+  Array.get.at(T, i, Array.size(T, a))
+
+# A read at an index the caller promises is below the block's capacity: it
+# skips the wrap mask. @unsafe, like Array.fork; only reads.
+@unsafe
+def Array.get_unchecked(-T: Data, a: Array<T>, +i: U32) -> Array<T> & T:
+  Array.get(T, a, i)
 
 # bendbis: an effect is its trace. IO.print(text) answers Print{text, r},
 # r what the rest of the program answers, so a main of type IO(Unit) is a
