@@ -17,4 +17,4 @@ cp "$root/PROOF.bend" "$root/Spec.bend" "$tmp/"
 mkdir -p "$tmp/impl" && cp "$root"/impl/*.bend "$tmp/impl/" && cp -r "$root/impl/proof" "$root/impl/lib" "$tmp/impl/"
 echo "laws proved: $proved"
 echo "laws in LAWS.bend: $(grep -c '^law ' "$root/LAWS.bend"), in the copy: $(grep -c '^law ' "$tmp/LAWS.bend")"
-cd "$tmp" && "$bend" PROOF.bend --verdict
+cd "$tmp" && "$root/impl/lim.sh" 600 "$bend" PROOF.bend --verdict
