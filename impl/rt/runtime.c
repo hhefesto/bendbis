@@ -5,8 +5,9 @@
 // a pointer to a node: a header (count, tag, fields) and its fields.
 // Nothing is collected: a value has one owner; a match frees the node it
 // opens; only a value used twice (+) is counted, atomically when there is
-// more than one thread. A parallel let forks: its second call becomes a
-// task another core may steal, and is joined after the first.
+// more than one thread. A parallel let forks: its later calls become
+// tasks another core may steal, and are joined after the first.
+// OUT --threads N | --cells | --gpu off|sim | --gpu-lanes N | --gpu-stats
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,12 +26,19 @@ typedef struct N { _Atomic uint32_t rc; uint16_t tag; uint16_t n; V f[]; } N;
 #define P(v) ((N*)(v))
 #define TAG(v) (ISI(v) ? (uint32_t)NUM(v) : (uint32_t)P(v)->tag)
 #define CLO 0xFFFF
+// a Nat is its number: its successor, its predecessor, a sum, a double; a U32 xor
+#define SUCC(a) ((a) + 2)
+#define PRED(a) ((a) - 2)
+#define NAT_ADD(a, b) ((a) + (b) - 1)
+#define NAT_DBL(a) (((a) << 1) - 1)
+#define U32_XOR(a, b) (((a) ^ (b)) | 1)
 #define likely(x) __builtin_expect(!!(x), 1)
 #define unlikely(x) __builtin_expect(!!(x), 0)
 
 static int rt_mt = 0;       // more than one thread
 static int rt_threads = 1;
 static int rt_cells = 0;
+static int rt_stats = 0;    // --gpu-stats: say, to stderr, what the GPU lane did
 
 // The heap: one per thread, free lists by size, a chunk to bump from.
 #define MAXN 64
@@ -265,6 +273,126 @@ static void* worker(void* arg) {
   return 0;
 }
 
+// The GPU lane
+// ------------
+// f!(xs), f a def of numbers only (Gpu.bend says which): the call is
+// expanded here, each parallel let's calls in turn, until g_lanes of them
+// are side by side; those are the tasks. A round's tasks are run
+// together on the GPU, one lane each, by the same def compiled for the
+// device (OUT.gpu.cu). A task with no answer yet answers BB_PEND, which
+// goes up at once; the expansion then starts again, until it meets no
+// task without an answer. An answer is kept by its task, the def and its
+// arguments: a def is a function, so the same task has the same answer.
+// (Two equal tasks of one round are both run.) One `!` at a time is on
+// the GPU: one started meanwhile, or inside it, runs on the CPU.
+#ifdef BB_GPU
+#include <time.h>
+extern int bb_gpu_init(void);
+extern const char* bb_gpu_name(void);
+extern int bb_gpu_run(uint32_t n, const uint32_t* fid, const V* args, V* res);
+extern void bb_gpu_sim(uint32_t n, const uint32_t* fid, const V* args, V* res);
+#define BB_PEND ((V)0)
+static int rt_gpu = 1;          // 0 off; 1 on, where there is a device; 2 sim: the device's code, on one core here
+static uint64_t g_lanes = 16384, g_width = 1;
+static _Atomic int g_busy = 0;
+// a round's tasks
+static uint32_t g_n = 0, g_cap = 0;
+static uint32_t* g_fid = 0; static V* g_args = 0; static V* g_res = 0;
+// the answers so far: a table by task, open, a power of two wide
+static uint32_t g_tcap = 0, g_tn = 0;
+static uint32_t* g_tfid = 0; static V* g_targs = 0; static V* g_tres = 0;   // g_tres[i] is BB_PEND where slot i is free
+static _Atomic uint64_t gs_cpu = 0;
+static uint64_t gs_bangs = 0, gs_rounds = 0, gs_tasks = 0, gs_most = 0, gs_fail = 0;
+static double gs_dev_ms = 0, gs_init_ms = 0;
+static V bb_x(uint32_t fid, V* a);
+static V bb_f(uint32_t fid, V* a);
+static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+static void* g_alloc(void* p, size_t n) { p = realloc(p, n); if (!p) { fprintf(stderr, "bendbis: out of memory\n"); exit(1); } return p; }
+static uint64_t g_hash(uint32_t fid, const V* a) {
+  uint64_t h = 0x9E3779B97F4A7C15ull ^ fid;
+  for (uint32_t k = 0; k < BB_MAXA; k++) { h ^= a[k]; h *= 0xFF51AFD7ED558CCDull; h ^= h >> 32; }
+  return h;
+}
+static int g_same(uint32_t i, uint32_t fid, const V* a) {
+  if (g_tfid[i] != fid) return 0;
+  for (uint32_t k = 0; k < BB_MAXA; k++) if (g_targs[(size_t)i * BB_MAXA + k] != a[k]) return 0;
+  return 1;
+}
+static void g_put(uint32_t fid, const V* a, V res);
+static void g_grow(void) {
+  uint32_t oc = g_tcap; uint32_t* of = g_tfid; V* oa = g_targs; V* orr = g_tres;
+  g_tcap = oc ? oc * 2 : 1u << 16; g_tn = 0;
+  g_tfid = (uint32_t*)g_alloc(0, (size_t)g_tcap * sizeof(uint32_t));
+  g_targs = (V*)g_alloc(0, (size_t)g_tcap * BB_MAXA * sizeof(V));
+  g_tres = (V*)g_alloc(0, (size_t)g_tcap * sizeof(V));
+  memset(g_tres, 0, (size_t)g_tcap * sizeof(V));
+  for (uint32_t i = 0; i < oc; i++) if (orr[i] != BB_PEND) g_put(of[i], oa + (size_t)i * BB_MAXA, orr[i]);
+  free(of); free(oa); free(orr);
+}
+static void g_put(uint32_t fid, const V* a, V res) {
+  if (2 * (g_tn + 1) > g_tcap) g_grow();
+  uint32_t i = (uint32_t)g_hash(fid, a) & (g_tcap - 1);
+  while (g_tres[i] != BB_PEND) { if (g_same(i, fid, a)) return; i = (i + 1) & (g_tcap - 1); }
+  g_tfid[i] = fid; g_tres[i] = res; g_tn++;
+  for (uint32_t k = 0; k < BB_MAXA; k++) g_targs[(size_t)i * BB_MAXA + k] = a[k];
+}
+// a task met by the expansion: its answer if it has one, else it is one of this round's
+static V bb_task(uint32_t fid, uint32_t n, V* a) {
+  V key[BB_MAXA];
+  for (uint32_t k = 0; k < BB_MAXA; k++) key[k] = k < n ? a[k] : IMM(0);
+  if (g_tcap) {
+    uint32_t i = (uint32_t)g_hash(fid, key) & (g_tcap - 1);
+    while (g_tres[i] != BB_PEND) { if (g_same(i, fid, key)) return g_tres[i]; i = (i + 1) & (g_tcap - 1); }
+  }
+  if (g_n >= g_cap) {
+    g_cap = g_cap ? g_cap * 2 : 1u << 15;
+    g_fid = (uint32_t*)g_alloc(g_fid, (size_t)g_cap * sizeof(uint32_t));
+    g_args = (V*)g_alloc(g_args, (size_t)g_cap * BB_MAXA * sizeof(V));
+    g_res = (V*)g_alloc(g_res, (size_t)g_cap * sizeof(V));
+  }
+  g_fid[g_n] = fid;
+  for (uint32_t k = 0; k < BB_MAXA; k++) g_args[(size_t)g_n * BB_MAXA + k] = key[k];
+  g_n++;
+  return BB_PEND;
+}
+static V rt_bang(uint32_t fid, uint32_t n, V* a) {
+  int mode = rt_gpu, z = 0;
+  (void)n;
+  if (mode && !atomic_compare_exchange_strong(&g_busy, &z, 1)) mode = 0;
+  if (mode == 1) {
+    double t0 = now_ms(); int ok = bb_gpu_init(); gs_init_ms += now_ms() - t0;
+    if (!ok) { mode = 0; atomic_store(&g_busy, 0); }
+  }
+  if (!mode) { atomic_fetch_add(&gs_cpu, 1); return bb_f(fid, a); }
+  gs_bangs++;
+  if (g_tcap) { memset(g_tres, 0, (size_t)g_tcap * sizeof(V)); g_tn = 0; }
+  V r;
+  for (;;) {
+    g_n = 0; g_width = 1;
+    r = bb_x(fid, a);
+    if (r != BB_PEND) break;
+    if (!g_n) { r = bb_f(fid, a); break; }
+    double t0 = now_ms();
+    if (mode == 2) bb_gpu_sim(g_n, g_fid, g_args, g_res);
+    else if (bb_gpu_run(g_n, g_fid, g_args, g_res)) {
+      gs_fail++;                // the device did not run them: here, then
+      for (uint32_t i = 0; i < g_n; i++) g_res[i] = bb_f(g_fid[i], g_args + (size_t)i * BB_MAXA);
+    }
+    gs_dev_ms += now_ms() - t0;
+    gs_rounds++; gs_tasks += g_n; if (g_n > gs_most) gs_most = g_n;
+    for (uint32_t i = 0; i < g_n; i++) g_put(g_fid[i], g_args + (size_t)i * BB_MAXA, g_res[i]);
+  }
+  atomic_store(&g_busy, 0);
+  return r;
+}
+static void rt_gpu_report(void) {
+  const char* what = rt_gpu == 0 ? "off" : rt_gpu == 2 ? "sim (the device's code, on one core here)" : gs_bangs ? bb_gpu_name() : "none";
+  fprintf(stderr, "gpu: %s; ! calls on it %llu, on the CPU %llu; rounds %llu, tasks %llu, most in a round %llu, rounds the device failed %llu; device %.3f ms, its start %.3f ms\n",
+    what, (unsigned long long)gs_bangs, (unsigned long long)atomic_load(&gs_cpu), (unsigned long long)gs_rounds, (unsigned long long)gs_tasks,
+    (unsigned long long)gs_most, (unsigned long long)gs_fail, gs_dev_ms, gs_init_ms);
+}
+#endif
+
 // The program
 // -----------
 static V rt_main(void);            // the compiled main, its answer handled
@@ -276,7 +404,19 @@ static void rt_args(int argc, char** argv) {
   rt_threads = n > 0 ? (int)n : 1;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--threads") && i + 1 < argc) rt_threads = atoi(argv[++i]);
-    else if (!strcmp(argv[i], "--gpu") && i + 1 < argc) i++;       // no GPU lane in this build: ! runs on the CPU
+    else if (!strcmp(argv[i], "--gpu") && i + 1 < argc) {            // off: ! on the CPU; sim: the device's code, on one core here
+      i++;
+#ifdef BB_GPU
+      rt_gpu = !strcmp(argv[i], "off") ? 0 : !strcmp(argv[i], "sim") ? 2 : 1;
+#endif
+    }
+    else if (!strcmp(argv[i], "--gpu-lanes") && i + 1 < argc) {      // how many tasks side by side a ! is expanded to
+      i++;
+#ifdef BB_GPU
+      g_lanes = strtoull(argv[i], 0, 10);
+#endif
+    }
+    else if (!strcmp(argv[i], "--gpu-stats")) rt_stats = 1;
     else if (!strcmp(argv[i], "--cells")) rt_cells = 1;
   }
   if (rt_threads < 1) rt_threads = 1;
@@ -300,6 +440,13 @@ int main(int argc, char** argv) {
 
 
     fprintf(stderr, "cells: taken %llu, freed %llu\n", (unsigned long long)atomic_load(&rt_taken), (unsigned long long)atomic_load(&rt_freed));
+  }
+  if (rt_stats) {
+#ifdef BB_GPU
+    rt_gpu_report();
+#else
+    fprintf(stderr, "gpu: this program has no ! call the GPU lane takes; all of it ran on the CPU\n");
+#endif
   }
   return rt_code;
 }

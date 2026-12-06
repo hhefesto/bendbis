@@ -10,6 +10,7 @@ import ./Map.bend as M
 import ./Compile.bend as K
 import ./Term.bend as R
 import ./Lower.bend as L
+import ./Gpu.bend as G
 
 # The command: bendbis FILE.bend [--check-only | -o OUT], bendbis lower FILE.bend.
 # It reads the file and what it imports, makes their book, checks it, and
@@ -321,11 +322,64 @@ def cc(+out: String) -> IO(Unit):
     r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("clang", ["-O2", "-w", "-o", out, out ++ ".c", "-lpthread"], "", 100000000, 600000))
     cc.fin(r)
 
-def build(+bk: S.Book, dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String, home: String) -> IO(Unit):
+# The device's file is there: nvcc builds both, where there is one; else
+# clang builds the device's file for the CPU (no device in the binary:
+# `!` runs on the CPU, and --gpu sim runs the device's code here).
+def ccs(+out: String) -> IO(Unit):
+  do IO<Unit>:
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("clang", ["-O2", "-w", "-o", out, out ++ ".c", "-lpthread", "-x", "c", out ++ ".gpu.cu"], "", 100000000, 600000))
+    cc.fin(r)
+
+def ccg.end(r: Result<&1, &1, U32 & String, U32 & (String & String)>, out: String) -> IO(Unit):
+  match r:
+    case Done{x}:
+      cc.fin(x)
+    case Fail{e}:
+      ccs(out)
+
+def ccg(+out: String) -> IO(Unit):
+  IO.bind(Result<&1, &1, U32 & String, U32 & (String & String)>, Unit,
+    Process.run("nvcc", ["-O2", "-w", "-o", out, out ++ ".c", out ++ ".gpu.cu", "-lpthread"], "", 100000000, 600000),
+    r => ccg.end(r, out))
+
+def names(ks: List<&2, Nat>, +dn: List<&2, String>) -> String:
+  match ks:
+    case Nil{}:
+      ""
+    case Con{k, r}:
+      " " ++ E.strip(G.nm(dn, k)) ++ names(r, dn)
+
+# say which defs called with a `!` the GPU lane does not take
+def note(cpu: List<&2, Nat>, dn: List<&2, String>) -> IO(Unit):
+  match cpu:
+    case Nil{}:
+      IO.pure(Unit, Unit{})
+    case Con{k, r}:
+      IO.print_err("bendbis: these ! calls run on the CPU, their defs are not of numbers only:" ++ names(Con{k, r}, dn))
+
+def build3(nogpu: Bool, gpu: String, +out: String) -> IO(Unit):
+  match nogpu:
+    case True{}:
+      cc(out)
+    case False{}:
+      do IO<Unit>:
+        put(out ++ ".gpu.cu", gpu)
+        ccg(out)
+
+def build2(p: G.Plan, rt: String, +bk: S.Book, +dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String) -> IO(Unit):
+  match p:
+    case G.Plan{devs, pre, extra, +gpu, cpu}:
+      do IO<Unit>:
+        note(cpu, dn)
+        put(out ++ ".c", K.program(rt, bk, dn, g, k, is.io(V.eval(V.bt.of(bk), Nil{}, def.ty(List.get(&2, S.Def, bk, k))), k.of(g, "IO")), devs, pre, extra))
+        build3(String.is_empty(gpu), gpu, out)
+
+def build(+bk: S.Book, +dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String, +home: String) -> IO(Unit):
   do IO<Unit>:
     rt : String <- cat(home ++ "/rt/runtime.c")
-    put(out ++ ".c", K.program(rt, bk, dn, g, k, is.io(V.eval(V.bt.of(bk), Nil{}, def.ty(List.get(&2, S.Def, bk, k))), k.of(g, "IO"))))
-    cc(out)
+    gh : String <- cat(home ++ "/rt/gpu_head.cu")
+    gt : String <- cat(home ++ "/rt/gpu_tail.cu")
+    build2(G.plan(bk, dn, g, k, gh, gt), rt, bk, dn, g, k, out)
 
 # What is asked: mode 1 run, 2 check only, 3 build out.
 type Ask is Data:

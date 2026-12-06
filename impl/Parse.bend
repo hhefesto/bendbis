@@ -571,7 +571,7 @@ def fm.mk(f: Nat, +xs: List<&2, TT>, +n: Nat, +lo: Nat) -> Fm:
     case 10n:
       Fm{10n, "", 0n, tok(at(xs, lo)), take(xs, lo), drop(xs, 1n+lo), Nil{}}
     case 11n:
-      fm0(11n, "", 0n, fm.init(xs, n), gi(at(xs, Nat.sub(n, 1n))), Nil{})
+      fm0(11n, "", Bool.pick(Nat, eq(ca(xs, Nat.sub(n, 2n)), 33n), 1n, 0n), fm.init(xs, n), gi(at(xs, Nat.sub(n, 1n))), Nil{})
     case 12n:
       fm0(12n, nm(at(xs, 0n)), 0n, gi(at(xs, 1n)), Nil{}, Nil{})
     case 13n:
@@ -894,6 +894,16 @@ def bindx(m: String, +es: List<&2, A.Ex>, ta: A.Ex, v: A.Ex, lam: A.Ex) -> A.Ex:
 def purex(m: String, es: List<&2, A.Ex>, e: A.Ex) -> A.Ex:
   A.EApp{A.EVar{m ++ ".pure"}, List.append(&2, A.Ex, es, [e])}
 
+# f!(x), a call for the GPU, is the call under an erased let of the
+# label 3n: `-! = &3; f(x)`. The mark is dead, so the call means what it
+# meant; the compiler reads it.
+def bang(n: Nat, e: A.Ex) -> A.Ex:
+  match n:
+    case 0n:
+      e
+    case m:
+      A.ELet{0n, "!", A.EQua{3n}, e}
+
 # Statements
 # ----------
 
@@ -1066,7 +1076,7 @@ def px(+fuel: Nat, op: PO) -> PR:
         case 10n:
           RE{bin(t, ty, r.e(px(f, pe(ity(t, ty), a))), r.e(px(f, pe(ity(t, ty), b))))}
         case 11n:
-          RE{A.EApp{r.e(px(f, pe("", a))), r.l(px(f, PA{commas(b)}))}}
+          RE{bang(n, A.EApp{r.e(px(f, pe("", a))), r.l(px(f, PA{commas(b)}))})}
         case 12n:
           RE{A.ECtr{s, r.l(px(f, PA{commas(a)}))}}
         case 13n:
