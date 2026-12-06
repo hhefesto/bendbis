@@ -101,7 +101,10 @@ for p in $progs; do
   pf="$(cat "$p.flags" 2>/dev/null)"    # P.flags: what this program's GPU lane is run with (fewer lanes, for a small tree)
   s1="$(first "./$p" --gpu off --threads 1)"; a1="$(same "$(cat "$p.out")" "$want")"; t1="$(more "$s1" "./$p" --gpu off --threads 1)"
   sa="$(first "./$p" --gpu off $tf)"; aa="$(same "$(cat "$p.out")" "$want")"; ta="$(more "$sa" "./$p" --gpu off $tf)"
-  ss="$(first "./$p" --gpu sim)"; as="$(same "$(cat "$p.out")" "$want")"; ts="$(more "$ss" "./$p" --gpu sim)"
+  # the device's code on one core is not run where one core already took over 30 s
+  if awk -v s="$s1" 'BEGIN { exit !(s > 30) }'; then as="not run"; ts="-"; else
+    ss="$(first "./$p" --gpu sim)"; as="$(same "$(cat "$p.out")" "$want")"; ts="$(more "$ss" "./$p" --gpu sim)"
+  fi
   sg="$(first "./$p" $gflags $pf $tf --gpu-stats)"; ag="$(same "$(cat "$p.out")" "$want")"; cp "$p.err" "$p.gerr"
   if ongpu "$p.gerr"; then
     s="$(stat "$p.gerr")"

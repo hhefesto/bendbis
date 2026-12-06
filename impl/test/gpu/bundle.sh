@@ -17,6 +17,13 @@ bend="${BEND:-$(cd "$root" && nix build .#bend --no-link --print-out-paths 2>/de
 bb="$here/../../bin/bendbis"
 lim="$here/../../lim.sh"
 export BENDBIS_TIME=300
+# BUNDLE_REUSE=1: keep what DIR already has of the programs, and only take box.sh again
+if [ "${BUNDLE_REUSE:-}" = 1 ] && [ -f "$out/tree_8.one" ]; then
+  cp "$here/box.sh" "$out/box.sh"
+  ( cd "$out" && tar czf bundle.tgz box.sh *.bend *.c *.gpu.cu *.one *.up *.calc *.flags )
+  echo "bundle: $out/bundle.tgz, $(du -k "$out/bundle.tgz" | cut -f1) KB, $(tar tzf "$out/bundle.tgz" | wc -l) files (programs kept, box.sh taken again)"
+  exit 0
+fi
 # name, source, what main calls, what it calls at that size
 sizes="
 tree_8 tree tree!(16n tree!(8n
