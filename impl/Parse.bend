@@ -1270,10 +1270,72 @@ def def.name(+s: String) -> String:
 def def.q(+s: String) -> Bool:
   U32.is_eq(L.hd(String.drop(s, Nat.sub(String.length(s), 1n))), 63)
 
+# An import, as upstream reads its line (bend2/bend.ts, book_load). With
+# no name after it, it is Base (or F64, bendbis's own: lib/F64.bend).
+# With one, its path ends in .bend and, before that and after one "./"
+# at its head, is "/" or any number of "../" and then plain names with
+# a "/" between them: a name starts with a letter or _ and goes on with
+# letters, digits, _ and -. So no name has a dot, a path has no ".."
+# past its head, and no name starts with a digit. (Upstream also
+# refuses a path that a link resolves to names that are not plain: the
+# file's real path is not read here.)
+
+# what a character is in a path: 1n '/', 2n a letter or _, 3n a digit or -, 0n another (the end too)
+def imp.cls(+x: U32) -> Nat:
+  pk(U32.is_eq(x, 47), 1n, pk(L.is.alpha(x), 2n, pk(Bool.or(L.is.digit(x), U32.is_eq(x, 45)), 3n, 0n)))
+
+# s is plain names with a '/' between them. st: 0n a name starts here,
+# 1n one is being read; c: what s's head is
+def imp.plain(s: String, st: Nat, c: Nat) -> Bool:
+  match s st c:
+    case SNil{} 1n+p k:
+      True{}
+    case SCon{h, +t} 0n 2n:
+      imp.plain(t, 1n, imp.cls(L.hd(t)))
+    case SCon{h, +t} 1n+p 1n:
+      imp.plain(t, 0n, imp.cls(L.hd(t)))
+    case SCon{h, +t} 1n+p 2n:
+      imp.plain(t, 1n, imp.cls(L.hd(t)))
+    case SCon{h, +t} 1n+p 3n:
+      imp.plain(t, 1n, imp.cls(L.hd(t)))
+    case r a b:
+      False{}
+
+def imp.names(+s: String) -> Bool:
+  imp.plain(s, 0n, imp.cls(L.hd(s)))
+
+# any number of "../", then names (n: no more of them than s is long)
+def imp.ups(n: Nat, +s: String) -> Bool:
+  match n:
+    case 0n:
+      False{}
+    case 1n+p:
+      Bool.pick(Bool, String.starts_with(s, "../"), imp.ups(p, String.drop(s, 3n)), imp.names(s))
+
+def imp.body(+s: String) -> Bool:
+  Bool.pick(Bool, String.starts_with(s, "/"), imp.names(String.drop(s, 1n)), imp.ups(String.length(s), s))
+
+def imp.head(+s: String) -> Bool:
+  imp.body(Bool.pick(String, String.starts_with(s, "./"), String.drop(s, 2n), s))
+
+def imp.ok(+p: String) -> Bool:
+  +n = Nat.sub(String.length(p), 5n)
+  Bool.and(String.eq(String.drop(p, n), ".bend"), imp.head(String.take(p, n)))
+
+def imp.dec(ok: Bool, p: String, as: String) -> A.Decl:
+  match ok:
+    case True{}:
+      A.DImp{p, as}
+    case False{}:
+      A.DErr{"not an import upstream reads: 'import Base', or 'import <path>.bend as <Name>', the path of plain names (each starts with a letter or _, then letters, digits, _ and -)"}
+
+def imp.mk(+p: String, +as: String) -> A.Decl:
+  imp.dec(Bool.pick(Bool, String.is_empty(as), Bool.or(String.eq(p, "Base"), String.eq(p, "F64")), imp.ok(p)), p, as)
+
 def decl.mk(k: Nat, +f: Nat, uns: Bool, +xs: List<&2, TT>, +blk: List<&2, TT>, +n: Nat) -> A.Decl:
   match k:
     case 1n:
-      A.DImp{nm(at(xs, 0n)), Bool.pick(String, eq(n, 3n), nm(at(xs, 2n)), "")}
+      imp.mk(nm(at(xs, 0n)), Bool.pick(String, eq(n, 3n), nm(at(xs, 2n)), ""))
     case 2n:
       A.DTyp{nm(at(xs, 1n)), pars(f, commas(gi(at(xs, 2n)))), ex(f, slice(xs, 4n, Nat.sub(n, 1n))), ctors(f, lines(blk))}
     case 3n:

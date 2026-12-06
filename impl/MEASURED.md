@@ -23,7 +23,7 @@ Commands (from the root of the branch, `clang` on `PATH`, e.g. inside
 memory cap and a time limit), which costs about 15 ms a run:
 
     impl/build.sh                 # builds impl/bin/bendbis
-    impl/test/run.sh              # Same as Bend, 24 cases
+    impl/test/run.sh              # Same as Bend, 32 cases
     impl/test/measure.sh          # checking, building, cells (best wall time of 5)
     impl/test/lanes.sh OUT.tsv    # the CPU lanes here against upstream's, 17 programs
     impl/test/f32.sh              # F32 and arrays: upstream's bytes, 7 programs
@@ -80,11 +80,13 @@ too), `two` (several `!`, one on a def of lists); `impl/test/calc/`
 
 ## Each measured law
 
-**Same as Bend.** `impl/test/run.sh`: of 24 cases, 24 agree: 13 give
-upstream's answer byte for byte, 11 are refused by both (a type error, an
+**Same as Bend.** `impl/test/run.sh`: of 32 cases, 32 agree: 14 give
+upstream's answer byte for byte, 18 are refused by both (a type error, an
 unknown name, a hole, a number with no type, a match out of order or
 after a let, a helper calling an unfilled law, a recursion that does not
-shrink, a plain variable used twice). Refusals agree only in their first
+shrink, a plain variable used twice; an import whose path has a name
+that is not plain, goes up past its head, does not end in `.bend`, has
+no name after it, or names no file). Refusals agree only in their first
 line (`SOME PROOFS FAIL`); the rest of the message differs. A lowered
 program: one case (`impl/test/f64.bend`): `bendbis lower` of it is
 accepted by upstream and answers there what the original answers here.

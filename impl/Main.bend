@@ -65,6 +65,22 @@ def dir(p: String) -> String:
 def join(d: String, +rel: String) -> String:
   Bool.pick(String, String.starts_with(rel, "/"), norm(rel), norm(d ++ "/" ++ rel))
 
+# A file of the program, read: where there is none (or it cannot be
+# opened), a text that is no declaration, so that the program is refused
+# as one whose file could not be read, where upstream says "no such
+# file" and refuses (the reason said is not upstream's).
+def cat.open(r: Result<&1, &1, U32 & String, File>) -> IO(String):
+  match r:
+    case Done{f}:
+      do IO<String>:
+        r2 : File & Result<&1, &1, U32 & String, String> <- File.read(f, 1000000000)
+        cat.fin(r2)
+    case Fail{e}:
+      IO.pure(String, ")")
+
+def cat.soft(path: String) -> IO(String):
+  IO.bind(Result<&1, &1, U32 & String, File>, String, File.open(path, "r"), r => cat.open(r))
+
 # Modules
 # -------
 
@@ -167,7 +183,7 @@ def load(+fuel: Nat, op: LO, +home: String) -> IO(LS):
     case 1n+f LG{True{}, path, hint, st}:
       IO.pure(LS, st)
     case 1n+f LG{False{}, path, hint, st}:
-      IO.bind(String, LS, cat(path), text => load(f, lp(path, hint, P.parse(text), st, home), home))
+      IO.bind(String, LS, cat.soft(path), text => load(f, lp(path, hint, P.parse(text), st, home), home))
     case 1n+f LP{pre, ds, all, Nil{}, st}:
       IO.pure(LS, ls.add(st, pre, ds, all))
     case 1n+f LP{pre, ds, all, Con{Imp{ip, ia}, r}, st}:

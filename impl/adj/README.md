@@ -83,24 +83,24 @@ in its own copy of the tree, all at once: 5 of 5 refused, 2 s.
 
 ## What is measured (`impl/test/adj.sh`)
 
-`nix develop -c bash impl/test/adj.sh`, every file at once: 77 rows agree,
+`nix develop -c bash impl/test/adj.sh`, every file at once: 89 rows agree,
 0 differ, 10 s (2026-12-06, olimpo, bend 2.0.40).
 
-- 6 programs with the addition (`impl/test/adj/`: 4 accepted, 2
+- 7 programs with the addition (`impl/test/adj/`: 4 accepted, 3
   refused). For each: upstream refuses the program itself; upstream on
   its lowering says what bendbis says on it (G's square: both refuse, or
   the same answer; a refusal's reason is not compared); bendbis on the
   lowering says what upstream says (F's square there); lowering twice is
   lowering once, byte for byte; and for the 4 accepted, the binary
   bendbis builds prints upstream's answer on one core and on every core.
-- 44 upstream programs (`cases/`, `bench/`, `calc/`, `ana/`, `f32/`):
+- 52 upstream programs (`cases/`, `bench/`, `calc/`, `ana/`, `f32/`):
   lowering leaves each as it is, byte for byte (the unit).
 - `core.bend`'s output is `core.want` (limit 1 above).
 - Mutants: `ADJ_MUT=neg` (the definition's `neg` flips no bit) 12 rows
   differ; `ADJ_MUT=lt` (`is_lt` compares the other way round) 9 differ.
 
 F's square on upstream programs at large is the judge's: `impl/test/run.sh`
-(24 cases agree) and 567 of upstream's tests the build had not seen, run
+(32 cases agree) and 567 of upstream's tests the build had not seen, run
 2026-12-06 at `706112d`, before the sighted commits, and not since: 337
 agree; bendbis refuses 205 that upstream accepts, accepts 11 it refuses
 and answers 7 differently. So F is not yet the inclusion the model takes
@@ -108,16 +108,41 @@ it to be.
 
 ## Found on the way
 
-- **An import path upstream refuses and bendbis accepts.** Upstream wants
-  "an import path of plain names (each starts with a letter or _, then
-  letters, digits, _ and -)": `import /tmp/nix-shell.kVdqh6/x/F64.bend as
-  F64` is refused by upstream and taken by bendbis. One more program on
-  which F's square fails. Not fixed.
+- **An import path upstream refuses and bendbis accepted: now refused,
+  on its spelling.** Upstream wants "an import path of plain names
+  (each starts with a letter or _, then letters, digits, _ and -)":
+  `import /tmp/nix-shell.kVdqh6/x/F64.bend as F64` was refused by
+  upstream and taken by bendbis. Upstream's rule (`bend2/bend.ts`,
+  `book_load`): the path ends in `.bend` and, after one `./` at its
+  head, is `/` or any number of `../` and then plain names; and an
+  import has a name after it unless it is `Base`. Bendbis's reader now
+  has the same (`Parse.bend`, `imp.ok`; `import F64` is its own), and
+  refuses, as upstream does, an import of a file that is not there (it
+  stopped with the system's error). 8 cases in `impl/test/cases/`
+  (`no_imp_*`, `ok_imp`) and `adj/no_path.bend`; before the change
+  bendbis answered `1` on five of the seven refused ones and stopped,
+  with the system's error, on the other two. Not the same yet: upstream reads the file's real path
+  and refuses one that a link takes to names that are not plain;
+  bendbis does not read the real path (a link `lnk` to `d.x`, `import
+  ./lnk/a.bend as A`: upstream refuses, bendbis answers).
 - **G's output depends on where bendbis is.** `bendbis lower` writes the
   absolute path of `impl/lib/F64.bend`. Where a directory above it has a
-  dot in its name (the nix store, a temporary directory under `nix
-  develop`), upstream refuses the lowered file for the reason above.
-  `adj.sh` keeps its files under `/tmp/adjXXXXXX` for that. Not fixed.
+  dot in its name, or one that starts with a digit (the nix store, a
+  temporary directory under `nix develop`), upstream refuses the lowered
+  file for the reason above, and now bendbis does too. `adj.sh` keeps
+  its files under `/tmp/adjXXXXXX` for that. Not fixed: it is a change
+  of what G is, so of `lower_same`, `lower_idem` and `lower_plain`
+  (`LAWS.bend`), and the user's to choose. The ways seen:
+  1. `lower` takes the import's spelling from who calls it (a flag,
+     `--lib PATH`; as now without it), and `bendbis lib` prints
+     `F64.bend` to put beside the lowered file. G becomes a function of
+     the file and a path; the three laws keep their shape.
+  2. `lower` writes the definitions it needs into the file (their names
+     are already `F64.x`) and no import: the lowered file is whole and
+     runs anywhere. The laws change: G's text is no longer the file's
+     with one line replaced, and lowering twice must not add them twice.
+  3. A path relative to the file lowered. It helps only where no name
+     that is not plain lies between the two (not the nix store).
 
 ## Not done
 

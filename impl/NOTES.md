@@ -510,7 +510,7 @@ and the lowering G between them, and cata's levels (functor, squares of
 meaning, the way back, adjunction), 38 laws in `impl/adj/LAWS.bend`, each
 proved (`bash impl/adj/check.sh`: 9 modules, `--verdict`, all at once, 59
 s; `bash impl/adj/mutants.sh`: 5 of 5 mutants refused). Measured at the two
-commands by `impl/test/adj.sh` (77 rows agree; `ADJ_MUT=neg` 12 differ,
+commands by `impl/test/adj.sh` (89 rows agree; `ADJ_MUT=neg` 12 differ,
 `ADJ_MUT=lt` 9). `impl/adj/README.md` says what the proofs do not say:
 above all that the model's meaning, `B.core`, has no book for a program
 that uses F64 (it is for one self-contained file), and that G's square is
