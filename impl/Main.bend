@@ -7,6 +7,7 @@ import ./Eval.bend as V
 import ./Check.bend as C
 import ./Show.bend as W
 import ./Map.bend as M
+import ./Compile.bend as K
 
 # The command: bendbis FILE.bend [--check-only | -o OUT], bendbis lower FILE.bend.
 # It reads the file and what it imports, makes their book, checks it, and
@@ -181,15 +182,6 @@ def fails(rs: List<&2, C.DR>, ns: List<&2, String>) -> List<&2, String>:
     case a b:
       Nil{}
 
-# the book with the quantities the checker set
-def fixed(rs: List<&2, C.DR>, ds: List<&2, S.Def>) -> List<&2, S.Def>:
-  match rs ds:
-    case Con{C.DOk{e}, rr} Con{d, dr}:
-      Con{e, fixed(rr, dr)}
-    case Con{C.DNo{m}, rr} Con{d, dr}:
-      Con{d, fixed(rr, dr)}
-    case a b:
-      Nil{}
 
 def errs(ds: List<&2, A.Decl>) -> Nat:
   match ds:
@@ -293,42 +285,90 @@ def fail(+fs: List<&2, String>, +todo: Nat, +perr: Nat) -> IO(Unit):
       ++ Bool.pick(String, List.is_empty(&2, String, fs), "", "\nError: these defs do not check:" ++ lines(fs)))
     IO.exit(1)
 
-# mode: 1 run, 2 check only
-def done(ok: Bool, mode: Nat, fs: List<&2, String>, todo: Nat, perr: Nat, +bk: S.Book, +g: E.Glo) -> IO(Unit):
-  match ok mode:
-    case False{} m:
+# Building
+# --------
+
+def put.fin(r: File & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
+  (f, res) = r
+  do IO<Unit>:
+    File.close(f)
+    IO.pass(Unit, res)
+
+def put(path: String, data: String) -> IO(Unit):
+  do IO<Unit>:
+    f : File <- IO.try(File, File.open(path, "w"))
+    r : File & Result<&1, &1, U32 & String, Unit> <- File.write(f, data)
+    put.fin(r)
+
+def cc.end(ok: Bool, err: String) -> IO(Unit):
+  match ok:
+    case True{}:
+      IO.pure(Unit, Unit{})
+    case False{}:
+      do IO<Unit>:
+        IO.print_err(err)
+        IO.exit(1)
+
+def cc.fin(r: U32 & (String & String)) -> IO(Unit):
+  (st, oe) = r
+  (o, e) = oe
+  cc.end(U32.is_eq(st, 0), e)
+
+# clang builds the C the compiler wrote
+def cc(+out: String) -> IO(Unit):
+  do IO<Unit>:
+    r : U32 & (String & String) <- IO.try(U32 & (String & String), Process.run("clang", ["-O2", "-w", "-o", out, out ++ ".c", "-lpthread"], "", 100000000, 600000))
+    cc.fin(r)
+
+def build(+bk: S.Book, dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String, home: String) -> IO(Unit):
+  do IO<Unit>:
+    rt : String <- cat(home ++ "/rt/runtime.c")
+    put(out ++ ".c", K.program(rt, bk, dn, g, k, is.io(V.eval(V.bt.of(bk), Nil{}, def.ty(List.get(&2, S.Def, bk, k))), k.of(g, "IO"))))
+    cc(out)
+
+# What is asked: mode 1 run, 2 check only, 3 build out.
+type Ask is Data:
+  Ask{+mode: Nat, +out: String, +home: String}
+
+def done(ok: Bool, a: Ask, fs: List<&2, String>, todo: Nat, perr: Nat, +bk: S.Book, dn: List<&2, String>, +g: E.Glo) -> IO(Unit):
+  match ok a:
+    case False{} b:
       fail(fs, todo, perr)
-    case True{} 2n:
+    case True{} Ask{2n, out, home}:
       IO.print("ALL PROOFS CHECK")
-    case True{} m:
+    case True{} Ask{3n, out, home}:
+      build(bk, dn, g, k.of(g, "main"), out, home)
+    case True{} Ask{m, out, home}:
       run.if(Nat.is_lt(k.of(g, "main"), 900000n), V.bt.of(bk), k.of(g, "main"), g)
 
-def go3(mode: Nat, +fs: List<&2, String>, +todo: Nat, +perr: Nat, bk: S.Book, g: E.Glo) -> IO(Unit):
-  done(Bool.and(List.is_empty(&2, String, fs), Bool.and(Nat.is_eq(todo, 0n), Nat.is_eq(perr, 0n))), mode, fs, todo, perr, bk, g)
+def go3(a: Ask, +fs: List<&2, String>, +todo: Nat, +perr: Nat, bk: S.Book, dn: List<&2, String>, g: E.Glo) -> IO(Unit):
+  done(Bool.and(List.is_empty(&2, String, fs), Bool.and(Nat.is_eq(todo, 0n), Nat.is_eq(perr, 0n))), a, fs, todo, perr, bk, dn, g)
 
-def go2(mode: Nat, o: E.Out, +rs: List<&2, C.DR>, perr: Nat) -> IO(Unit):
+def go2(a: Ask, o: E.Out, +rs: List<&2, C.DR>, perr: Nat) -> IO(Unit):
   match o:
-    case E.Out{bk, dn, g, todo}:
-      go3(mode, fails(rs, dn), todo, perr, fixed(rs, bk), g)
+    case E.Out{bk, +dn, g, todo}:
+      go3(a, fails(rs, dn), todo, perr, C.fixed(rs, bk), dn, g)
 
 def out.bk(o: E.Out) -> S.Book:
   match o:
     case E.Out{bk, dn, g, todo}:
       bk
 
-def go1(mode: Nat, +o: E.Out, perr: Nat) -> IO(Unit):
-  go2(mode, o, C.book(out.bk(o)), perr)
+def go1(a: Ask, +o: E.Out, perr: Nat) -> IO(Unit):
+  go2(a, o, C.book(out.bk(o)), perr)
 
-def go(mode: Nat, base: String, st: LS) -> IO(Unit):
+def go(a: Ask, base: String, st: LS) -> IO(Unit):
   match st:
     case LS{+mods, seen}:
-      go1(mode, E.elab(Con{E.Mod{E.FX{"", Nil{}, True{}}, P.parse(base)}, List.reverse(&2, E.Mod, mods)}), mods.errs(mods))
+      go1(a, E.elab(Con{E.Mod{E.FX{"", Nil{}, True{}}, P.parse(base)}, List.reverse(&2, E.Mod, mods)}), mods.errs(mods))
 
-def start(mode: Nat, file: String, +home: String) -> IO(Unit):
-  do IO<Unit>:
-    base : String <- cat(home ++ "/lib/Base.bend")
-    st : LS <- load(100n, LF{norm(file), "", LS{Nil{}, Nil{}}}, home)
-    go(mode, base, st)
+def start(a: Ask, file: String) -> IO(Unit):
+  match a:
+    case Ask{mode, out, +home}:
+      do IO<Unit>:
+        base : String <- cat(home ++ "/lib/Base.bend")
+        st : LS <- load(100n, LF{norm(file), "", LS{Nil{}, Nil{}}}, home)
+        go(Ask{mode, out, home}, base, st)
 
 # The command line
 # ----------------
@@ -343,12 +383,28 @@ def home.of(r: Result<&1, &1, U32 & String, String>, prog: String) -> String:
     case Fail{e}:
       dir(prog) ++ "/.."
 
+def cmd2(check: Bool, file: String, home: String) -> IO(Unit):
+  match check:
+    case True{}:
+      start(Ask{2n, "", home}, file)
+    case False{}:
+      usage()
+
+def cmd3(o: Bool, file: String, out: String, home: String) -> IO(Unit):
+  match o:
+    case True{}:
+      start(Ask{3n, out, home}, file)
+    case False{}:
+      usage()
+
 def cmd(args: List<String>, home: String) -> IO(Unit):
   match args:
     case Con{file, Nil{}}:
-      start(1n, file, home)
+      start(Ask{1n, "", home}, file)
     case Con{file, Con{flag, Nil{}}}:
-      start(Bool.pick(Nat, String.eq(flag, "--check-only"), 2n, 0n), file, home)
+      cmd2(String.eq(flag, "--check-only"), file, home)
+    case Con{file, Con{flag, Con{out, Nil{}}}}:
+      cmd3(String.eq(flag, "-o"), file, out, home)
     case o:
       usage()
 
