@@ -1,192 +1,220 @@
-# bendbis
+# Bend, from its laws
 
-Bend implemented in Bend: a port of upstream Bend's `bend2/bend.ts` (and,
-later, `bend2/comp.ts` and `bend2/main.ts`) from TypeScript to Bend, checked
-against upstream `bend` as the oracle, and built to be a good fit for ana.
-`DESIGN.md` has the architecture, the milestones, their gates and what ana
-needs.
+Bend is a fast, dependently typed, affine lambda calculus. This branch
+holds the laws that say so, in Bend 2, and an implementation of Bend built
+from them and from nothing else: bendbis, Bend in Bend.
 
-bendbis is a derivative work of Bend (bendlang/bend, Copyright 2026
-HigherOrderCO), under the Apache License 2.0: see `LICENSE` and `NOTICE`.
+- `Spec.bend`: the words the laws use. The calculus (nineteen term forms),
+  what terms compute to, which have which types, how they run on one lane
+  and on many, and what a run costs.
+- `LAWS.bend`: the laws, over the Spec's words and the implementation's
+  names.
+- `impl/`: the implementation. `PROOF.bend`, beside the laws: its proofs.
+- `flake.nix`: the Bend the laws are checked with (`nix build .#bend`;
+  `nix develop` puts `bend` on the path, with the kernel `--verdict` needs).
 
-## How good is it
+`Spec.bend`, `LAWS.bend`, `flake.nix`, `nix/` and this file are the
+human's. Nothing else may change them.
 
-Measured 2026-11-21 on the code of commit `daa5541` (unchanged since), on
-one machine: an 11th Gen Intel Core i7-1160G7 laptop (4 cores, 8 threads,
-15 GB), against upstream Bend at `0e2f38f7` (bendlang/bend, run from its
-sources by bun 1.4.2) and, for ana's files, Bend 2.0.39 (the release ana
-pins).
+## What Bend is
 
-**Same answers as upstream.** `bendbis FILE --check-only` against
-`bend FILE --check-only`: stdout and stderr and the exit code, byte for
-byte, each file in its own process under a timeout (60 s a test, 300 s an
-ana file):
+- **A lambda calculus.** Functions, pairs, labels and matches on them,
+  equality and rewriting, kinds. A datatype is a pair over a label, and
+  `Type : Type`.
+- **Dependently typed.** A type is a term, so a type may name a value, and
+  a law is a type whose proof is a def.
+- **Affine.** A variable runs at most once (`x`), never (`-x`), or freely
+  (`+x`, only for data). So nothing is collected: a value is freed where
+  it is used, and only `+` values are counted.
+- **Fast.** The part that runs is the live part; types and `-` parts are
+  never run. A parallel let forks, and the same code runs on one core, on
+  every core and on the GPU.
+- **Written in Bend 2's notation**, as upstream's guide gives it
+  (`bend guide`).
 
-| set | files | same as upstream | different | timed out |
-|---|---|---|---|---|
-| upstream's `tests/` and `bend2/base.bend` | 1,880 | 1,880 | 0 | 0 |
-| the Bend blocks of upstream's `guide/*.md` | 28 | 28 | 0 | 0 |
-| ana's `bend/` (d4cafc4), against 2.0.39 | 253 | 253 | 0 | 0 |
+## The laws
 
-**Proofs, checked by upstream's proven kernel.** Inside `nix develop`
-(which sets `$BENDTT` to BendTT built from upstream's `bend2/bendtt.lean`):
-`bend src/LAWS.bend --verdict` prints `ALL PROOFS CHECK` for its 34 laws
-(bendbis's quantity algebra, spans, application spines, the flattener's
-row helpers), and `bend src/BendTT.bend --verdict` prints `ALL PROOFS
-CHECK` for its 7 (the start of BendTT's port to Bend: renamings,
-`up_ren`, `ren_ren`, `unspine_spine`). `gate/axioms.sh` has Lean v4.34.0
-check upstream's `bendtt.lean` (sha256 `3e9b678d...`, 22 s, no error,
-warning or `sorry`): its theorems `halts`, `consistent` and `adequate`
-rest only on Lean's standard axioms (`propext`, `Classical.choice`,
-`Quot.sound`).
+Proved in Bend (`bend PROOF.bend --verdict` is the gate; a check without
+`--verdict` is not a proof):
 
-**Speed** (wall time, no other heavy job running. A file set: 4 files at a
-time, one process a file, twice, back to back, bendbis first and then
-upstream first; both runs shown. A single file: 7 runs interleaved with
-upstream's, the median):
+| Law | What it says |
+|---|---|
+| `beta` | `(x => f)(v)` is `f` with `v` for `x`. |
+| `split` | A match on a pair hands over its two fields. |
+| `hit`, `miss` | A match on a label takes its case, or goes on to the next. |
+| `unfold` | A def's name is its body. |
+| `cast` | A rewrite by `{==}` changes nothing. |
+| `joins` | However a term is computed, the results meet. |
+| `dependent` | The type of a call may name its argument. |
+| `one_universe` | `Type` is a type, and so is `Data`. |
+| `equal` | `{==}` proves `{a == b : T}` only where `a` and `b` compute to one term. |
+| `preserved` | Computing keeps the type. |
+| `data` | A value of a `Data` type holds no function and no call. |
+| `empty` | No value has the type with no label. |
+| `run` | A run takes only the calculus's steps. |
+| `fuel` | More steps never change an answer. |
+| `par_answers`, `par_sound` | One lane and every lane answer the same. |
+| `fork` | A pair's work is the sum of its fields', its span the longer. |
+| `lanes.one`, `lanes.more`, `lanes.span` | On one lane a run takes its work; a lane more never takes longer; none beats the span. |
+| `sound` | The checker accepts only well typed books. |
+| `progress` | A checked term is a value or it steps: it is never stuck. |
+| `affine` | In a checked def a plain variable runs at most once, a `-` one never. |
+| `erased` | Forget every dead part, and a def answers the same in the same steps. |
+| `one`, `many`, `gpu` | A def answers what the calculus says, on one core, on every core and on the GPU. |
+| `read_show` | A program printed reads back the same. |
+| `lower_same`, `lower_idem`, `lower_plain` | An addition (F64) means its definition in plain Bend; lowering twice is lowering once; a plain program is left as it is. |
 
-| input | upstream | bendbis | bendbis / upstream |
-|---|---|---|---|
-| upstream's tests and base.bend (1,880 files) | 249.9 s, 201.3 s | 169.7 s, 192.9 s | 0.68, 0.96 |
-| the guide's examples (28) | 2.89 s, 2.04 s | 2.95 s, 1.93 s | 1.02, 0.95 |
-| `bend2/base.bend` alone | 0.122 s | 0.215 s | 1.76 |
-| ana's `bend/Everything.bend` (2.0.39) | 1.035 s | 3.885 s | 3.75 |
+Measured, because Bend cannot say them. The judge runs them, on programs
+the implementation has not seen (upstream's own tests and benchmarks among
+them):
 
-bendbis is faster on the test suite (0.68 to 0.96 of upstream's time:
-whichever runs second runs on a hotter, slower laptop), even on the guide,
-and slower on a big file: 1.8 times upstream's time on `base.bend`, 3.8
-times on ana's `Everything.bend`. Where the time goes, and the plan to
-close the gap: `DESIGN.md`, "Speed".
+- **Same as Bend.** The command accepts and refuses what upstream `bend`
+  does (the Bend of `flake.nix`), with the same answers. A lowered program
+  is one upstream accepts, and it answers there what the original answers
+  here.
+- **Checks itself.** It accepts its own source, and `PROOF.bend`.
+- **F64 is the machine's double.** Every operation, bit for bit, against
+  the CPU's.
+- **No leak.** A run frees every cell it takes but its answer's.
+- **GPU, then every core, then one core.** On work that splits evenly,
+  past a stated size, wall time is in that order.
+- **Faster than what there was.** Each lane beats upstream `bend` and
+  bendbis `master` (`b38a712`) on the same programs, the GPU first, then
+  every core, then one. Checking beats upstream's too.
+- **The model is real.** A run takes no more than a stated number of
+  seconds for each step of `S.time`.
 
-**Since then** (commit `fbad9c0`, 2026-11-28, on olimpo, a Ryzen 7 3700X,
-against upstream at bendbis's pin; two runs each, nothing else running):
-the checker's share cells are a flat array, its hot paths build no unused
-value, and Base's U32 operations on literals run as natives (`DESIGN.md`,
-"U32 natives"; `gate/u32n.sh`), and match flattening makes no Sub that
-nothing reads ("Dead Subs", gate8), and the checker builds an error's
-message only when it reports it (gate9), and a def body's normal form is
-read in one walk and check-ctr's success path in one read (gate10,
-gate11), and the parser's hot readers pass its state by hand (gate12 to
-gate14), and the checker runs with no closure: a rule's rest after a
-premise is a frame, data (`DESIGN.md`, "R2, the checker's half";
-gate16), and names are compared lent, never counted (`nm.eq`, gate17).
-The adjunction's gates pass (1,880 + 28 + 253 files byte for
-byte upstream's).
+## What the laws leave out, and why
 
-| input | upstream | bendbis | bendbis / upstream |
-|---|---|---|---|
-| upstream's tests and base.bend (1,880, 12 at a time) | 1,091 s | 374 s | 0.34 |
-| ana's 253 files (12 at a time; gate16's day, one run each) | 115.1 s | 50.5 s | 0.44 |
-| ana's `CorpusV2/ExlawText.bend` | 2.7 s | 1.3 s | 0.47 |
-| ana's `Walk.bend` | 2.4 s | 1.9 s | 0.78 |
-| ana's `tests/SimDrive.bend` | 9.4 s | 13.1 s | 1.4 |
-| ana's `Everything.bend` | 1.3 s | 2.1 s | 1.6 |
-| a law summing 8,000 U32s | 4.7 s | 0.30 s | 0.06 |
+- **That live code always ends, and that no checked def proves a
+  falsehood.** Bend cannot prove these of its own theory. Upstream proves
+  them in Lean (`bend2/bendtt.lean`: `halts`, `consistent`), of a checker
+  that accepts what upstream's accepts. So they are held here by *Same as
+  Bend*, which is why the checker must refuse what upstream refuses: a
+  recursion that does not shrink above all.
+- **Everything of Bend 2 past its core.** In: imports, datatypes, defs,
+  `match`, laws and proofs, quantities and kinds, parallel lets and `!`,
+  `Unit`, `Bool`, `Nat`, `U32`, `Maybe`, `List`, `String` and `Char` as
+  Base has them, the `Equal` lemmas, `IO.print` and a `do` block over it,
+  and F64; since 12-06 (not part of the blind build: `impl/NOTES.md`,
+  "F32 and arrays") also `F32` and `Array` as Base has them. Out, for
+  now: templates, `Map`, every other
+  effect, apps, the JS target, `--publish`. The judge's programs keep to
+  what is in.
 
-Still slower: parsing, most of all where a match on strings over two
-columns flattens to millions of term nodes (ana's `tests/SimDrive.bend`:
-3.7M nodes, 13.1 s against upstream's 9.4 s, 19.7 s before gate10;
-`tests/Sim.bend` 1.09 of upstream's time in the gate, which imports it),
-ana's `Everything.bend` (its parse alone 0.97 s, 1.37 s before gate12),
-and `Box/Act.bend` (1.12 s against 1.05 s). A 16-case match on string
-literals now checks in 0.40 s against upstream's 0.50 s (1.72 s before).
+## F64, the one addition
 
-**Not done yet.** bendbis has no `--verdict` of its own: its checker,
-like upstream's `--check-only`, is exact against upstream on the files
-above and is not claimed sound (the laws above are checked by upstream's
-kernel). It does not yet run programs (milestone 4), emit C (5) or run
-on a GPU (6), and does not yet check ana's tree faster than upstream
-(milestone 3). The BendTT port has bendtt.lean's first lemmas, not its
-theorems.
-
-**To reproduce**, in `nix develop` (`R` this checkout, `UP` an upstream
-checkout at `0e2f38f7`, `ANA` ana's tree, `B039` a bend 2.0.39, `W` a new
-scratch directory; all absolute paths):
-
-    W=$W UPSTREAM=$UP ANA=$ANA BEND=bend BEND039=$B039 $R/gate/m1.sh
-        # builds $W/bendbis, saves upstream's outputs in $W/up and $W/up039
-        # (and runs milestone 1's gate: about 30 min)
-    cd $UP && $R/gate/m2.sh $W/bendbis 60 $W/upstream.txt $W/up $W/m2t
-    $R/gate/m2.sh $W/bendbis 60 $W/guide.txt $W/up $W/m2g
-    cd $ANA && P=3 $R/gate/m2.sh $W/bendbis 300 $W/ana.txt $W/up039 $W/m2a
-    cd $R && bend src/LAWS.bend --verdict && bend src/BendTT.bend --verdict
-    $R/gate/axioms.sh $UP/bend2/bendtt.lean $W/ax
-    cd $UP && $R/gate/time.sh 4 60 $W/upstream.txt $W/bendbis +RTS --threads 1 -RTS
-    cd $UP && $R/gate/time.sh 4 60 $W/upstream.txt bend
-
-`gate/m2.sh` prints the tally (`same`, `DIFF`, `TIMEOUT`) and writes one
-line a file in its new output directory.
-
-## Now: milestone 2, the checker
-
-    bend src/Main.bend -o bendbis      # upstream bend builds it (clang 14+)
-    ./bendbis FILE --check-only        # bend FILE --check-only: upstream's
-                                       # verdict and messages, its exit code
-    ./bendbis gate2 UPDIR OUTDIR FILE..  # milestone 2's gate, one process
-    ./bendbis parse FILE..             # read FILE as bend does: upstream's
-                                       # error, or what was read
-    ./bendbis gate1 UPDIR OUTDIR FILE..  # milestone 1's gate (gate/)
-
-`nix develop` gives upstream `bend` at the commit bendbis is gated against,
-with its proven kernel, so `bend src/LAWS.bend --verdict` works (Lean
-v4.34.0 and BendTT in the store, nothing in `~/.elan`). There,
-`gate/axioms.sh ~/src/bend2-upstream/bend2/bendtt.lean NEWDIR` has Lean
-check BendTT's proofs and print the axioms they rest on (DESIGN.md, "No
-proof of False").
-
-`BENDBIS_BASE` names the `base.bend` to read (default
-`$HOME/src/bend2-upstream/bend2/base.bend`); `BEND_LIB` is read as bend
-reads it. Milestone 1's gate driver is `gate/m1.sh`; milestone 2's runs
-`gate/m2file.sh` on each file.
-
-## F64, bendbis's first addition
-
-What ana needs beyond upstream Bend is added to bendbis, each addition
-delimited by laws (DESIGN.md, "bend and bendbis: the adjunction"). The
-first is IEEE 754 binary64:
+A bendbis program may say what upstream refuses:
 
     import Base
-    import F64                     # bendbis's; upstream refuses it
+    import F64
 
     def area(+r: F64.F64) -> F64.F64:
       (3.141592653589793d * r * r : F64.F64)
 
-    ./bendbis area.bend --check-only   # bendbis reads it as G(area.bend)
-    ./bendbis lower area.bend          # G(area.bend): plain Bend that
-                                       # upstream bend checks and runs
+- The type is `F64.F64`: IEEE 754 binary64, its 64 bits as two `U32`,
+  `F64{hi, lo}`, the sign and exponent in `hi`.
+- The operations are `F64.add sub mul div sqrt neg abs`, `F64.is_eq is_ne
+  is_lt is_le is_gt is_ge`, `F64.is_nan`, `F64.from_u32`, `F64.from_f32`
+  and `F64.to_f32` (an F32 given and taken as its 32 bits, a `U32`), and
+  `+ - * / < <= > >=` through `(.. : F64.F64)`.
+- Each rounds to nearest, ties to even. A NaN result is the quiet NaN
+  `0x7FF8000000000000`.
+- A literal is a decimal with a `d` after it and no name character after
+  the `d`: `1.5d`, `1.0e-3d`, `0.1d`. It is the F64 nearest the decimal,
+  ties to even.
+- Its definition in plain Bend is `impl/lib/F64.bend`, which imports Base
+  alone. Lowering a file replaces a header line `import F64` by an import
+  of that file under the name `F64`, and each literal by
+  `F64.lit(HI, LO)`, its two words; it moves nothing else. A file with no
+  bare `import F64` is plain, and comes back as it is.
 
-G (`src/Lower.bend`) turns `import F64` into an import of `lib/F64.bend`
-(the operations in plain Bend, exactly rounded, over Base only; with
-`lib/SPEC.bend`, the standard's definition, `lib/LAWS.bend`, proven, and
-`lib/OPEN.bend`, stated) and each literal `1.5d` into its bits. It is the
-identity on every program upstream has. `BENDBIS_LIB` names the directory
-of `F64.bend` (default `$HOME/src/bendbis/lib`). The gates:
-`gate/adj.sh` (F, eta, and G on `lib/tests/native/`) and
-`lib/tests/run.zsh BEND N OUT` (F64.bend's arithmetic and its decimal
-literals against the machine's double).
+## For the implementer
+
+You are given the laws and Bend, and you build Bend.
+
+Deliver, all under `impl/` except the proofs:
+
+1. `impl/Bend.bend`, with the names `LAWS.bend` asks for, at these types:
+
+       type Program is Data
+       read(s: String) -> Maybe<&2, Program>
+       show(p: Program) -> String
+       lower(p: Program) -> Program
+       plain(p: Program) -> Bool
+       core(p: Program) -> Maybe<&2, S.Book>
+       check(bk: S.Book) -> Bool
+       one(n: Nat, bk: S.Book, k: Nat) -> Maybe<&2, S.Tm>
+       many(n: Nat, bk: S.Book, k: Nat) -> Maybe<&2, S.Tm>
+       gpu(n: Nat, bk: S.Book, k: Nat) -> Maybe<&2, S.Tm>
+
+   It may import other files of `impl/`.
+2. `PROOF.bend` at the root, importing `LAWS.bend`: a proof of each law.
+   It may import proof modules from `impl/proof/`. A law you could not
+   prove stays open; say which, and what you tested instead. The eight
+   laws that are one step from the Spec (`beta` to `cast`, `dependent`,
+   `one_universe`) are where to start; `sound`, `one`, `many`, `gpu` and
+   the notation laws are the ones about your code, and matter most; `joins`,
+   `preserved`, `progress`, `data`, `empty` and `erased` are the calculus's
+   own theory, the hardest, and may well stay open.
+3. The command. `impl/build.sh` builds `impl/bin/bendbis`, which takes
+   upstream's command line for what is in:
+
+       bendbis FILE.bend               check; run main and print its answer
+       bendbis FILE.bend --check-only  check only: ALL PROOFS CHECK or SOME PROOFS FAIL
+       bendbis FILE.bend -o OUT        build a native binary
+       bendbis lower FILE.bend         print the file lowered to plain Bend
+       OUT --threads N                 run on N cores
+       OUT --gpu off                   run `!` calls on the CPU
+       OUT --cells                     also print, to stderr, the cells taken and freed
+
+   Its reader, checker and compiler are the functions of `impl/Bend.bend`,
+   or ones proved equal to them. Keep shell thin: the logic is in Bend.
+   The C a compiler emits, and the runtime it emits with it, are its
+   output, not foreign code; `clang` builds them.
+4. `impl/lib/F64.bend`: F64 in plain Bend.
+5. `impl/MEASURED.md`: the constants the measured laws need (seconds per
+   step, the size past which more lanes win), how you measured them, and
+   your own run of each measured law on programs of yours.
+6. `impl/NOTES.md`: the design, what is proved, what is only tested, and
+   what failed, as it is.
+
+Order: the checker first, then running on one core, then every core, then
+the GPU. Speed counts: three measured laws are judged against two existing
+implementations. Make your own work parallel too: proofs split over
+modules that check at once on every core, tests that run at once.
+
+Rules:
+
+- Work only in `impl/` and `PROOF.bend`. Read nothing outside this
+  branch's files except what the pinned `bend` prints: `bend guide`,
+  `bend guide shaders`, `bend guide effects`, `bend base`, `bend --help`.
+  No other directory of this machine, no other branch, no earlier commit
+  of this repository (`git log`, `git show` and `git diff` only on this
+  branch), no network.
+- No `@unsafe` and no foreign code behind anything a law names.
+- Bend first. Shell where a thin shim is needed. No Python, no Perl, no
+  GHC.
+- No push, no rented machine, nothing deleted outside `impl/`. Commit to
+  this branch as you go.
+- This machine has no NVIDIA card. Build the GPU lane, run its `!` calls
+  on the CPU here, and say plainly that the GPU itself was not run. The
+  judge runs it later on a rented one.
+- Report what is proved, what is only tested and what failed, as it is.
+
+## After the build: the adjunction
+
+`impl/adj/` (2026-12-06, a sighted addition, as F32 and arrays are): Bend
+and bendbis as two categories, the inclusion and the lowering as functors
+between them, adjoint both ways, 38 laws proved under `--verdict`, and a
+gate that runs the two commands. `impl/adj/README.md` has what is proved,
+what is only measured, and what neither says.
 
 ## Credits
 
-bendbis exists because of [Bend](https://github.com/bendlang/bend), by
-[HigherOrderCO](https://github.com/HigherOrderCO). Bend was created by
-[Victor Taelin](https://github.com/VictorTaelin) and built by its team, as
-upstream's README credits them: Lorenzo W Battistela, Paulo J Cavalcanti,
-Nico Abril, Vanessa Ostroski, Vitor Chiarelli Neves and Alex Van de Sande,
-along with everyone who has contributed to bendlang/bend.
-
-What bendbis takes from Bend:
-
-- the language and what it means: bendbis's lexer, parser, checker and
-  error messages are a port of upstream's `bend2/bend.ts`, made from commit
-  `0e2f38f7`, and the files under `src/` say so in their headers;
-- `bend2/base.bend`, the base library bendbis reads;
-- the oracle: upstream's `bend` decides what bendbis must answer, and
-  upstream's `tests/` and the Bend blocks of its `guide/*.md` are bendbis's
-  gate;
-- BendTT, upstream's proven kernel (`bend2/bendtt.lean`): it checks
-  bendbis's laws, and `src/BendTT.bend` is the start of its port to Bend;
-- the compiler that builds bendbis: `bend src/Main.bend -o bendbis`.
-
-Bend is shared under the Apache License 2.0, and so is bendbis: see
-`LICENSE` and `NOTICE`. Mistakes in bendbis are bendbis's own; please
-report them here, not upstream.
+Bend is by [HigherOrderCO](https://github.com/HigherOrderCO), created by
+Victor Taelin and built by its team and contributors. `Spec.bend` restates
+the declarative theory of Bend's kernel, `bend2/bendtt.lean` (the part it
+calls CLAIMS), from bendlang/bend at commit `0e2f38f7`; the F64 notation is
+bendbis's. Bend is shared under the Apache License 2.0, and so is this:
+see `LICENSE` and `NOTICE`.

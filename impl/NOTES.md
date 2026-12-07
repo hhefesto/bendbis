@@ -1,0 +1,615 @@
+# bendbis, from the laws: notes
+
+Built blind, from `README.md`, `LAWS.bend`, `Spec.bend` and what the
+pinned `bend` prints and answers. Nothing here rounds up.
+
+## What is here
+
+| Path | What |
+|---|---|
+| `Bend.bend` | the laws' names: `Program read show lower plain core check one many gpu` |
+| `Lex.bend`, `Parse.bend`, `Ast.bend` | the reader: text → tokens (layout) → bracket trees → declarations |
+| `Elab.bend`, `Map.bend` | declarations → a book of the calculus (`S.Book`) |
+| `Eval.bend`, `Check.bend` | the checker: values, quoting, conversion, fitting; the typing rules |
+| `Term.bend` | affine on every path; a def's calls of itself shrink |
+| `Compile.bend`, `rt/runtime.c` | a checked book → C; the runtime emitted with it |
+| `Gpu.bend`, `rt/gpu_head.cu`, `rt/gpu_tail.cu` | the GPU lane: which defs, their device code, their expansion; the CUDA side |
+| `Lower.bend`, `lib/F64.bend` | lowering (the import line); F64 in plain Bend (a part) |
+| `lib/Base.bend` | Bend 2's Base, the part that is in, as `bend base` prints it |
+| `Show.bend`, `Dump.bend`, `Main.bend` | answers in Bend's notation; the command |
+| `proof/*.bend`, `../PROOF.bend` | the proofs |
+| `build.sh`, `lim.sh` | build; the memory cap and time limit every bendbis process runs under |
+| `test/gate.sh`, `test/run.sh`, `test/measure.sh` | the proof gate; cases against upstream; timings |
+| `test/Calc.bend`, `test/calc.sh`, `test/model.sh` | the calculus's own machine on small programs, against the compiled lanes; its step counts against wall time |
+| `test/gpu/` | the GPU lane's programs, `bundle.sh` (what goes to a box), `box.sh` (what runs there), `REPORT-gtx1080.txt` (what came back) |
+| `GPU-RENT.md` | the one GPU rental: 14.1 minutes, about one cent |
+
+`build.sh` compiles `Main.bend` with the pinned upstream `bend` into
+`bin/bendbis.bin`; `bin/bendbis` is a shim that sets `BENDBIS_HOME` and
+runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
+`BENDBIS_MEM`, `BENDBIS_TIME`). bendbis does not build itself (its
+`Main.bend` uses file and process effects, which are out).
+
+## Design, in short
+
+- **A Program is a text that reads**: `Program{text, ok}`, `ok` a proof
+  that the reader takes `text` whole. `show` is the text, `read` runs the
+  reader's check. `lower` works on the text, then checks its own output
+  (it reads, and is plain) and returns `p` unchanged where it does not;
+  `core(p)` is the book of `lower(p)`'s text. So the four notation laws
+  hold by construction, with one lemma (two proofs of a Bool equality are
+  one).
+- **A datatype** is a def: `Sig` of a label and, by a `Mat` on it, its
+  constructor's fields, a chain of `Sig` ending in `Enu{[0n]}`. `K{x, y}`
+  is `(K, (x, (y, 0n)))`. Labels are global, from `10n`.
+- **A match** on a variable is its case tree applied to the variables in
+  scope: `Ap(..Ap(tree, v1).., vn)`, `tree = Lam.. Prj{Mat{..}}`. Every
+  variable that runs is bound again, the ones before the scrutinee above
+  the `Prj`, the ones after it inside each branch. In a branch the
+  matched variable stands for its pattern. This is the shape `S.walk`
+  walks.
+- **The checker** is bidirectional over values (closures, levels), by
+  value, with def calls kept folded where their tree cannot go on, and
+  arguments put off until a match needs them. It returns the term with
+  the quantities the types ask for (calls, pairs, erased lambdas);
+  `B.check` asks that nothing had to be set. A match on variables is
+  checked against the goal abstracted over them.
+- **IO is its trace**: `lib/Base.bend`'s `IO.OP` has a fourth constructor,
+  `Print{text, rest}`, and `IO.print` is a def. A main of type `IO(Unit)`
+  is an ordinary term; natively a `Print` prints where it is built.
+- **Native code**: a def is a C function of its live parameters; values
+  are one word (odd: a number; even: a node with a count); `Nat` and
+  `U32` are machine numbers with Base's arithmetic replaced by C's; a
+  match frees the node it opens; a binder used n times is counted n-1
+  times where bound, so every use is a move; lambdas are lifted; a
+  parallel let forks tasks onto per-thread deques (work stealing).
+- **`f!(x)`** is read as the call under an erased let of the label `3n`
+  (`-! = &3; f(x)`): a dead part, so the book means what it meant, and
+  the compiler finds the mark.
+- **The GPU lane** (`Gpu.bend`). A def is fit for the device when its
+  live parameters and its answer are the number lane's values (`U32`,
+  `Nat`, `F32`, a datatype with no live field, a record of those, an
+  `Array<F32>` or `Array<U32>`, a pair of two of these) and its body is
+  variables, such values, lets, matches on those, calls of fit defs on
+  all their arguments, and parallel lets; the array operations it may
+  use are get, set, swap, size, fork and join (no array is made on the
+  device). For a `f!(x)` whose `f` is fit with every def it may call,
+  three things are emitted: the device's code (`OUT.gpu.cu`: each def a
+  function of numbers and structs, statements only, a call of itself as
+  a loop, a parallel let's calls one after the other on the lane's
+  stack); the expansion, on the host (`x<k>`, typed as the device's: a
+  parallel let's calls expanded in turn until `--gpu-lanes` are side by
+  side, 16384 by default: those are tasks, and so is any call met of a
+  def that loops and does not fork, or that reads or writes a cell);
+  and the tables. A task's arguments and its answer cross as words, a
+  number a word, a record and a pair field by field (`wput`, `wget`).
+  At run time a round's tasks are run by one CUDA kernel, one task a
+  lane; a task with no answer yet sets a flag that stops the expansion,
+  which starts again with the answers so far (kept by def and
+  arguments' words), until none is missing. **Arrays**: when a `!`
+  starts, each array it is given is copied to the device, once, and
+  copied back when the `!` ends; meanwhile the expansion has no cell,
+  only a token for each handle (the array's place, its depth, a
+  version). A task that answers an array answers it one version on and
+  a join one version past both, so two tasks one after the other on an
+  array never have the same words. With no nvcc the device's file
+  builds for the CPU and the binary has no device in it; with no device
+  at run time, or with `--gpu off`, the `!` runs on the CPU pool.
+  `--gpu sim` runs the device's code on one core here, on the host's
+  own cells; `--gpu-stats` says what happened.
+
+## The laws
+
+`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 14 TODOs** (14 laws
+are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
+`PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
+**ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone.
+
+Proved (18): `beta split hit miss unfold cast` (one `Par` step, with
+`Par.refl`), `dependent`, `one_universe`, `fuel`, `lanes.span`, `affine`,
+`one many gpu`, `read_show lower_same lower_idem lower_plain`.
+
+What these proofs do **not** say:
+
+- `one`, `many`, `gpu` hold by `{==}`: `B.one/many/gpu` *are* `S.eval`.
+  The compiled lanes are another thing (`Compile.bend`, `Gpu.bend`, C,
+  CUDA); nothing proves them equal to `S.eval`. They are tested: against
+  each other, against upstream's binary, and, on five small programs,
+  against `S.eval` itself (below).
+- `affine` is a theorem about `B.check`, which runs `S.affine`. But
+  `S.affine` adds a variable's uses over a match's branches, and my
+  elaboration binds the variables before a scrutinee once, above the
+  branches: so `B.check` refuses the books of most real programs
+  (`Nat.sub` already). The command therefore does not call `B.check`: it
+  runs the same typing function (`C.book`) and `Term.bend`'s path-wise
+  affine check. To make `B.check` usable the elaboration must pass those
+  variables through the match instead; not done.
+- `lower_*`: `lower` only replaces the `import F64` line (no literals).
+
+Open (14), none found false:
+
+- `joins` (confluence), `equal` (needs `joins`: a `Typed.conv` chain must
+  be joined), `preserved`, `data`, `empty`, `progress`, `erased`: the
+  calculus's theory; not attempted.
+- `sound`: not attempted. The checker is by evaluation with closures;
+  its soundness needs that evaluator related to `Par`.
+- `run`: needs the substitution algebra (`walk`'s environment against
+  iterated `inst`); not attempted.
+- `par_answers`, `par_sound`, `lanes.one` (needs span ≤ work, i.e.
+  `par_answers` with a count), `fork`: not attempted. `fork`'s second half
+  looks provable without its hypotheses (per round, a pair moves iff a
+  field moves, given that a value does not step).
+- `lanes.more`: needs `Nat.div(x, 2n+k) ≤ Nat.div(x, 1n+k)` over Base's
+  `divmod.go`; not done.
+
+## Tested, not proved
+
+- `test/run.sh`: 24 small programs, upstream and bendbis side by side:
+  24 agree (13 same answer, 11 both refuse).
+- bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
+  `impl/Gpu.bend`, and `PROOF.bend` (it says 14 TODOs, as upstream does).
+- **Against the calculus itself** (`test/calc.sh`, `test/model.sh`):
+  `test/Calc.bend`, built by upstream, runs `S.eval` on the book bendbis
+  makes of a program. On five small programs (a `!` on `Nat.add`; a tree
+  of 16 sums; two forked loops with a match on a computed Bool;
+  `pow2!(3n)` on U32; a tree of forks) `S.eval` answers, on one lane and
+  on every lane, what bendbis's binary prints on one core, on every
+  core, and with the device's code; four of them were also run on the
+  rented GPU, same answers. This is the first time the books this
+  elaboration makes were run by the Spec's own machine: they do run
+  there, and are not stuck. `S.eval` is far too slow for anything larger
+  (`pow2!(3n)`: 1193 steps, minutes).
+- **The GPU lane, on a GPU**: 26 programs on a rented GTX 1080
+  (`test/gpu/REPORT-gtx1080-2.txt`, at `ee08ad7`; the first rental,
+  `REPORT-gtx1080.txt`, had 20 programs of numbers only): on each the
+  GPU lane answered what one core answered here, what every core and
+  one core of the box answered, and what upstream's binary answered
+  here and, in its three lanes, on the box; no round failed on the
+  device. Among the 26: F32, records, pairs and arrays (`bang`,
+  `gemm_cases`, ana's matrix product at 256 to 2048). One of them,
+  `calc_add`, had no task on the device.
+  Here, with no device: the same programs with `--gpu off` on 1
+  and 16 threads and `--gpu sim` at 3, 64, 16384 and 1000000 lanes.
+- Native runs of three more programs give upstream's answers on 1 to 16
+  threads, with cells taken = freed.
+
+## Known wrong or missing
+
+- **What the GPU lane does not take.** A `!` on a def that makes a node
+  or a closure, makes an array (`Array.new`, `Array.clone`), matches a
+  U32's bits, or names a pair of pairs runs on the CPU (the build says
+  which defs are not fit). So does every `!` of a program where a def
+  that forks reads or writes a cell itself: the expansion has no cell.
+  Upstream's shares its heap with the device; this one copies a `!`'s
+  arrays there and back, whole, each `!`.
+- **Two equal tasks on two handles of one fork are run once.** Tasks
+  are kept by their words, and an array's word is its token; two calls
+  of one def on the same arguments and the same version of an array are
+  side by side (neither is before the other), and the lane runs one and
+  gives both its answer. Where each would have written (two lanes
+  adding to one cell without `Array.atomic`), the other's write is
+  missing: an answer the two racing writes could also give, but the
+  CPU's lanes would mostly give the other.
+- **A `!` is given 16 arrays at most**, each of 32-bit cells; more, or
+  an array of wider cells, ends the program with a message.
+- **The GPU lane's limits.** One `!` at a time is on the device (one
+  started meanwhile runs on the CPU). The expansion is one thread on the
+  host. A small tree with cheap leaves is expanded whole on the host and
+  gives the device nothing (`pow2!(13n)`). A join that is itself a task
+  costs a round a level (`test/gpu/mix`: the GPU loses). A lane's stack
+  is 16 KB (`BENDBIS_GPU_STACK`): a deep recursion that is not a loop
+  would overrun it; a round the device fails is run again here by the
+  device's code (with arrays, the whole call is, on the cells as it
+  found them: the device's copies may be part of the way through a
+  round) and
+  counted, but an overrun that does not fault would not be seen. The card
+  takes 0.05 to 0.11 s to start, once a process. The answers of a `!` are kept
+  until it ends: memory grows with its distinct tasks.
+- **What the device's compiler does to the test programs**: once the
+  words are untagged, `tree`'s leaf (`x * a + c`, 4096 times) is folded
+  32 steps at a time (read in the PTX nvcc 12.9 writes here), and
+  `pow2`'s two equal calls into one. So the device's time on those two
+  is not their step count; `collatz` is the one of the three whose lanes
+  do all their steps.
+- **`bendbis FILE -o OUT` with nvcc**: nvcc builds the device's code
+  alone, as `OUT.gpu.fatbin` (`-fatbin -O3 --fmad=false`: the machine's
+  code for the card families 61, 75, 86 and 89, so the driver compiles
+  nothing at a first run on those, and CUDA's portable code, PTX 52,
+  for any other card; the families at once, `--threads 0`), and clang
+  the binary alone, with the device's file in it built for the CPU
+  (`--gpu sim`) and nothing of CUDA's linked (`-ldl`). At the first `!`
+  the lane takes, the binary opens the driver's own library
+  (`libcuda.so.1`) and by its calls (`cuInit`, the primary context,
+  `cuModuleLoadData`, `cuLaunchKernel`) starts the card and loads that
+  file: what upstream's runtime does. From `ee08ad7` until then the
+  device's side was nvcc's C++ over CUDA's runtime library, in
+  `OUT.gpu.so`. The kernel's name carries a key of the device's source
+  (FNV-1a, 32 bits), so a device file left by another build is not
+  taken. With no such file, no driver, no card, or a call of the start
+  that fails, every `!` runs on the CPU; `--gpu-stats` says why, and
+  where there is a card stderr says it once. So OUT is two files where
+  there is nvcc (`nix develop .#cuda` has nvcc 12.9). The device file's
+  bytes depend on the directory it is built in (nvcc puts a hash of the
+  source's path in a name): the same source in the same place gives the
+  same bytes. bendbis itself cannot run on a rented box (it is linked
+  against this machine's libc), so the bundle carries the binaries and
+  device files built here, and the libc they run under.
+- **The driver's place taken by a mock** (`test/gpu/mock.sh`,
+  `mockcuda.c`): with no card here, the host's side of the lane (the
+  start, the device file, the copies to the card and back, the launch,
+  every failure) is run against a library that has the driver's calls
+  and keeps its rules (the context current on the calling thread, a
+  whole fat binary, the kernel named in it, a lane for every task,
+  nothing past what was allocated), and runs a launch by the device's
+  code built for this machine. 12 programs agree in 34 runs each, and
+  four wrong runtimes are refused (`MOCK_MUT`). It showed a fault that
+  had been there since the lane took arrays: after a round that failed
+  on the device once it had started, the arrays were read back and the
+  round run again here, on cells some of its tasks had already
+  written. Now the device's copies are dropped and the whole call
+  starts again on the host's cells, which no round has touched. What
+  the mock cannot show: anything of a card (the device's code there,
+  the times).
+- **F64**: only `lit neg abs is_nan is_eq is_ne is_lt is_le is_gt is_ge
+  from_u32`. No `add sub mul div sqrt from_f32 to_f32`, no decimal
+  literals, no `+ - * /` through `(.. : F64.F64)` (they would call the
+  missing defs).
+- `bendbis FILE.bend` runs main with the checker's evaluator, not
+  compiled: right for small programs, slow for heavy ones. A native
+  binary of a main that is not `IO` prints nothing.
+- Shrinking: only a def's calls of itself are checked; a written
+  constant argument is taken to shrink (upstream refuses `f(0n)` inside
+  `f`'s `0n` case); cycles through Base's forward laws are not checked.
+- A `+` on a scrutinee is not checked to be on a `Data` type. A def's
+  body may name a later def only if it is a type (as upstream) — but Base
+  is trusted and not order-checked.
+- Error messages are one line a def, not upstream's.
+- Out, as the README says: templates (`~`), `Map`, other
+  effects, `@unsafe` running, apps. Also not done: a lambda with a block
+  body, a parenthesized multi-line match.
+- Speed: see `MEASURED.md`. Since `02ed574` and `08eedb7` the CPU
+  lanes have the number lane's code (untagged numbers, records as C
+  structs, typed fork frames) for the defs that fit it, and are faster
+  than upstream's here on 32 rows of 34; on the rented box they win
+  half the rows (the long ones), and the GPU lane is under upstream's
+  on 20 of 26 since the third rental
+  ("What the box said", at the end).
+
+## Guessed, or found by trial
+
+- The encoding of datatypes and matches above (the Spec fixes the
+  calculus, not the reading of Bend 2 into it).
+- That an effect may be given a pure meaning (the `Print` trace).
+- That `core` is for one self-contained file (the command links files
+  itself, with the same `Elab.elab`).
+- That `f!(x)` may be a mark in the book (an erased let) rather than
+  nothing: the Spec has no word for it.
+- That "the GPU" of the measured laws may be a lane for numeric defs
+  only, with every other `!` on the CPU, as upstream does where there is
+  no GPU.
+- The rewrite that names its proof is `%E@e : P` (the guide prints
+  `%e@E`). A let's value must be inferable; a match takes only a
+  parameter or a field, in order, before any let; a law cannot be called
+  by a helper before it is filled (only Base does); `is` is a keyword;
+  a line ending in an operator goes on; a `+` on a scrutinee's pattern
+  makes its fields `+`: all learnt from upstream's answers.
+- `F64`'s path in a lowered program: the absolute path of
+  `impl/lib/F64.bend` (the command), `./impl/lib/F64.bend` (`B.lower`).
+  Since 2026-12-06 (the user's choice, not blind) the command also takes
+  it from who calls: `bendbis lower FILE.bend --lib PATH`, with `bendbis
+  lib` printing `F64.bend` to put there.
+
+## F32 and arrays (2026-12-06, not built blind)
+
+Added after the blind build, by the user's word ("Should I add F32 and
+arrays to this bendbis, so ana's own kernels can be the benchmark
+instead of stand-ins?" "Yes"), reading upstream's `bend base` and the C
+it emits. `README.md` still lists them as out: it is the human's.
+
+- **Base** (`lib/Base.bend`, at the end): `F32`, its operations and
+  `Array`, as `bend base` prints them. `Array.new` is written out
+  (`[v : T^p]` is not read); `Array.to_list`, `Array.write` and
+  `Array.show` are out (templates, effects).
+- **A float literal** (`1.5`, `1.0e-3`) is an `F32` of its bits. The
+  bits are what Base's `F32.read` answers in the binary upstream builds
+  of `Main.bend`, so a literal is upstream's; one with no finite F32 is
+  refused, as upstream refuses it. (`Parse.bend`: `flt.ex`. A proof that
+  runs the reader on a text with a float literal in it would find
+  `F32.read` has no step.)
+- **The machine's operations** (`Elab.bend`: `prims`): the 47 laws of
+  Base no def fills (`F32.add`, `U32.to_f32`, `Array.atomic.add`, ..).
+  Each is a def of the book whose body is, under its parameters, a match
+  on nothing (`Efq`): the calculus has no step for it, so where a
+  program is only checked a call of one stays as it is, as upstream's
+  does. They, and every `@unsafe` def (`Array.fork`, `Array.join`,
+  `Array.get_unchecked`), are taken on trust: the command does not ask
+  the checker, the affine check or the shrinking check of them
+  (`Elab.Out.tr`). `Bend.check`, the law's checker, is as it was and
+  trusts nothing: a book with one of them in it is not `sound`'s.
+- **Built** (`Compile.bend`, `rt/runtime.c`): an F32 is its 32 bits
+  where a U32's are; its operations are C's on `float`, each alone
+  (`-ffp-contract=off`), the ones libm has are the double's, rounded,
+  and `F32.show` and `F32.read` follow upstream's C. An array is a block
+  of 2^d cells behind a counted handle; cells are 32 bits each for U32s
+  and F32s. `Array.fork`'s two handles are one block, as upstream's are.
+- **The number lane** (`Gpu.bend`) takes F32 (a `float`), `Array<F32>`
+  and `Array<U32>` (a handle), pairs of the lane's types (a struct) and
+  records with F32 fields; the array operations and `Bool.pick` are C
+  macros there. So ana's matrix product (`test/ana/Gemm.bend`, ana's
+  file as it is) is C of floats in registers from its `!` down.
+- **Tested, not proved** (`test/f32.sh`): six programs, upstream's
+  binary against bendbis's, on one thread and on every thread: each
+  operation's bits on 12 pairs of numbers, `F32.show`'s text, literals,
+  an array filled and summed, and ana's matrix product on ten shapes
+  (tiles of 8, of 4, cells; k a multiple of 4 and not; transposed;
+  alpha and beta; batches). All the same bytes.
+- **Measured** (`test/lanes.sh`, rows `gemmf_*`; olimpo, Ryzen 3700X):
+  ana's matrix product, 4 products of 1024 by 1024 by 1024: 0.416 s
+  against upstream's 0.636 on one thread (1.53 times), 0.074 against
+  0.096 on 16 (1.30); of 512: 1.29 and 1.09 times. That is with the
+  binary built for this processor (AVX2). Built for any x86-64, as
+  upstream's is (`BENDBIS_PORTABLE=1`), bendbis loses three of the four
+  rows by 4 to 13%.
+
+Known wrong or missing here:
+
+- **A NaN's sign.** Where the two C compilers fold different operations
+  before the program runs, a NaN can come out with the other sign (seen:
+  `0x7FC00000` against upstream's `0xFFC00000` on a program that is NaN
+  throughout). Every other bit pattern tested is the same.
+- **A def that opens an array itself** (a match on `ALeaf` or `ANode`,
+  or one of the two written out) is compiled as for a tree, and an array
+  is a block: such a program is wrong when built. Base's own (`Array.get`
+  and the rest) are replaced whole. Not refused yet.
+- **In the number lane an array's handle is never let go** but by
+  `Array.join`: a handle a def drops stays counted, so its block is not
+  freed (a leak, no wrong answer). `--cells` shows it.
+- **A pair of pairs**, and a pair made where no def's type names it,
+  are not the number lane's: the first keeps its def in the general
+  code, the second does not build (C has no `mkp` for it).
+- **`bendbis FILE`, with no `-o`,** prints `<function>` for a stuck F32
+  call where upstream prints the call (`F32.add(1.5, 22.5)`).
+- **Upstream says of a checked file that it relies on `@unsafe`**
+  ("5 defs rely on unsafe or foreign code"); bendbis says ALL PROOFS
+  CHECK there.
+- **The GPU lane** takes all of this since 12-06 (the design, above;
+  what it does not take, under "Known wrong or missing"). Tested here
+  with no device, by the device's code on one core (`--gpu sim`), built
+  both as C by clang and as C++ by nvcc 12.9: `test/f32.sh` (ana's
+  matrix product on its ten shapes and at 256; `test/f32/bang.bend`:
+  the same task twice in a row on one array, a task after a join, tasks
+  that answer a pair and a record) gives upstream's bytes at the default
+  lanes and at 4, where the forks themselves are tasks. On a GTX 1080
+  (12-06, second and third rentals): `bang`, `gemm_cases` and the product at 256,
+  512, 1024 and 2048 gave the same answers on the device.
+
+## What the box said, 12-06 (second rental), and what it asks for
+
+`test/gpu/REPORT-gtx1080-2.txt`; its tables were in `MEASURED.md` until
+the third rental's took their place. The first two were acted on at
+`4c8aefe` and the fourth answered (the next section); not
+the others.
+
+- **CUDA's start is twice upstream's.** A bendbis process that sends a
+  `!` to the card spends 0.21 to 0.27 s before the device does anything
+  (the lane's own count, `start ms`); upstream's whole run of a small
+  program on its GPU lane is 0.11 to 0.14 s. So bendbis's GPU lane is
+  behind upstream's on 21 rows of 25, and ahead only where the work is
+  large (`tree` 2^22 and 2^24, `pow2` 30, `collatz` 2^26). Why upstream
+  starts faster I have not read out of its runtime. A guess to try
+  first: bendbis's device file is nvcc's C++ over CUDA's runtime
+  library, whose first call sets up more than the driver's own calls
+  (`cuInit`, a context, a module loaded from code compiled at build
+  time) would.
+- **A first run with arrays takes 2.8 s on the device**, later runs
+  milliseconds (five programs, each on its first run). Probably the
+  driver compiling the device's code once; not checked. Upstream's
+  binaries were given `--gpu-build` before they were timed, so their
+  first runs are not in the report: nothing is known of how the two
+  compare there.
+- **Ana's matrix product on the card**: 0.29 to 0.47 s against
+  upstream's 0.14 to 0.21; at 2048 the start is 0.21 of bendbis's 0.465,
+  so even with no start it would only tie. The array is copied to the
+  device and back once a `!`; what else the 0.25 s is was not measured.
+- **The CPU lanes on the box**: ahead on `tree`, `pow2`, the large
+  `collatz`; behind on ana's product (1.6 to 2.5 times upstream's time,
+  where here it is ahead by 1.03 to 1.5), on `mix`, and by a millisecond
+  on everything short. The two binaries were not built alike there
+  (bendbis's by the box's clang 14 for its Haswell; upstream's by clang
+  21 here), so the next bundle should carry bendbis's binaries built
+  here too, to tell the compiler from the machine.
+- **`calc_add`** was sent no task (the host expanded all of it); in the
+  first rental it had one. Not looked into.
+- **Watchdogs**: `GPU-RENT.md` (a destroy with no `-y` aborts).
+
+## What the box said the third time, 12-06, and what is left
+
+`test/gpu/REPORT-gtx1080-3.txt` (`4c8aefe`; a GTX 1080 again, with a
+two-core i3); the tables are in `MEASURED.md`.
+
+- **The card's start: done.** The lane now starts the card by the
+  driver's own calls (above, "`bendbis FILE -o OUT` with nvcc"), read
+  out of the C upstream emits (`bend FILE -o OUT.c`): `cuInit`, the
+  primary context, a module loaded from code compiled when the binary
+  was built, and one queue to the card. A small program's whole run on
+  the GPU lane is 0.059 to 0.079 s against upstream's 0.069 to 0.082
+  on that box, the start 46 to 75 ms of it, the context 35 to 62 ms of
+  that. The lane is under upstream's on 20 rows of 26 (it was 4 of
+  25). What made the difference was not measured apart on one box, but
+  one part was: with the driver's 8 queues the context takes 88 to 98
+  ms, with 32 it takes 0.27 s (the old lane's whole start was 0.21 to
+  0.27 s).
+- **A first run with arrays: done.** The device file has the machine's
+  code for the card's family, so the driver compiles nothing: those
+  programs' first runs loaded it in under a millisecond.
+- **Ana's matrix product on the card: still behind**, by 1.2 times at
+  512, 2.1 at 1024 and 1.3 at 2048 (0.211 s against 0.165), and ahead
+  at 256 by 3%. At 1024, of 230 ms: the start 60, the device 39, the
+  matrices to the card and back 26, the host about 105. To look at
+  next, in this order: what the host does in those 105 ms (65536 tasks
+  expanded in 4 rounds on one thread, each answer kept in the table;
+  the matrices made on one core); then the copies (memory the card can
+  read at once, as upstream has it, or pinned).
+- **The host's 105 ms: found here, cut here, not run on a card since.**
+  Every task had the room of the program's widest def: in ana's
+  product one def takes an 8 by 8 block of floats in a record, so each
+  task was 81 words of arguments and 65 of answer (648 and 520 bytes)
+  where the product's own task has 23 words of arguments and one
+  of answer. At 1024 that is 16384 tasks a round: 19 MB to the
+  card and back each round, each task's 81 words hashed, compared and
+  copied twice on the host, and 143 MB touched. Now a task has the
+  words of its def's type (`rt/runtime.c`, "A round's tasks";
+  `gpu_tail.cu`). Here, the device's code on one core (`--gpu sim`,
+  whole run less the device's time): 512, 35 ms before and 8 now;
+  1024, 105 and 24; 2048, 72 and 21; the most memory at 1024, under
+  the stand-in for the driver (`test/gpu/mock.sh`), 143 MB
+  and 53. `--gpu-stats` now says the host's two parts (at 1024: the
+  expansions 8 ms, the answers kept 7 ms, 3 MB of tasks to the card
+  in a round where there were 10.6, and 0.13 back where there were
+  8.5). The card's own time (39 ms
+  at 1024) had those copies in it: how much less it is now is not
+  known. Left: the matrices' copies (26 ms).
+- **The CPU lanes on the box, built alike this time**: ahead on `tree`
+  (3 to 4.6 times), `pow2` (1.4 to 1.6), ana's product from 512 (4 to
+  15%); within 10% either way on `collatz` and `mix`; behind by a
+  millisecond or two on every program that takes under 10 ms (0.003 to
+  0.004 s against 0.002), which here it is not. So the second box's
+  loss on ana's product was its clang 14, and the millisecond is the
+  machine or its two cores, not the libc (the same under both now):
+  the next point.
+- **The millisecond of a short program: found here, cut here, not run
+  on the box since.** On two of this machine's cores the bundle's
+  binaries lost it too (`MEASURED.md` has the table). It was the huge
+  pages the runtime asked for under the program's stack and each
+  thread's heap, which a program pays for at its first touch (and a
+  short one touches a few KB), and, where a process is given fewer
+  cores than the machine has, a thread for each of the machine's. Now
+  the first 2 MB of a stack and of a thread's heap are small pages
+  (what is past them is still asked for huge), and the threads are as
+  many as the cores the process may run on (a container's quota of
+  time is not read: `box.sh` gives `--threads` there). Left: 0.05 to
+  0.08 ms on a program that does nothing, the program's own thread and
+  the first other one. Running the program on the first thread, on the
+  big stack (swapcontext), would take the first away; it was not done:
+  the driver's calls would then come from a stack that is not the
+  thread's own, and no card is here to try that on. Waiting 20 or 60
+  microseconds before the other threads are made was tried: nothing
+  for a program that does nothing, 0.03 to 0.04 ms lost on those that
+  fork.
+- **`calc_add`** is still sent no task.
+- **What is known to be weak in the new start**: the arrays read back
+  at the end of a call are written over the host's cells as they come,
+  so if that copy fails the program stops (it says so) where a round's
+  failure is made up for; the device file's bytes depend on the
+  directory it was built in; a card of a family the file has no
+  machine code for (older than 2016's, or newer than 89) makes the
+  driver compile at the first run, which was not seen on a card; and
+  nothing but a GTX 1080 under driver 580 has run any of it.
+
+## What the box said the fourth time, 12-06, and what is left
+
+`test/gpu/REPORT-gtx1080-4.txt` (`3db3f6f`, the same kind of box as the
+third time: GTX 1080, two cores of a Core i3-4130). `MEASURED.md` ("The
+fourth rental") has the rows.
+
+- **The host's 105 ms: gone on the card too.** Ana's matrix product on
+  the GPU lane went from 0.107, 0.230 and 0.211 s (512, 1024, 2048) to
+  0.080, 0.154 and 0.181. Upstream's are 0.076, 0.103 and 0.164: still
+  ahead at each, by 5%, 1.5 times and 10%.
+- **What is left at 1024**, by the lane's own count (`--gpu-stats`, two
+  runs by hand): the card's start 52 ms, the arrays to the card and
+  back 44 ms, the device 25 to 26, the expansions 17 to 18, the answers
+  kept 11. Upstream's whole run is 103 ms and it copies no array (its
+  heap is memory the card shares). So what would close the row is the
+  arrays' 44 ms: not copying them (shared memory, as upstream) or
+  copying once for the 4 calls of the program, which now each send the
+  matrices and read them back (`rt_bang`: `bb_gpu_up` at a call's first
+  round, `bb_gpu_down` at its end). Not started. The third rental's count
+  gave the arrays 26 ms at 1024; why it is 44 now is not known.
+- **The millisecond of a short program: gone on the box.** The ten
+  programs of 2 to 5 ms (and `gemmf` 256, 18 ms) are level with
+  upstream's on one core to the millisecond `box.sh` keeps, 7 of the 11
+  level and 4 under on the two cores; the third time each of the ten
+  was a millisecond or two over. To say more
+  the script would have to time them as `bestof` does here (hundreds of
+  runs, microseconds).
+- **Every GPU row but ana's three is under upstream's now** (23 of 26):
+  the start, 43 to 63 ms, is under upstream's by 5 to 12 ms on each
+  small program, where the third time three rows fell within its noise.
+- **`calc_add`** is still sent no task.
+- **`mix` 3^10 on one core** is the one CPU row over upstream's (0.083
+  against 0.079), as it was; here it is level (0.0619 against 0.0632).
+
+## What the box said the fifth time, 12-06, and what is left
+
+`test/gpu/REPORT-gtx1080-5.txt` and `-5-ab.txt` (another box: GTX 1080,
+14 cores of a Xeon E5-2680 v4, kernel 5.15). `MEASURED.md` ("The fifth
+rental") has the rows.
+
+- **The arrays' copies: mostly gone.** An array of 2 MB or more stays
+  on the device from one `!` to the next (`rt/runtime.c`, "Arrays the
+  device keeps"): a call sends the chunks the host touched since, and
+  the host reads a chunk back when it touches it (its pages are closed
+  meanwhile, and the touch faults). Ana's product at 1024 sent 64 MB
+  and read back 64 before, 16 and 4 now: 36 ms to 9 by the lane's
+  count. `BENDBIS_GPU_KEEP=0` is the old way.
+- **The answers kept: gone.** An expansion finds an answer by its place
+  in the expansion before (its words compared), and the table by words
+  is filled only if it is asked. At 1024 on that box: 0.3 ms where the
+  fourth rental's had 11; the expansions 10 ms (17 to 18 there, on
+  another CPU; on olimpo 8.5 to 4.7).
+- **Ana's product on the card is behind upstream at no size** on that
+  box: level at 1024, 7 to 17% ahead at 2048, level to 12% ahead at
+  256 and 512, by the medians of 15 or 21 runs taken in turn. Its best
+  of 5 is not enough there: the card's start, 85 to 125 ms, varies by
+  20 from run to run.
+- **Left at 1024**, by the lane's count on that box: the start 94 to
+  114 ms, the device 21 to 24, the expansions 10, the arrays 9. What
+  would move it is the expansions (each `!` is expanded twice, 16384
+  tasks of 23 words each time).
+- **What reading back costs**: 1.3 to 2.4 ms a chunk there, the
+  device's copy to the host at about 1.3 GB/s. A program that goes
+  back and forth (`test/gpu/keep.bend`, 16 MB) takes 1.18 to 1.23
+  times upstream's time, whose heap the card shares. Memory the driver has pinned would copy
+  faster; not tried.
+- **The card started with the program** is worth 13 to 24 ms where the
+  program works 30 ms before its first `!` (the product at 2048); at
+  1024 it was 5 ms under to 10 over, at 512 2 over (8 to 16 while the
+  start was begun before the threads were made). Shown to help at 2048
+  only; `BENDBIS_GPU_EARLY=0` turns it off.
+- **`mix` 3^10 on one core** is 1.4 times behind upstream on that Xeon
+  (0.115 s against 0.082), 5% on the fourth rental's Core i3, level on
+  olimpo. Not looked into.
+- **What is known to be weak in the new parts**: the handler is the
+  process's SIGSEGV handler from the first array kept on (a fault that
+  is no array's gets the disposition there was before, and is made
+  again); the driver is called from it; a read-back that fails at a
+  touch stops the program (it says so), where a round's failure is made
+  up for; the device holds a second block as big as each array it keeps
+  once a second `!` has been on it; 64 arrays at most are kept at a
+  time; three of these changes were made during the rental, each run
+  through `mock.sh` first, and only a GTX 1080 under driver 580 and
+  kernel 5.15 has run any of it.
+
+## The adjunction (2026-12-06, not built blind)
+
+`impl/adj/`: upstream Bend and bendbis as two categories, the inclusion F
+and the lowering G between them, and cata's levels (functor, squares of
+meaning, the way back, adjunction), 38 laws in `impl/adj/LAWS.bend`, each
+proved (`bash impl/adj/check.sh`: 9 modules, `--verdict`, all at once, 59
+s; `bash impl/adj/mutants.sh`: 5 of 5 mutants refused). Measured at the two
+commands by `impl/test/adj.sh` (105 rows agree; `ADJ_MUT=neg` 16 differ,
+`ADJ_MUT=lt` 12). `impl/adj/README.md` says what the proofs do not say:
+above all that the model's meaning, `B.core`, has no book for a program
+that uses F64 (it is for one self-contained file), and that G's square is
+how `B.core` is defined.
+
+Found there: bendbis took an import path with a dot in a directory's
+name, which upstream refuses (fixed, `8e565c6`); and `bendbis lower`
+writes an absolute path, which upstream refuses where bendbis sits under
+such a directory (the nix store): `bendbis lower FILE.bend --lib PATH`
+now writes the path its caller gives, and `bendbis lib` prints the
+library to put there (`adj.sh`: `G-lib`, `idem-lib` in `d.x/2e`). F64 has
+no arithmetic and no literal here (`1.5d` is refused), though `README.md`
+describes both; `README.md`'s list of the command's forms does not have
+`--lib` and `lib` (it is the human's file).

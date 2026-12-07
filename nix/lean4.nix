@@ -1,8 +1,5 @@
-# Copied from ana (github:hhefesto/ana, nix/lean4.nix, as its commit 8e9b636
-# added it), unchanged but for these three lines: bendbis builds the same
-# Lean on the same nixpkgs, so it is the store path ana's devShell built.
 # Lean v4.34.0, the one release Bend's `--verdict` accepts (bend2/safe.ts:
-# LEAN_VERSION "4.34.0"; the user 2026-11-12: Lean 4.34 in the devShell).
+# LEAN_VERSION "4.34.0").
 # nixpkgs went 4.30.0 -> 4.34.1 -> 4.35.0 and never shipped 4.34.0, so this
 # is nixpkgs' own lean4 package (as of NixOS/nixpkgs d20c388674aa, 4.35.0)
 # with the version, the source hash and the vendored mimalloc tag of v4.34.0

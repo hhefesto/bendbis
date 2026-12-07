@@ -1,0 +1,22 @@
+import Base
+
+def leaf(n: Nat, +x: U32) -> U32:
+  match n:
+    case 0n:
+      x
+    case 1n+p:
+      leaf(p, (x * 1664525 + 1013904223 : U32))
+
+def tree(+d: Nat, +x: U32) -> U32:
+  match d:
+    case 0n:
+      leaf(2n, x)
+    case 1n+p:
+      a b = tree(p, (x * 2 : U32)) tree(p, (x * 2 + 1 : U32))
+      (a .^. b : U32)
+
+def val() -> U32:
+  tree!(2n, 1)
+
+def main() -> IO(Unit):
+  IO.print(U32.show(val()))

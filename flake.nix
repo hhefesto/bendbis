@@ -1,34 +1,33 @@
 {
-  description = "bendbis: Bend implemented in Bend, a port of upstream Bend's bend2 checked against upstream bend";
+  description = "Bend, from its laws: bendbis";
 
-  # ana's nixpkgs (its flake.lock, 2026-11): the same nixpkgs builds the same
-  # Lean v4.34.0, so nix/lean4.nix is a store path delfos and olimpo have.
+  # The nixpkgs bendbis master builds with: the same Lean v4.34.0, so
+  # nix/lean4.nix is a store path this machine has.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/0bb7ec54c8483066ec9d7720e780a5caa71f8612";
-  # Upstream Bend, the oracle, at the commit bendbis is gated against
-  # (bendlang/bend 0e2f38f7, 2026-11-18). Its own flake packages a release
-  # archive (2.0.40 at this commit), whose bendtt.lean is not this commit's,
-  # so bendbis takes the sources and runs bend2/main.ts under bun, as the
-  # gates' bend-head does.
+  # Upstream Bend, pinned (bendlang/bend 0e2f38f7, 2026-11-18, 2.0.40): the
+  # laws are checked with this one, and the judge compares against it. Its
+  # sources run under bun, with the kernel `--verdict` needs built from
+  # this commit's bend2/bendtt.lean.
   inputs.bend-src = {
     url = "github:bendlang/bend/0e2f38f759cc830849e489307f3d256a7d148288";
     flake = false;
   };
 
   outputs =
-    { self, nixpkgs, bend-src }:
+    {
+      self,
+      nixpkgs,
+      bend-src,
+    }:
     let
       systems = [
         "x86_64-linux"
         "aarch64-linux"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (import nixpkgs { inherit system; }));
-      # Lean v4.34.0, the one release `bend --verdict` accepts (bend2/safe.ts
-      # LEAN_VERSION); nixpkgs never shipped it, so it builds from source
+      # Lean v4.34.0, the one release `bend --verdict` accepts
       leanFor = pkgs: pkgs.callPackage ./nix/lean4.nix { };
-      # BendTT, the kernel `bend --verdict` checks a book with: the pinned
-      # commit's bend2/bendtt.lean, built as bend2/safe.ts kernel_bin builds
-      # it (lean -c, then leanc -O3 -DNDEBUG), once, in the store. bend takes
-      # it from $BENDTT and builds nothing in ~/.bend.
+      # BendTT, the kernel `bend --verdict` rechecks a book with
       bendttFor =
         pkgs:
         pkgs.runCommandCC "bendtt" { nativeBuildInputs = [ (leanFor pkgs) ]; } ''
@@ -38,9 +37,8 @@
           leanc -O3 -DNDEBUG bendtt.c -o bendtt
           install -Dm755 bendtt $out/bin/bendtt
         '';
-      # upstream bend at the pinned commit, from its sources: clang on PATH
-      # (bend -o needs clang 14+), telemetry off (main.ts's daily version
-      # check), bun's stack as the gates run it, and $BENDTT unless set
+      # upstream bend at the pinned commit: clang on PATH (bend -o needs
+      # it), telemetry off, and $BENDTT unless set
       bendFor =
         pkgs:
         pkgs.writeShellScriptBin "bend" ''
@@ -49,37 +47,63 @@
           export PATH=${pkgs.clang}/bin:$PATH
           exec ${pkgs.bun}/bin/bun ${bend-src}/bend2/main.ts "$@"
         '';
-      # comp.ts's C runtime with its four holes a NUL each (lib/runtime_c.txt
-      # is this file; gate/runtime_c.sh checks they agree)
-      runtimeCFor =
+      # CUDA 12.9 (NVIDIA's, unfree: taken only by what is named cuda below)
+      cudaFor =
         pkgs:
-        pkgs.runCommand "runtime-c" { nativeBuildInputs = [ pkgs.bun ]; } ''
-          export HOME=$TMPDIR
-          mkdir src
-          cp -r ${bend-src}/bend2 src/bend2
-          chmod -R u+w src
-          printf '\nexport const RUNTIME_C_HOLES = runtime_c("\\0", "\\0", "\\0", "\\0");\n' >> src/bend2/comp.ts
-          cp ${./nix/runtime_c.ts} src/runtime_c.ts
-          BEND_NO_TELEMETRY=1 bun src/runtime_c.ts $out
+        (import nixpkgs {
+          inherit (pkgs.stdenv.hostPlatform) system;
+          config.allowUnfree = true;
+        }).cudaPackages_12_9;
+      # its compiler with its headers: with it on PATH `bendbis FILE -o OUT`
+      # also builds the program's device file (OUT.gpu.fatbin)
+      nvccFor =
+        pkgs:
+        let
+          cu = cudaFor pkgs;
+        in
+        pkgs.writeShellScriptBin "nvcc" ''
+          exec ${cu.cuda_nvcc}/bin/nvcc -I${cu.cuda_cudart}/include -I${cu.cuda_cccl}/include "$@"
+        '';
+      # what upstream bend's -o asks of $CUDA_HOME to build a binary whose
+      # `!` can run on a card: nvrtc.h and cuda.h, libnvrtc, and the
+      # driver's library to link against (a stub: the card's machine has
+      # the real one). test/gpu/bundle.sh: BUNDLE_CUDA_HOME
+      cudaHomeFor =
+        pkgs:
+        let
+          cu = cudaFor pkgs;
+        in
+        pkgs.runCommand "cuda-home" { } ''
+          mkdir -p $out/include $out/lib64
+          ln -s ${cu.cuda_cudart}/include/* ${cu.cuda_nvrtc.include}/include/* $out/include/
+          ln -s ${cu.cuda_cudart}/lib/libcudart* ${cu.cuda_cudart}/lib/stubs/libcuda.so* ${cu.cuda_nvrtc.lib}/lib/* $out/lib64/
+          ln -s lib64 $out/lib
         '';
     in
     {
       packages = forAllSystems (pkgs: {
-        runtime-c = runtimeCFor pkgs;
         bend = bendFor pkgs;
-        lean4 = leanFor pkgs;
         bendtt = bendttFor pkgs;
         default = bendFor pkgs;
+        cuda-home = cudaHomeFor pkgs;
       });
 
-      # `nix develop`: bend (upstream, the pinned commit) with $BENDTT, so
-      # `bend FILE --verdict` works, and Lean v4.34.0 itself (lean, lake,
-      # leanc). Nothing goes in ~/.elan or ~/.bend/bendtt.
+      # `nix develop`: bend with its kernel, and clang for what bendbis
+      # builds
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           packages = [
             (bendFor pkgs)
-            (leanFor pkgs)
+            pkgs.clang
+          ];
+          BENDTT = "${bendttFor pkgs}/bin/bendtt";
+        };
+        # `nix develop .#cuda`: the same, and nvcc
+        cuda = pkgs.mkShell {
+          packages = [
+            (bendFor pkgs)
+            pkgs.clang
+            (nvccFor pkgs)
           ];
           BENDTT = "${bendttFor pkgs}/bin/bendtt";
         };

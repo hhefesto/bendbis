@@ -1,0 +1,379 @@
+== the box
+date: 2026-12-06T23:08:42Z
+cpu: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz, 56 threads, of which this box may use 14: every run below but the one-core ones is given --threads 14
+memory: 31 GB
+card: NVIDIA GeForce GTX 1080, 580.196.07, 8192 MiB
+the driver's library: /usr/lib/x86_64-linux-gnu/libcuda.so.1
+the binaries: built where the bundle was made, bendbis's and upstream's by the same clang for any x86-64; bendbis's device files by nvcc there (the machine's code for cards of families 61, 75, 86, 89; CUDA's portable code for others, which the driver compiles)
+
+
+== each program: its answers against one core on the machine that made the bundle (P.one), then wall seconds, best of (runs):
+==   GPU lane (P) | every core, 14 threads (P --gpu off) | one core (P --gpu off --threads 1) | the device's code on one core (P --gpu sim)
+bang: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 74 tasks in 8 rounds, 4 ! calls; upstream's binary same
+bang: 0.108 (5) | 0.003 (5) | 0.003 (5) | 0.003 (5)   [the GPU does not win; of the GPU run, the device took 0.355 ms and its start 134.300 ms]
+bang: first run: the device's file and the driver's library opened 1.723 ms, cuInit 35.306 ms, the context 94.887 ms, the device's file loaded 0.155 ms, a lane's stack 2.229 ms; first round on the device 0.126 ms; the ! calls waited 134.278 ms for the start
+bang: a later run: device 0.362 ms, start 109.708 ms: the device's file and the driver's library opened 2.414 ms, cuInit 38.073 ms, the context 66.800 ms, the device's file loaded 0.169 ms, a lane's stack 2.252 ms; first round on the device 0.126 ms; the ! calls waited 109.677 ms for the start
+calc_add: one core same; every core same; device's code on one core same; default run same, NO GPU: no task of its ! was run by a device (gpu: NVIDIA GeForce GTX 1080; ! calls on it 1, on the CPU 0; rounds 0, tasks 0, most in a round 0, rounds the ); upstream's binary same; the calculus (Spec.bend's eval, P.calc) same
+calc_add: NO GPU | 0.002 (5) | 0.002 (5) | 0.002 (5)
+calc_pow2: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 4 tasks in 1 rounds, 1 ! calls (run with --gpu-lanes 4); upstream's binary same; the calculus (Spec.bend's eval, P.calc) same
+calc_pow2: 0.114 (5) | 0.003 (5) | 0.002 (5) | 0.003 (5)   [the GPU does not win; of the GPU run, the device took 0.336 ms and its start 150.644 ms]
+calc_pow2: first run: the device's file and the driver's library opened 1.927 ms, cuInit 33.746 ms, the context 112.638 ms, the device's file loaded 0.089 ms, a lane's stack 2.243 ms; first round on the device 0.336 ms; the ! calls waited 150.679 ms for the start
+calc_pow2: a later run: device 0.324 ms, start 111.815 ms: the device's file and the driver's library opened 1.651 ms, cuInit 35.431 ms, the context 72.365 ms, the device's file loaded 0.102 ms, a lane's stack 2.265 ms; first round on the device 0.324 ms; the ! calls waited 111.836 ms for the start
+calc_sum: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 4 tasks in 1 rounds, 1 ! calls (run with --gpu-lanes 4); upstream's binary same; the calculus (Spec.bend's eval, P.calc) same
+calc_sum: 0.111 (5) | 0.002 (5) | 0.002 (5) | 0.003 (5)   [the GPU does not win; of the GPU run, the device took 2.340 ms and its start 125.816 ms]
+calc_sum: first run: the device's file and the driver's library opened 1.719 ms, cuInit 38.660 ms, the context 76.880 ms, the device's file loaded 0.102 ms, a lane's stack 8.455 ms; first round on the device 2.340 ms; the ! calls waited 125.858 ms for the start
+calc_sum: a later run: device 0.300 ms, start 75.716 ms: the device's file and the driver's library opened 1.450 ms, cuInit 11.712 ms, the context 60.228 ms, the device's file loaded 0.094 ms, a lane's stack 2.231 ms; first round on the device 0.300 ms; the ! calls waited 75.752 ms for the start
+calc_walk: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 2 tasks in 1 rounds, 1 ! calls; upstream's binary same; the calculus (Spec.bend's eval, P.calc) same
+calc_walk: 0.113 (5) | 0.002 (5) | 0.002 (5) | 0.002 (5)   [the GPU does not win; of the GPU run, the device took 0.298 ms and its start 115.216 ms]
+calc_walk: first run: the device's file and the driver's library opened 1.702 ms, cuInit 35.897 ms, the context 75.196 ms, the device's file loaded 0.117 ms, a lane's stack 2.304 ms; first round on the device 0.298 ms; the ! calls waited 115.256 ms for the start
+calc_walk: a later run: device 0.281 ms, start 96.278 ms: the device's file and the driver's library opened 1.667 ms, cuInit 35.911 ms, the context 56.375 ms, the device's file loaded 0.105 ms, a lane's stack 2.220 ms; first round on the device 0.281 ms; the ! calls waited 96.325 ms for the start
+collatz_14: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+collatz_14: 0.112 (5) | 0.003 (5) | 0.004 (5) | 0.007 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 0.473 ms and its start 110.287 ms]
+collatz_14: first run: the device's file and the driver's library opened 1.669 ms, cuInit 34.762 ms, the context 71.536 ms, the device's file loaded 0.101 ms, a lane's stack 2.219 ms; first round on the device 0.473 ms; the ! calls waited 110.323 ms for the start
+collatz_14: a later run: device 0.478 ms, start 102.628 ms: the device's file and the driver's library opened 1.748 ms, cuInit 32.462 ms, the context 66.089 ms, the device's file loaded 0.103 ms, a lane's stack 2.226 ms; first round on the device 0.478 ms; the ! calls waited 102.675 ms for the start
+collatz_18: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+collatz_18: 0.114 (5) | 0.007 (5) | 0.045 (5) | 0.056 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 0.775 ms and its start 113.736 ms]
+collatz_18: first run: the device's file and the driver's library opened 1.760 ms, cuInit 32.651 ms, the context 76.985 ms, the device's file loaded 0.114 ms, a lane's stack 2.225 ms; first round on the device 0.775 ms; the ! calls waited 113.770 ms for the start
+collatz_18: a later run: device 0.744 ms, start 90.623 ms: the device's file and the driver's library opened 2.543 ms, cuInit 29.897 ms, the context 55.821 ms, the device's file loaded 0.121 ms, a lane's stack 2.240 ms; first round on the device 0.744 ms; the ! calls waited 90.662 ms for the start
+collatz_22: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+collatz_22: 0.127 (5) | 0.075 (5) | 0.833 (5) | 0.948 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 9.083 ms and its start 141.983 ms]
+collatz_22: first run: the device's file and the driver's library opened 2.422 ms, cuInit 33.214 ms, the context 103.911 ms, the device's file loaded 0.114 ms, a lane's stack 2.321 ms; first round on the device 9.083 ms; the ! calls waited 142.032 ms for the start
+collatz_22: a later run: device 6.079 ms, start 94.506 ms: the device's file and the driver's library opened 1.584 ms, cuInit 33.340 ms, the context 57.213 ms, the device's file loaded 0.127 ms, a lane's stack 2.243 ms; first round on the device 6.079 ms; the ! calls waited 94.542 ms for the start
+collatz_26: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+collatz_26: 0.212 (5) | 1.328 (5) | 16.922 (1) | 18.003 (1)   [GPU < every core < one core; of the GPU run, the device took 98.051 ms and its start 142.640 ms]
+collatz_26: first run: the device's file and the driver's library opened 1.823 ms, cuInit 32.854 ms, the context 102.651 ms, the device's file loaded 0.123 ms, a lane's stack 5.190 ms; first round on the device 98.051 ms; the ! calls waited 142.677 ms for the start
+collatz_26: a later run: device 84.980 ms, start 100.511 ms: the device's file and the driver's library opened 1.834 ms, cuInit 32.146 ms, the context 64.445 ms, the device's file loaded 0.120 ms, a lane's stack 1.965 ms; first round on the device 84.980 ms; the ! calls waited 100.535 ms for the start
+gemm_cases: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 151 tasks in 10 rounds, 10 ! calls; upstream's binary same
+gemm_cases: 0.114 (5) | 0.003 (5) | 0.003 (5) | 0.003 (5)   [the GPU does not win; of the GPU run, the device took 0.659 ms and its start 111.140 ms]
+gemm_cases: first run: the device's file and the driver's library opened 1.537 ms, cuInit 37.020 ms, the context 69.814 ms, the device's file loaded 0.787 ms, a lane's stack 1.982 ms; first round on the device 0.115 ms; the ! calls waited 111.039 ms for the start
+gemm_cases: a later run: device 0.704 ms, start 112.119 ms: the device's file and the driver's library opened 1.818 ms, cuInit 32.779 ms, the context 74.723 ms, the device's file loaded 0.822 ms, a lane's stack 1.976 ms; first round on the device 0.104 ms; the ! calls waited 112.037 ms for the start
+gemmf_1024: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 65536 tasks in 4 rounds, 4 ! calls; upstream's binary same
+gemmf_1024: 0.160 (5) | 0.117 (5) | 1.276 (5) | 3.472 (3)   [the GPU does not win: every core < GPU; of the GPU run, the device took 24.624 ms and its start 113.591 ms]
+gemmf_1024: first run: the device's file and the driver's library opened 1.831 ms, cuInit 36.255 ms, the context 72.525 ms, the device's file loaded 0.703 ms, a lane's stack 2.277 ms; first round on the device 6.467 ms; the ! calls waited 109.080 ms for the start
+gemmf_1024: a later run: device 24.422 ms, start 113.767 ms: the device's file and the driver's library opened 2.776 ms, cuInit 38.265 ms, the context 69.591 ms, the device's file loaded 0.849 ms, a lane's stack 2.285 ms; first round on the device 6.262 ms; the ! calls waited 109.425 ms for the start
+gemmf_2048: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+gemmf_2048: 0.220 (5) | 0.241 (5) | 2.548 (5) | 7.018 (3)   [GPU < every core < one core; of the GPU run, the device took 53.667 ms and its start 116.804 ms]
+gemmf_2048: first run: the device's file and the driver's library opened 2.583 ms, cuInit 33.882 ms, the context 77.238 ms, the device's file loaded 0.828 ms, a lane's stack 2.272 ms; first round on the device 53.667 ms; the ! calls waited 96.809 ms for the start
+gemmf_2048: a later run: device 45.517 ms, start 104.852 ms: the device's file and the driver's library opened 2.319 ms, cuInit 30.970 ms, the context 68.854 ms, the device's file loaded 0.730 ms, a lane's stack 1.980 ms; first round on the device 45.517 ms; the ! calls waited 84.723 ms for the start
+gemmf_256: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 4096 tasks in 4 rounds, 4 ! calls; upstream's binary same
+gemmf_256: 0.128 (5) | 0.006 (5) | 0.026 (5) | 0.064 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 1.627 ms and its start 105.777 ms]
+gemmf_256: first run: the device's file and the driver's library opened 1.766 ms, cuInit 35.195 ms, the context 66.144 ms, the device's file loaded 0.714 ms, a lane's stack 1.958 ms; first round on the device 0.430 ms; the ! calls waited 105.096 ms for the start
+gemmf_256: a later run: device 1.609 ms, start 94.233 ms: the device's file and the driver's library opened 1.589 ms, cuInit 32.748 ms, the context 57.236 ms, the device's file loaded 0.703 ms, a lane's stack 1.958 ms; first round on the device 0.430 ms; the ! calls waited 93.402 ms for the start
+gemmf_512: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 4 rounds, 4 ! calls; upstream's binary same
+gemmf_512: 0.113 (5) | 0.019 (5) | 0.194 (5) | 0.461 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 3.128 ms and its start 97.453 ms]
+gemmf_512: first run: the device's file and the driver's library opened 2.239 ms, cuInit 30.395 ms, the context 62.174 ms, the device's file loaded 0.689 ms, a lane's stack 1.955 ms; first round on the device 0.909 ms; the ! calls waited 96.347 ms for the start
+gemmf_512: a later run: device 3.120 ms, start 102.411 ms: the device's file and the driver's library opened 2.268 ms, cuInit 34.652 ms, the context 62.737 ms, the device's file loaded 0.775 ms, a lane's stack 1.979 ms; first round on the device 0.905 ms; the ! calls waited 101.317 ms for the start
+keep: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 19 tasks in 14 rounds, 5 ! calls; upstream's binary same
+keep: 0.143 (5) | 0.003 (5) | 0.002 (5) | 0.003 (5)   [the GPU does not win; of the GPU run, the device took 1.006 ms and its start 98.556 ms]
+keep: first run: the device's file and the driver's library opened 1.878 ms, cuInit 29.511 ms, the context 65.069 ms, the device's file loaded 0.146 ms, a lane's stack 1.951 ms; first round on the device 0.261 ms; the ! calls waited 98.620 ms for the start
+keep: a later run: device 0.994 ms, start 101.522 ms: the device's file and the driver's library opened 1.617 ms, cuInit 30.123 ms, the context 67.700 ms, the device's file loaded 0.145 ms, a lane's stack 1.937 ms; first round on the device 0.269 ms; the ! calls waited 101.512 ms for the start
+mix_10: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 29524 tasks in 10 rounds, 1 ! calls; upstream's binary same
+mix_10: 0.115 (5) | 0.011 (5) | 0.089 (5) | 0.105 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 1.286 ms and its start 109.030 ms]
+mix_10: first run: the device's file and the driver's library opened 1.480 ms, cuInit 33.942 ms, the context 71.515 ms, the device's file loaded 0.169 ms, a lane's stack 1.925 ms; first round on the device 0.886 ms; the ! calls waited 109.061 ms for the start
+mix_10: a later run: device 1.276 ms, start 103.152 ms: the device's file and the driver's library opened 1.592 ms, cuInit 30.850 ms, the context 68.627 ms, the device's file loaded 0.169 ms, a lane's stack 1.914 ms; first round on the device 0.863 ms; the ! calls waited 103.195 ms for the start
+mix_7: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 3280 tasks in 8 rounds, 1 ! calls; upstream's binary same
+mix_7: 0.111 (5) | 0.003 (5) | 0.005 (5) | 0.007 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 0.810 ms and its start 102.892 ms]
+mix_7: first run: the device's file and the driver's library opened 1.729 ms, cuInit 29.983 ms, the context 69.064 ms, the device's file loaded 0.179 ms, a lane's stack 1.938 ms; first round on the device 0.530 ms; the ! calls waited 102.928 ms for the start
+mix_7: a later run: device 0.617 ms, start 99.592 ms: the device's file and the driver's library opened 1.579 ms, cuInit 28.433 ms, the context 67.468 ms, the device's file loaded 0.170 ms, a lane's stack 1.942 ms; first round on the device 0.393 ms; the ! calls waited 99.616 ms for the start
+pow2_22: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+pow2_22: 0.115 (5) | 0.005 (5) | 0.023 (5) | 0.004 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 0.441 ms and its start 101.474 ms]
+pow2_22: first run: the device's file and the driver's library opened 1.611 ms, cuInit 36.098 ms, the context 61.751 ms, the device's file loaded 0.085 ms, a lane's stack 1.928 ms; first round on the device 0.441 ms; the ! calls waited 101.512 ms for the start
+pow2_22: a later run: device 0.524 ms, start 97.023 ms: the device's file and the driver's library opened 1.655 ms, cuInit 35.313 ms, the context 58.001 ms, the device's file loaded 0.111 ms, a lane's stack 1.943 ms; first round on the device 0.524 ms; the ! calls waited 97.066 ms for the start
+pow2_26: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+pow2_26: 0.096 (5) | 0.030 (5) | 0.299 (5) | 0.004 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 0.533 ms and its start 105.025 ms]
+pow2_26: first run: the device's file and the driver's library opened 1.622 ms, cuInit 35.262 ms, the context 66.095 ms, the device's file loaded 0.098 ms, a lane's stack 1.948 ms; first round on the device 0.533 ms; the ! calls waited 105.058 ms for the start
+pow2_26: a later run: device 0.766 ms, start 84.227 ms: the device's file and the driver's library opened 1.524 ms, cuInit 28.389 ms, the context 52.267 ms, the device's file loaded 0.095 ms, a lane's stack 1.953 ms; first round on the device 0.766 ms; the ! calls waited 84.323 ms for the start
+pow2_30: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+pow2_30: 0.105 (5) | 0.370 (5) | 4.649 (3) | 0.004 (5)   [GPU < every core < one core; of the GPU run, the device took 0.442 ms and its start 114.610 ms]
+pow2_30: first run: the device's file and the driver's library opened 1.700 ms, cuInit 33.642 ms, the context 74.056 ms, the device's file loaded 0.105 ms, a lane's stack 5.107 ms; first round on the device 0.442 ms; the ! calls waited 114.669 ms for the start
+pow2_30: a later run: device 0.513 ms, start 98.390 ms: the device's file and the driver's library opened 1.726 ms, cuInit 31.962 ms, the context 62.404 ms, the device's file loaded 0.084 ms, a lane's stack 2.213 ms; first round on the device 0.513 ms; the ! calls waited 98.428 ms for the start
+threads: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 208 tasks in 3 rounds, 3 ! calls; upstream's binary same
+threads: 0.157 (5) | 0.040 (5) | 0.041 (5) | 0.037 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 0.891 ms and its start 115.978 ms]
+threads: first run: the device's file and the driver's library opened 1.519 ms, cuInit 31.326 ms, the context 65.336 ms, the device's file loaded 0.097 ms, a lane's stack 17.699 ms; first round on the device 0.747 ms; the ! calls waited 116.059 ms for the start
+threads: a later run: device 0.472 ms, start 89.143 ms: the device's file and the driver's library opened 1.500 ms, cuInit 30.508 ms, the context 54.810 ms, the device's file loaded 0.098 ms, a lane's stack 2.226 ms; first round on the device 0.375 ms; the ! calls waited 89.231 ms for the start
+tree_12: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 4096 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_12: 0.110 (5) | 0.002 (5) | 0.003 (5) | 0.006 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 0.364 ms and its start 100.847 ms]
+tree_12: first run: the device's file and the driver's library opened 1.528 ms, cuInit 30.529 ms, the context 66.464 ms, the device's file loaded 0.098 ms, a lane's stack 2.228 ms; first round on the device 0.364 ms; the ! calls waited 100.885 ms for the start
+tree_12: a later run: device 0.458 ms, start 100.387 ms: the device's file and the driver's library opened 1.722 ms, cuInit 32.164 ms, the context 64.190 ms, the device's file loaded 0.095 ms, a lane's stack 2.215 ms; first round on the device 0.458 ms; the ! calls waited 100.415 ms for the start
+tree_16: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_16: 0.110 (5) | 0.004 (5) | 0.015 (5) | 0.014 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 0.473 ms and its start 97.492 ms]
+tree_16: first run: the device's file and the driver's library opened 1.679 ms, cuInit 29.782 ms, the context 63.648 ms, the device's file loaded 0.115 ms, a lane's stack 2.267 ms; first round on the device 0.473 ms; the ! calls waited 97.534 ms for the start
+tree_16: a later run: device 0.457 ms, start 96.150 ms: the device's file and the driver's library opened 1.736 ms, cuInit 32.353 ms, the context 59.734 ms, the device's file loaded 0.097 ms, a lane's stack 2.228 ms; first round on the device 0.457 ms; the ! calls waited 96.185 ms for the start
+tree_20: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_20: 0.102 (5) | 0.018 (5) | 0.161 (5) | 0.172 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 0.474 ms and its start 122.314 ms]
+tree_20: first run: the device's file and the driver's library opened 1.522 ms, cuInit 34.460 ms, the context 78.758 ms, the device's file loaded 0.096 ms, a lane's stack 7.477 ms; first round on the device 0.474 ms; the ! calls waited 122.407 ms for the start
+tree_20: a later run: device 0.549 ms, start 95.544 ms: the device's file and the driver's library opened 1.568 ms, cuInit 30.395 ms, the context 61.267 ms, the device's file loaded 0.099 ms, a lane's stack 2.215 ms; first round on the device 0.549 ms; the ! calls waited 95.583 ms for the start
+tree_22: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_22: 0.096 (5) | 0.056 (5) | 0.599 (5) | 0.678 (5)   [the GPU does not win: every core < GPU; of the GPU run, the device took 3.253 ms and its start 117.785 ms]
+tree_22: first run: the device's file and the driver's library opened 1.487 ms, cuInit 34.597 ms, the context 79.376 ms, the device's file loaded 0.098 ms, a lane's stack 2.227 ms; first round on the device 3.253 ms; the ! calls waited 117.800 ms for the start
+tree_22: a later run: device 0.797 ms, start 96.076 ms: the device's file and the driver's library opened 1.543 ms, cuInit 31.698 ms, the context 60.484 ms, the device's file loaded 0.112 ms, a lane's stack 2.240 ms; first round on the device 0.797 ms; the ! calls waited 96.116 ms for the start
+tree_24: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 16384 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_24: 0.130 (5) | 0.208 (5) | 2.401 (5) | 2.688 (5)   [GPU < every core < one core; of the GPU run, the device took 1.544 ms and its start 127.989 ms]
+tree_24: first run: the device's file and the driver's library opened 1.902 ms, cuInit 31.129 ms, the context 92.577 ms, the device's file loaded 0.118 ms, a lane's stack 2.262 ms; first round on the device 1.544 ms; the ! calls waited 128.034 ms for the start
+tree_24: a later run: device 1.564 ms, start 94.707 ms: the device's file and the driver's library opened 1.718 ms, cuInit 31.247 ms, the context 59.379 ms, the device's file loaded 0.112 ms, a lane's stack 2.250 ms; first round on the device 1.564 ms; the ! calls waited 94.750 ms for the start
+tree_8: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 256 tasks in 1 rounds, 1 ! calls; upstream's binary same
+tree_8: 0.124 (5) | 0.002 (5) | 0.002 (5) | 0.003 (5)   [the GPU does not win; of the GPU run, the device took 0.314 ms and its start 116.943 ms]
+tree_8: first run: the device's file and the driver's library opened 1.697 ms, cuInit 34.227 ms, the context 78.618 ms, the device's file loaded 0.115 ms, a lane's stack 2.287 ms; first round on the device 0.314 ms; the ! calls waited 116.989 ms for the start
+tree_8: a later run: device 0.371 ms, start 93.166 ms: the device's file and the driver's library opened 1.408 ms, cuInit 32.378 ms, the context 57.060 ms, the device's file loaded 0.096 ms, a lane's stack 2.223 ms; first round on the device 0.371 ms; the ! calls waited 93.230 ms for the start
+two: one core same; every core same; device's code on one core same; GPU lane same, on NVIDIA GeForce GTX 1080: 1033 tasks in 3 rounds, 3 ! calls; upstream's binary same
+two: 0.096 (5) | 0.002 (5) | 0.002 (5) | 0.003 (5)   [the GPU does not win; of the GPU run, the device took 0.516 ms and its start 92.588 ms]
+two: first run: the device's file and the driver's library opened 1.645 ms, cuInit 30.462 ms, the context 58.043 ms, the device's file loaded 0.111 ms, a lane's stack 2.327 ms; first round on the device 0.328 ms; the ! calls waited 92.621 ms for the start
+two: a later run: device 0.474 ms, start 80.273 ms: the device's file and the driver's library opened 1.366 ms, cuInit 11.548 ms, the context 65.021 ms, the device's file loaded 0.102 ms, a lane's stack 2.236 ms; first round on the device 0.295 ms; the ! calls waited 80.287 ms for the start
+
+== the card's start: wall seconds of the GPU lane, best of (runs), and what the run says of its start, with what the runtime asks of the driver changed
+==   (as it is: one queue to the card, CUDA_DEVICE_MAX_CONNECTIONS=1, as upstream's runtime asks; 16 KB of stack a lane)
+pow2_22, as it is: 0.118 (5)   [same; device 0.537 ms, start 96.570 ms: the device's file and the driver's library opened 1.400 ms, cuInit 31.884 ms, the context 60.971 ms, the device's file loaded 0.087 ms, a lane's stack 2.228 ms; first round on the device 0.537 ms; the ! calls waited 96.575 ms for the start]
+pow2_22, CUDA_DEVICE_MAX_CONNECTIONS=8: 0.339 (5)   [same; device 0.530 ms, start 288.968 ms: the device's file and the driver's library opened 1.975 ms, cuInit 33.523 ms, the context 251.106 ms, the device's file loaded 0.095 ms, a lane's stack 2.269 ms; first round on the device 0.530 ms; the ! calls waited 289.009 ms for the start]
+pow2_22, CUDA_DEVICE_MAX_CONNECTIONS=32: 1.107 (5)   [same; device 0.564 ms, start 993.287 ms: the device's file and the driver's library opened 1.833 ms, cuInit 31.980 ms, the context 956.996 ms, the device's file loaded 0.154 ms, a lane's stack 2.324 ms; first round on the device 0.564 ms; the ! calls waited 993.374 ms for the start]
+pow2_22, BENDBIS_GPU_STACK=1024: 0.117 (5)   [same; device 0.446 ms, start 104.237 ms: the device's file and the driver's library opened 1.548 ms, cuInit 32.323 ms, the context 70.265 ms, the device's file loaded 0.096 ms, a lane's stack 0.004 ms; first round on the device 0.446 ms; the ! calls waited 104.295 ms for the start]
+pow2_22, BENDBIS_GPU_STACK=65536: 0.135 (5)   [same; device 0.500 ms, start 134.237 ms: the device's file and the driver's library opened 1.590 ms, cuInit 31.464 ms, the context 98.804 ms, the device's file loaded 0.091 ms, a lane's stack 2.288 ms; first round on the device 0.500 ms; the ! calls waited 134.293 ms for the start]
+pow2_22, CUDA_MODULE_LOADING=EAGER: 0.088 (5)   [same; device 0.460 ms, start 115.432 ms: the device's file and the driver's library opened 1.467 ms, cuInit 19.297 ms, the context 92.683 ms, the device's file loaded 0.079 ms, a lane's stack 1.906 ms; first round on the device 0.460 ms; the ! calls waited 115.477 ms for the start]
+tree_16, as it is: 0.105 (5)   [same; device 0.461 ms, start 106.525 ms: the device's file and the driver's library opened 1.261 ms, cuInit 32.750 ms, the context 70.448 ms, the device's file loaded 0.122 ms, a lane's stack 1.944 ms; first round on the device 0.461 ms; the ! calls waited 106.573 ms for the start]
+tree_16, CUDA_DEVICE_MAX_CONNECTIONS=8: 0.307 (5)   [same; device 0.428 ms, start 299.260 ms: the device's file and the driver's library opened 1.619 ms, cuInit 44.607 ms, the context 251.005 ms, the device's file loaded 0.098 ms, a lane's stack 1.930 ms; first round on the device 0.428 ms; the ! calls waited 299.298 ms for the start]
+tree_16, CUDA_DEVICE_MAX_CONNECTIONS=32: 1.066 (5)   [same; device 0.720 ms, start 983.103 ms: the device's file and the driver's library opened 1.996 ms, cuInit 30.734 ms, the context 948.337 ms, the device's file loaded 0.102 ms, a lane's stack 1.934 ms; first round on the device 0.720 ms; the ! calls waited 983.209 ms for the start]
+tree_16, BENDBIS_GPU_STACK=1024: 0.115 (5)   [same; device 1.533 ms, start 99.290 ms: the device's file and the driver's library opened 2.390 ms, cuInit 31.187 ms, the context 65.612 ms, the device's file loaded 0.097 ms, a lane's stack 0.004 ms; first round on the device 1.533 ms; the ! calls waited 99.336 ms for the start]
+tree_16, BENDBIS_GPU_STACK=65536: 0.115 (5)   [same; device 0.422 ms, start 96.562 ms: the device's file and the driver's library opened 1.604 ms, cuInit 30.471 ms, the context 62.389 ms, the device's file loaded 0.108 ms, a lane's stack 1.990 ms; first round on the device 0.422 ms; the ! calls waited 96.604 ms for the start]
+tree_16, CUDA_MODULE_LOADING=EAGER: 0.095 (5)   [same; device 0.428 ms, start 97.546 ms: the device's file and the driver's library opened 1.517 ms, cuInit 15.484 ms, the context 78.543 ms, the device's file loaded 0.091 ms, a lane's stack 1.911 ms; first round on the device 0.428 ms; the ! calls waited 97.597 ms for the start]
+gemmf_256, as it is: 0.104 (5)   [same; device 1.432 ms, start 85.319 ms: the device's file and the driver's library opened 1.706 ms, cuInit 13.260 ms, the context 67.717 ms, the device's file loaded 0.700 ms, a lane's stack 1.935 ms; first round on the device 0.386 ms; the ! calls waited 84.685 ms for the start]
+gemmf_256, CUDA_DEVICE_MAX_CONNECTIONS=8: 0.293 (5)   [same; device 1.453 ms, start 327.942 ms: the device's file and the driver's library opened 1.664 ms, cuInit 30.909 ms, the context 292.699 ms, the device's file loaded 0.736 ms, a lane's stack 1.934 ms; first round on the device 0.389 ms; the ! calls waited 327.107 ms for the start]
+gemmf_256, CUDA_DEVICE_MAX_CONNECTIONS=32: 1.053 (5)   [same; device 1.528 ms, start 935.570 ms: the device's file and the driver's library opened 1.806 ms, cuInit 30.564 ms, the context 900.544 ms, the device's file loaded 0.705 ms, a lane's stack 1.951 ms; first round on the device 0.410 ms; the ! calls waited 934.662 ms for the start]
+gemmf_256, BENDBIS_GPU_STACK=1024: 0.116 (5)   [same; device 1.608 ms, start 111.267 ms: the device's file and the driver's library opened 1.956 ms, cuInit 34.502 ms, the context 73.986 ms, the device's file loaded 0.817 ms, a lane's stack 0.005 ms; first round on the device 0.417 ms; the ! calls waited 110.338 ms for the start]
+gemmf_256, BENDBIS_GPU_STACK=65536: 0.108 (5)   [same; device 1.628 ms, start 82.124 ms: the device's file and the driver's library opened 1.791 ms, cuInit 13.033 ms, the context 64.449 ms, the device's file loaded 0.800 ms, a lane's stack 2.050 ms; first round on the device 0.432 ms; the ! calls waited 81.030 ms for the start]
+gemmf_256, CUDA_MODULE_LOADING=EAGER: 0.112 (5)   [same; device 1.615 ms, start 107.841 ms: the device's file and the driver's library opened 1.829 ms, cuInit 37.113 ms, the context 66.137 ms, the device's file loaded 0.829 ms, a lane's stack 1.932 ms; first round on the device 0.426 ms; the ! calls waited 107.006 ms for the start]
+
+== the arrays and when the card is started: wall seconds of the GPU lane, best of (runs), and what the run says of itself
+==   (as it is: the device keeps an array of 2 MB or more from one ! to the next and the host reads a chunk back when it touches it; the card is started when the program starts)
+==   (BENDBIS_GPU_KEEP=0: each array copied to the device and back at each !; =fresh: what is read back goes into fresh pages; BENDBIS_GPU_EARLY=0: the card started at the first !)
+gemmf_512, as it is: 0.105 (5)   [same]
+gemmf_512, as it is:   gpu: ! calls on it 4, on the CPU 0; rounds 4, tasks 16384, most in a round 4096, rounds the device failed 0; device 3.127 ms, its start 95.640 ms, arrays to it and back 4.037 ms
+gemmf_512, as it is:   gpu arrays: kept on the device 1; sent 4.0 MB, read back 2.0 MB, of which at a touch here 1 chunks of 2 MB in 2.543 ms
+gemmf_512, as it is:   gpu start: first round on the device 0.911 ms; the ! calls waited 94.456 ms for the start
+gemmf_512, as it is:   gpu host: the expansions 2.123 ms, the answers kept 0.115 ms; the tasks' words: 327680 of arguments, 16384 of answers
+gemmf_512, BENDBIS_GPU_KEEP=0: 0.110 (5)   [same]
+gemmf_512, BENDBIS_GPU_KEEP=0:   gpu: ! calls on it 4, on the CPU 0; rounds 4, tasks 16384, most in a round 4096, rounds the device failed 0; device 3.336 ms, its start 131.105 ms, arrays to it and back 9.706 ms
+gemmf_512, BENDBIS_GPU_KEEP=0:   gpu arrays: kept on the device 0; sent 16.0 MB, read back 16.0 MB, of which at a touch here 0 chunks of 2 MB in 0.000 ms
+gemmf_512, BENDBIS_GPU_KEEP=0:   gpu start: first round on the device 0.890 ms; the ! calls waited 129.883 ms for the start
+gemmf_512, BENDBIS_GPU_KEEP=0:   gpu host: the expansions 2.153 ms, the answers kept 0.111 ms; the tasks' words: 327680 of arguments, 16384 of answers
+gemmf_512, BENDBIS_GPU_KEEP=fresh: 0.102 (5)   [same]
+gemmf_512, BENDBIS_GPU_KEEP=fresh:   gpu: ! calls on it 4, on the CPU 0; rounds 4, tasks 16384, most in a round 4096, rounds the device failed 0; device 3.162 ms, its start 75.421 ms, arrays to it and back 2.912 ms
+gemmf_512, BENDBIS_GPU_KEEP=fresh:   gpu arrays: kept on the device 1; sent 4.0 MB, read back 2.0 MB, of which at a touch here 1 chunks of 2 MB in 1.366 ms
+gemmf_512, BENDBIS_GPU_KEEP=fresh:   gpu start: first round on the device 0.911 ms; the ! calls waited 74.077 ms for the start
+gemmf_512, BENDBIS_GPU_KEEP=fresh:   gpu host: the expansions 2.262 ms, the answers kept 0.118 ms; the tasks' words: 327680 of arguments, 16384 of answers
+gemmf_512, BENDBIS_GPU_EARLY=0: 0.113 (5)   [same]
+gemmf_512, BENDBIS_GPU_EARLY=0:   gpu: ! calls on it 4, on the CPU 0; rounds 4, tasks 16384, most in a round 4096, rounds the device failed 0; device 3.467 ms, its start 96.852 ms, arrays to it and back 3.793 ms
+gemmf_512, BENDBIS_GPU_EARLY=0:   gpu arrays: kept on the device 1; sent 4.0 MB, read back 2.0 MB, of which at a touch here 1 chunks of 2 MB in 2.363 ms
+gemmf_512, BENDBIS_GPU_EARLY=0:   gpu start: first round on the device 0.988 ms; the ! calls waited 96.861 ms for the start
+gemmf_512, BENDBIS_GPU_EARLY=0:   gpu host: the expansions 2.071 ms, the answers kept 0.110 ms; the tasks' words: 327680 of arguments, 16384 of answers
+gemmf_512, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0: 0.128 (5)   [same]
+gemmf_512, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu: ! calls on it 4, on the CPU 0; rounds 4, tasks 16384, most in a round 4096, rounds the device failed 0; device 4.578 ms, its start 96.256 ms, arrays to it and back 10.985 ms
+gemmf_512, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu arrays: kept on the device 0; sent 16.0 MB, read back 16.0 MB, of which at a touch here 0 chunks of 2 MB in 0.000 ms
+gemmf_512, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu start: first round on the device 1.869 ms; the ! calls waited 96.267 ms for the start
+gemmf_512, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu host: the expansions 1.667 ms, the answers kept 0.095 ms; the tasks' words: 327680 of arguments, 16384 of answers
+gemmf_1024, as it is: 0.158 (5)   [same]
+gemmf_1024, as it is:   gpu: ! calls on it 4, on the CPU 0; rounds 4, tasks 65536, most in a round 16384, rounds the device failed 0; device 24.437 ms, its start 94.366 ms, arrays to it and back 9.049 ms
+gemmf_1024, as it is:   gpu arrays: kept on the device 1; sent 16.0 MB, read back 4.0 MB, of which at a touch here 2 chunks of 2 MB in 4.862 ms
+gemmf_1024, as it is:   gpu start: first round on the device 6.238 ms; the ! calls waited 89.268 ms for the start
+gemmf_1024, as it is:   gpu host: the expansions 10.478 ms, the answers kept 0.306 ms; the tasks' words: 1507328 of arguments, 65536 of answers
+gemmf_1024, BENDBIS_GPU_KEEP=0: 0.177 (5)   [same]
+gemmf_1024, BENDBIS_GPU_KEEP=0:   gpu: ! calls on it 4, on the CPU 0; rounds 4, tasks 65536, most in a round 16384, rounds the device failed 0; device 24.295 ms, its start 108.970 ms, arrays to it and back 36.440 ms
+gemmf_1024, BENDBIS_GPU_KEEP=0:   gpu arrays: kept on the device 0; sent 64.0 MB, read back 64.0 MB, of which at a touch here 0 chunks of 2 MB in 0.000 ms
+gemmf_1024, BENDBIS_GPU_KEEP=0:   gpu start: first round on the device 6.224 ms; the ! calls waited 104.008 ms for the start
+gemmf_1024, BENDBIS_GPU_KEEP=0:   gpu host: the expansions 10.566 ms, the answers kept 0.306 ms; the tasks' words: 1507328 of arguments, 65536 of answers
+gemmf_1024, BENDBIS_GPU_KEEP=fresh: 0.145 (5)   [same]
+gemmf_1024, BENDBIS_GPU_KEEP=fresh:   gpu: ! calls on it 4, on the CPU 0; rounds 4, tasks 65536, most in a round 16384, rounds the device failed 0; device 22.861 ms, its start 100.028 ms, arrays to it and back 6.765 ms
+gemmf_1024, BENDBIS_GPU_KEEP=fresh:   gpu arrays: kept on the device 1; sent 16.0 MB, read back 4.0 MB, of which at a touch here 2 chunks of 2 MB in 2.545 ms
+gemmf_1024, BENDBIS_GPU_KEEP=fresh:   gpu start: first round on the device 5.852 ms; the ! calls waited 94.692 ms for the start
+gemmf_1024, BENDBIS_GPU_KEEP=fresh:   gpu host: the expansions 10.499 ms, the answers kept 0.301 ms; the tasks' words: 1507328 of arguments, 65536 of answers
+gemmf_1024, BENDBIS_GPU_EARLY=0: 0.160 (5)   [same]
+gemmf_1024, BENDBIS_GPU_EARLY=0:   gpu: ! calls on it 4, on the CPU 0; rounds 4, tasks 65536, most in a round 16384, rounds the device failed 0; device 23.208 ms, its start 93.435 ms, arrays to it and back 9.466 ms
+gemmf_1024, BENDBIS_GPU_EARLY=0:   gpu arrays: kept on the device 1; sent 16.0 MB, read back 4.0 MB, of which at a touch here 2 chunks of 2 MB in 5.133 ms
+gemmf_1024, BENDBIS_GPU_EARLY=0:   gpu start: first round on the device 5.983 ms; the ! calls waited 93.445 ms for the start
+gemmf_1024, BENDBIS_GPU_EARLY=0:   gpu host: the expansions 10.320 ms, the answers kept 0.314 ms; the tasks' words: 1507328 of arguments, 65536 of answers
+gemmf_1024, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0: 0.170 (5)   [same]
+gemmf_1024, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu: ! calls on it 4, on the CPU 0; rounds 4, tasks 65536, most in a round 16384, rounds the device failed 0; device 22.666 ms, its start 75.005 ms, arrays to it and back 36.373 ms
+gemmf_1024, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu arrays: kept on the device 0; sent 64.0 MB, read back 64.0 MB, of which at a touch here 0 chunks of 2 MB in 0.000 ms
+gemmf_1024, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu start: first round on the device 5.824 ms; the ! calls waited 75.014 ms for the start
+gemmf_1024, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu host: the expansions 10.089 ms, the answers kept 0.304 ms; the tasks' words: 1507328 of arguments, 65536 of answers
+gemmf_2048, as it is: 0.212 (5)   [same]
+gemmf_2048, as it is:   gpu: ! calls on it 1, on the CPU 0; rounds 1, tasks 16384, most in a round 16384, rounds the device failed 0; device 47.757 ms, its start 97.205 ms, arrays to it and back 32.699 ms
+gemmf_2048, as it is:   gpu arrays: kept on the device 1; sent 64.0 MB, read back 16.0 MB, of which at a touch here 8 chunks of 2 MB in 18.405 ms
+gemmf_2048, as it is:   gpu start: first round on the device 47.757 ms; the ! calls waited 77.201 ms for the start
+gemmf_2048, as it is:   gpu host: the expansions 5.477 ms, the answers kept 0.141 ms; the tasks' words: 376832 of arguments, 16384 of answers
+gemmf_2048, BENDBIS_GPU_KEEP=0: 0.236 (5)   [same]
+gemmf_2048, BENDBIS_GPU_KEEP=0:   gpu: ! calls on it 1, on the CPU 0; rounds 1, tasks 16384, most in a round 16384, rounds the device failed 0; device 45.523 ms, its start 117.191 ms, arrays to it and back 52.165 ms
+gemmf_2048, BENDBIS_GPU_KEEP=0:   gpu arrays: kept on the device 0; sent 64.0 MB, read back 64.0 MB, of which at a touch here 0 chunks of 2 MB in 0.000 ms
+gemmf_2048, BENDBIS_GPU_KEEP=0:   gpu start: first round on the device 45.523 ms; the ! calls waited 100.091 ms for the start
+gemmf_2048, BENDBIS_GPU_KEEP=0:   gpu host: the expansions 4.915 ms, the answers kept 0.117 ms; the tasks' words: 376832 of arguments, 16384 of answers
+gemmf_2048, BENDBIS_GPU_KEEP=fresh: 0.201 (5)   [same]
+gemmf_2048, BENDBIS_GPU_KEEP=fresh:   gpu: ! calls on it 1, on the CPU 0; rounds 1, tasks 16384, most in a round 16384, rounds the device failed 0; device 45.516 ms, its start 113.311 ms, arrays to it and back 23.283 ms
+gemmf_2048, BENDBIS_GPU_KEEP=fresh:   gpu arrays: kept on the device 1; sent 64.0 MB, read back 16.0 MB, of which at a touch here 8 chunks of 2 MB in 9.443 ms
+gemmf_2048, BENDBIS_GPU_KEEP=fresh:   gpu start: first round on the device 45.516 ms; the ! calls waited 94.105 ms for the start
+gemmf_2048, BENDBIS_GPU_KEEP=fresh:   gpu host: the expansions 5.114 ms, the answers kept 0.126 ms; the tasks' words: 376832 of arguments, 16384 of answers
+gemmf_2048, BENDBIS_GPU_EARLY=0: 0.211 (5)   [same]
+gemmf_2048, BENDBIS_GPU_EARLY=0:   gpu: ! calls on it 1, on the CPU 0; rounds 1, tasks 16384, most in a round 16384, rounds the device failed 0; device 46.288 ms, its start 108.775 ms, arrays to it and back 30.836 ms
+gemmf_2048, BENDBIS_GPU_EARLY=0:   gpu arrays: kept on the device 1; sent 64.0 MB, read back 16.0 MB, of which at a touch here 8 chunks of 2 MB in 16.616 ms
+gemmf_2048, BENDBIS_GPU_EARLY=0:   gpu start: first round on the device 46.288 ms; the ! calls waited 108.782 ms for the start
+gemmf_2048, BENDBIS_GPU_EARLY=0:   gpu host: the expansions 4.661 ms, the answers kept 0.122 ms; the tasks' words: 376832 of arguments, 16384 of answers
+gemmf_2048, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0: 0.244 (5)   [same]
+gemmf_2048, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu: ! calls on it 1, on the CPU 0; rounds 1, tasks 16384, most in a round 16384, rounds the device failed 0; device 44.941 ms, its start 103.224 ms, arrays to it and back 51.941 ms
+gemmf_2048, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu arrays: kept on the device 0; sent 64.0 MB, read back 64.0 MB, of which at a touch here 0 chunks of 2 MB in 0.000 ms
+gemmf_2048, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu start: first round on the device 44.941 ms; the ! calls waited 103.231 ms for the start
+gemmf_2048, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu host: the expansions 4.737 ms, the answers kept 0.121 ms; the tasks' words: 376832 of arguments, 16384 of answers
+keep, as it is: 0.150 (5)   [same]
+keep, as it is:   gpu: ! calls on it 5, on the CPU 0; rounds 14, tasks 19, most in a round 2, rounds the device failed 0; device 1.002 ms, its start 100.517 ms, arrays to it and back 26.192 ms
+keep, as it is:   gpu arrays: kept on the device 1; sent 28.0 MB, read back 24.0 MB, of which at a touch here 12 chunks of 2 MB in 19.358 ms
+keep, as it is:   gpu start: first round on the device 0.341 ms; the ! calls waited 100.535 ms for the start
+keep, as it is:   gpu host: the expansions 0.053 ms, the answers kept 0.008 ms; the tasks' words: 57 of arguments, 19 of answers
+keep, BENDBIS_GPU_KEEP=0: 0.143 (5)   [same]
+keep, BENDBIS_GPU_KEEP=0:   gpu: ! calls on it 5, on the CPU 0; rounds 14, tasks 19, most in a round 2, rounds the device failed 0; device 1.311 ms, its start 111.617 ms, arrays to it and back 29.410 ms
+keep, BENDBIS_GPU_KEEP=0:   gpu arrays: kept on the device 0; sent 40.0 MB, read back 40.0 MB, of which at a touch here 0 chunks of 2 MB in 0.000 ms
+keep, BENDBIS_GPU_KEEP=0:   gpu start: first round on the device 0.579 ms; the ! calls waited 111.666 ms for the start
+keep, BENDBIS_GPU_KEEP=0:   gpu host: the expansions 0.060 ms, the answers kept 0.017 ms; the tasks' words: 57 of arguments, 19 of answers
+keep, BENDBIS_GPU_KEEP=fresh: 0.133 (5)   [same]
+keep, BENDBIS_GPU_KEEP=fresh:   gpu: ! calls on it 5, on the CPU 0; rounds 14, tasks 19, most in a round 2, rounds the device failed 0; device 1.071 ms, its start 93.915 ms, arrays to it and back 20.247 ms
+keep, BENDBIS_GPU_KEEP=fresh:   gpu arrays: kept on the device 1; sent 28.0 MB, read back 24.0 MB, of which at a touch here 12 chunks of 2 MB in 13.300 ms
+keep, BENDBIS_GPU_KEEP=fresh:   gpu start: first round on the device 0.294 ms; the ! calls waited 93.947 ms for the start
+keep, BENDBIS_GPU_KEEP=fresh:   gpu host: the expansions 0.033 ms, the answers kept 0.008 ms; the tasks' words: 57 of arguments, 19 of answers
+keep, BENDBIS_GPU_EARLY=0: 0.109 (5)   [same]
+keep, BENDBIS_GPU_EARLY=0:   gpu: ! calls on it 5, on the CPU 0; rounds 14, tasks 19, most in a round 2, rounds the device failed 0; device 0.975 ms, its start 92.175 ms, arrays to it and back 24.646 ms
+keep, BENDBIS_GPU_EARLY=0:   gpu arrays: kept on the device 1; sent 28.0 MB, read back 24.0 MB, of which at a touch here 12 chunks of 2 MB in 17.909 ms
+keep, BENDBIS_GPU_EARLY=0:   gpu start: first round on the device 0.255 ms; the ! calls waited 92.186 ms for the start
+keep, BENDBIS_GPU_EARLY=0:   gpu host: the expansions 0.026 ms, the answers kept 0.004 ms; the tasks' words: 57 of arguments, 19 of answers
+keep, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0: 0.135 (5)   [same]
+keep, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu: ! calls on it 5, on the CPU 0; rounds 14, tasks 19, most in a round 2, rounds the device failed 0; device 1.015 ms, its start 101.259 ms, arrays to it and back 24.585 ms
+keep, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu arrays: kept on the device 0; sent 40.0 MB, read back 40.0 MB, of which at a touch here 0 chunks of 2 MB in 0.000 ms
+keep, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu start: first round on the device 0.255 ms; the ! calls waited 101.270 ms for the start
+keep, BENDBIS_GPU_KEEP=0 BENDBIS_GPU_EARLY=0:   gpu host: the expansions 0.026 ms, the answers kept 0.007 ms; the tasks' words: 57 of arguments, 19 of answers
+
+== lanes: wall seconds of the GPU lane, best of (runs), by how many tasks a ! is expanded to (P --gpu-lanes N)
+tree_22, 256 lanes: 0.098 (5)   [same; device 6.756 ms, 256 tasks]
+tree_22, 1024 lanes: 0.094 (5)   [same; device 1.946 ms, 1024 tasks]
+tree_22, 4096 lanes: 0.089 (5)   [same; device 0.777 ms, 4096 tasks]
+tree_22, 16384 lanes: 0.109 (5)   [same; device 0.735 ms, 16384 tasks]
+tree_22, 65536 lanes: 0.117 (5)   [same; device 1.654 ms, 65536 tasks]
+tree_22, 262144 lanes: 0.126 (5)   [same; device 4.280 ms, 262144 tasks]
+tree_22, 1048576 lanes: 0.202 (5)   [same; device 14.078 ms, 1048576 tasks]
+collatz_22, 256 lanes: 0.293 (5)   [same; device 175.339 ms, 256 tasks]
+collatz_22, 1024 lanes: 0.157 (5)   [same; device 43.926 ms, 1024 tasks]
+collatz_22, 4096 lanes: 0.129 (5)   [same; device 11.394 ms, 4096 tasks]
+collatz_22, 16384 lanes: 0.108 (5)   [same; device 5.033 ms, 16384 tasks]
+collatz_22, 65536 lanes: 0.118 (5)   [same; device 5.096 ms, 65536 tasks]
+collatz_22, 262144 lanes: 0.147 (5)   [same; device 8.854 ms, 262144 tasks]
+collatz_22, 1048576 lanes: 0.215 (5)   [same; device 16.998 ms, 1048576 tasks]
+
+== against upstream's binary on this box: wall seconds, best of (runs); bendbis's time / upstream's, under 1 where bendbis is the faster
+==   program: lane: bendbis | upstream | ratio | upstream's answer
+bang: upstream --gpu-build: exit 0 
+bang: one core: 0.003 | 0.002 (5) | 1.50 LOST | same
+bang: every core: 0.003 | 0.003 (5) | 1.00 LOST | same
+bang: GPU: 0.108 | 0.135 (5) | 0.80 won | same
+calc_add: upstream --gpu-build: exit 0 
+calc_add: one core: 0.002 | 0.002 (5) | 1.00 LOST | same
+calc_add: every core: 0.002 | 0.002 (5) | 1.00 LOST | same
+calc_add: GPU: bendbis NO GPU | 0.105 (5) | - | same
+calc_pow2: upstream --gpu-build: exit 0 
+calc_pow2: one core: 0.002 | 0.002 (5) | 1.00 LOST | same
+calc_pow2: every core: 0.003 | 0.003 (5) | 1.00 LOST | same
+calc_pow2: GPU: 0.114 | 0.139 (5) | 0.82 won | same
+calc_sum: upstream --gpu-build: exit 0 
+calc_sum: one core: 0.002 | 0.002 (5) | 1.00 LOST | same
+calc_sum: every core: 0.002 | 0.003 (5) | 0.67 won | same
+calc_sum: GPU: 0.111 | 0.109 (5) | 1.02 LOST | same
+calc_walk: upstream --gpu-build: exit 0 
+calc_walk: one core: 0.002 | 0.002 (5) | 1.00 LOST | same
+calc_walk: every core: 0.002 | 0.003 (5) | 0.67 won | same
+calc_walk: GPU: 0.113 | 0.120 (5) | 0.94 won | same
+collatz_14: upstream --gpu-build: exit 0 
+collatz_14: one core: 0.004 | 0.006 (5) | 0.67 won | same
+collatz_14: every core: 0.003 | 0.003 (5) | 1.00 LOST | same
+collatz_14: GPU: 0.112 | 0.134 (5) | 0.84 won | same
+collatz_18: upstream --gpu-build: exit 0 
+collatz_18: one core: 0.045 | 0.049 (5) | 0.92 won | same
+collatz_18: every core: 0.007 | 0.008 (5) | 0.88 won | same
+collatz_18: GPU: 0.114 | 0.138 (5) | 0.83 won | same
+collatz_22: upstream --gpu-build: exit 0 
+collatz_22: one core: 0.833 | 0.926 (5) | 0.90 won | same
+collatz_22: every core: 0.075 | 0.086 (5) | 0.87 won | same
+collatz_22: GPU: 0.127 | 0.183 (5) | 0.69 won | same
+collatz_26: upstream --gpu-build: exit 0 
+collatz_26: one core: 16.922 | 19.054 (1) | 0.89 won | same
+collatz_26: every core: 1.328 | 1.535 (5) | 0.87 won | same
+collatz_26: GPU: 0.212 | 0.514 (5) | 0.41 won | same
+gemm_cases: upstream --gpu-build: exit 0 
+gemm_cases: one core: 0.003 | 0.003 (5) | 1.00 LOST | same
+gemm_cases: every core: 0.003 | 0.005 (5) | 0.60 won | same
+gemm_cases: GPU: 0.114 | 0.155 (5) | 0.74 won | same
+gemmf_1024: upstream --gpu-build: exit 0 
+gemmf_1024: one core: 1.276 | 1.544 (5) | 0.83 won | same
+gemmf_1024: every core: 0.117 | 0.169 (5) | 0.69 won | same
+gemmf_1024: GPU: 0.160 | 0.189 (5) | 0.85 won | same
+gemmf_2048: upstream --gpu-build: exit 0 
+gemmf_2048: one core: 2.548 | 4.339 (3) | 0.59 won | same
+gemmf_2048: every core: 0.241 | 0.425 (5) | 0.57 won | same
+gemmf_2048: GPU: 0.220 | 0.282 (5) | 0.78 won | same
+gemmf_256: upstream --gpu-build: exit 0 
+gemmf_256: one core: 0.026 | 0.027 (5) | 0.96 won | same
+gemmf_256: every core: 0.006 | 0.006 (5) | 1.00 LOST | same
+gemmf_256: GPU: 0.128 | 0.123 (5) | 1.04 LOST | same
+gemmf_512: upstream --gpu-build: exit 0 
+gemmf_512: one core: 0.194 | 0.211 (5) | 0.92 won | same
+gemmf_512: every core: 0.019 | 0.025 (5) | 0.76 won | same
+gemmf_512: GPU: 0.113 | 0.120 (5) | 0.94 won | same
+keep: upstream --gpu-build: exit 0 
+keep: one core: 0.002 | 0.010 (5) | 0.20 won | same
+keep: every core: 0.003 | 0.010 (5) | 0.30 won | same
+keep: GPU: 0.143 | 0.144 (5) | 0.99 won | same
+mix_10: upstream --gpu-build: exit 0 
+mix_10: one core: 0.089 | 0.113 (5) | 0.79 won | same
+mix_10: every core: 0.011 | 0.012 (5) | 0.92 won | same
+mix_10: GPU: 0.115 | 0.182 (5) | 0.63 won | same
+mix_7: upstream --gpu-build: exit 0 
+mix_7: one core: 0.005 | 0.006 (5) | 0.83 won | same
+mix_7: every core: 0.003 | 0.003 (5) | 1.00 LOST | same
+mix_7: GPU: 0.111 | 0.148 (5) | 0.75 won | same
+pow2_22: upstream --gpu-build: exit 0 
+pow2_22: one core: 0.023 | 0.034 (5) | 0.68 won | same
+pow2_22: every core: 0.005 | 0.006 (5) | 0.83 won | same
+pow2_22: GPU: 0.115 | 0.157 (5) | 0.73 won | same
+pow2_26: upstream --gpu-build: exit 0 
+pow2_26: one core: 0.299 | 0.525 (5) | 0.57 won | same
+pow2_26: every core: 0.030 | 0.045 (5) | 0.67 won | same
+pow2_26: GPU: 0.096 | 0.186 (5) | 0.52 won | same
+pow2_30: upstream --gpu-build: exit 0 
+pow2_30: one core: 4.649 | 7.888 (3) | 0.59 won | same
+pow2_30: every core: 0.370 | 0.709 (5) | 0.52 won | same
+pow2_30: GPU: 0.105 | 0.450 (5) | 0.23 won | same
+threads: upstream --gpu-build: exit 0 
+threads: one core: 0.041 | 0.143 (5) | 0.29 won | same
+threads: every core: 0.040 | 0.164 (5) | 0.24 won | same
+threads: GPU: 0.157 | 0.317 (5) | 0.50 won | same
+tree_12: upstream --gpu-build: exit 0 
+tree_12: one core: 0.003 | 0.006 (5) | 0.50 won | same
+tree_12: every core: 0.002 | 0.003 (5) | 0.67 won | same
+tree_12: GPU: 0.110 | 0.165 (5) | 0.67 won | same
+tree_16: upstream --gpu-build: exit 0 
+tree_16: one core: 0.015 | 0.052 (5) | 0.29 won | same
+tree_16: every core: 0.004 | 0.007 (5) | 0.57 won | same
+tree_16: GPU: 0.110 | 0.172 (5) | 0.64 won | same
+tree_20: upstream --gpu-build: exit 0 
+tree_20: one core: 0.161 | 0.737 (5) | 0.22 won | same
+tree_20: every core: 0.018 | 0.068 (5) | 0.26 won | same
+tree_20: GPU: 0.102 | 0.206 (5) | 0.50 won | same
+tree_22: upstream --gpu-build: exit 0 
+tree_22: one core: 0.599 | 2.925 (3) | 0.20 won | same
+tree_22: every core: 0.056 | 0.231 (5) | 0.24 won | same
+tree_22: GPU: 0.096 | 0.346 (5) | 0.28 won | same
+tree_24: upstream --gpu-build: exit 0 
+tree_24: one core: 2.401 | 11.999 (1) | 0.20 won | same
+tree_24: every core: 0.208 | 0.931 (5) | 0.22 won | same
+tree_24: GPU: 0.130 | 0.921 (5) | 0.14 won | same
+tree_8: upstream --gpu-build: exit 0 
+tree_8: one core: 0.002 | 0.003 (5) | 0.67 won | same
+tree_8: every core: 0.002 | 0.003 (5) | 0.67 won | same
+tree_8: GPU: 0.124 | 0.155 (5) | 0.80 won | same
+two: upstream --gpu-build: exit 0 
+two: one core: 0.002 | 0.002 (5) | 1.00 LOST | same
+two: every core: 0.002 | 0.004 (5) | 0.50 won | same
+two: GPU: 0.096 | 0.147 (5) | 0.65 won | same
+== rows where bendbis is under upstream: 68; over: 15; with no GPU time of bendbis's: 1
+== done in 446 seconds; NO GPU for some program: see above
