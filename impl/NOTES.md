@@ -102,18 +102,18 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 
 ## The laws
 
-`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 6 TODOs** (6 laws
-are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
-`PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
-**ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone:
-`proof/check.sh` runs the 36 of them at once, then the gate (18 s on 16
-cores).
+`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 1 TODO** (1 law, `erased`,
+has no proof: it is false as stated, see below). `test/gate.sh` copies
+`LAWS.bend` keeping only the laws `PROOF.bend` fills, unchanged, and there
+`bend PROOF.bend --verdict` says **ALL PROOFS CHECK**. Each `proof/X.bend`
+also passes `--verdict` alone: `proof/check.sh` runs the 42 of them at
+once, then the gate (28 s on 16 cores).
 
-Proved (26): `beta split hit miss unfold cast` (one `Par` step, with
+Proved (31): `beta split hit miss unfold cast` (one `Par` step, with
 `Par.refl`), `joins`, `dependent`, `one_universe`, `equal`, `preserved`,
-`empty`, `data`, `run`, `fuel`,
-`lanes.span`, `sound`, `progress`, `affine`, `one many gpu`, `read_show
-lower_same lower_idem lower_plain`.
+`empty`, `data`, `run`, `fuel`, `par_answers`, `par_sound`, `fork`,
+`lanes.one`, `lanes.more`, `lanes.span`, `sound`, `progress`, `affine`,
+`one many gpu`, `read_show lower_same lower_idem lower_plain`.
 
 ### `joins` (confluence), proved 2026-12-06
 
@@ -566,6 +566,117 @@ What it does not say:
   of a match does not meet on most programs.
 - **Not that the steps end**: upstream's `halts` is not a law here.
 
+### `par_answers`, `par_sound`, `fork`, `lanes.one`, `lanes.more`, proved 2026-12-07
+
+The five laws of section 3 that were open: what one lane answers every
+lane answers, and back; a pair's work and span; a finished run's time on
+one lane; a lane more. Upstream claims none of them. Not built blind. In
+four modules (1,568 lines, 1,009 of them printed by two scripts):
+
+- `proof/Frame.bend` (by `frame.sh`): a *frame* is a term with one place
+  left open where the evaluator steps while what is there is no value:
+  the function of a call, its live argument once the function is a value,
+  a live let's value, a live pair's first field (on one lane only), its
+  second once the first is a value or dead, a rewrite's proof, the two
+  sides of a meet. With no value in its place a frame is no value
+  (`fr.nv`), its step is its part's step (`fr.step`: a rewrite's proof
+  that is no value is not `{==}`; two quantities meet only where both are
+  labels), and so its next term is the frame on its part's next
+  (`fr.next`). Then, on one lane: a run of the part to `w` in `k` steps
+  and of the frame on `w` in `j` is a run of the frame on the part in
+  `k + j` (`comp`), and every run of a frame on a part is such a pair of
+  runs, `n = k + j` (`dec`).
+- `proof/Lanes.bend` (by `lanes.sh`): a round is a step, but in a live
+  pair whose first field is no value, where both fields step (`tup.pn`).
+  By induction on the term: where one lane answers `t` in `1 + m` steps
+  it answers `t`'s next term by a round in `m` (`par.one`: in a frame the
+  run comes apart, the part's run is a step shorter by induction, and it
+  goes together again; in the pair the second field's run is no longer,
+  `weak`); and where it answers the next term by a round it answers `t`
+  (`back`). Each law is then an induction on the rounds.
+- `proof/Cost.bend`: a term that does not move, a value or a stuck one,
+  stays as it is and takes no step again (`stay`). On every lane a pair
+  of quantity 1 moves where a field moves, to the pair of its fields'
+  next terms (`fork.mv`, `fork.nx`), so its steps are the longer count
+  (`fork.span`: `fork`'s second half needs neither hypothesis). On one
+  lane it is a frame on its first field and then on its second, and a
+  frame's run takes its part's steps and then its own (`took.fr`,
+  `fork.work`). `lanes.one`: a run that answers within `n` steps answers
+  in its work exactly (`exact`), every lane then answers in as many
+  rounds (`par_answers`), and a run that answers in `k` takes no more
+  than `k` (`bound`): so the span is at most the work, and
+  `span + (work - span) / 1` is the work (`sub.add`, `div.one` over
+  Base's `Nat.sub` and `Nat.divmod.go`).
+- `proof/Div.bend`: `lanes.more` is that Base's division gives no more by
+  a divisor one larger (`div.mono`). `Nat.divmod.go` counts: `m` steps
+  are left to the quotient's next turn and `r` were taken since the last;
+  said with the turn's length kept apart that is `dv` (`dv.eq`). Of two
+  such counts on one number, the second with the longer turn, one of two
+  things holds at every step (`Inv`): the quotients are the same and the
+  second has as far to go, or the second's quotient is behind (`mono`).
+
+`proof/Val.bend` (by `val.sh`), which these stand on: a value does not
+step, on one lane or on every lane (`val.stop`), and a function on an
+argument is a value only where the function is (`val.fn`), by the walk of
+a case tree: one that needs more arguments needed more before its last
+(`need.cut`). Of any term of any book: no typing is asked, here or in the
+five laws.
+
+Mutants: three more in `proof/mutants.sh` (thirty-seven, all refused: a
+live pair's first field taken for a frame on every lane too; a call's
+argument taken for a frame whatever its function is; two counts with the
+same quotient not asked to have the second as far to go) and five more in
+`proof/specmut.sh` (thirty, all refused: on every lane a pair steps its
+first field only when its second steps too; a pair whose fields are both
+stuck forgets its first; a pair whose first field is stuck holds its
+second; the time on `1 + k` lanes shares the rest of the work among `k`;
+the rest is multiplied by the lanes, not shared).
+
+What they do not say:
+
+- **Of the Spec's evaluator and its counts** (`S.step`, `S.eval`,
+  `S.took`, `S.time`), not of the compiled lanes: that the binary's
+  cores and the GPU take those rounds is measured, not proved (below).
+- **`par_sound` gives a number of steps, not a bound**: the proof's count
+  is the sum of the parts' counts; it is not said to be the least.
+- **`fork` is of a pair of quantity 1**, as the law is; `lanes.one` asks
+  the run to finish within `n`, as the law does.
+
+### `erased` is false, as `LAWS.bend` states it (2026-12-07)
+
+Not proved, and no proof exists: `proof/Erased.bend` gives two books the
+checker accepts where the law fails, and `bend --verdict` accepts the
+refutation.
+
+- `k = x => (-y => z => z)(-x)`, `main = k(.5, .5)`: in 2 steps `main`
+  answers `.5`; in the erased book it has no answer yet (it has one in 4).
+  So "in the same steps" fails (`steps`).
+- `main = k(.5)`: from 1 step on `main` is the call `k(.5)`, a value
+  that waits for an argument; in the erased book, from 3 steps on, it is
+  the function `z => z`. So the two never answer the same, however many
+  steps they get (`no`, for every `m`, at `m + 3` steps).
+
+Why: a def's leading lambdas and matches are its case tree, and the tree
+goes on through a function met with a variable (`S.walk`, its case
+`Ap{q, f, Var{v}}`): in `k` it is three lambdas deep. `S.erase` forgets a
+dead argument, variable or not: the body becomes `(-y => z => z)(-{==})`,
+the tree stops at the first lambda, and the rest is a leaf that takes two
+steps more. A def's erasure so takes another number of arguments.
+
+What the refutation rests on: the checker asks three things of a book
+(`B.check`); that the two books are affine and that the kernel accepts
+them is computed in the proof; that the rules accept them (`C.typed`) is
+a hypothesis there, since upstream's kernel runs out of fuel on the
+rules (their depth bounds are numbers of millions). It is computed apart
+by `test/erased.sh`: upstream's checker says ALL PROOFS CHECK of
+`{C.typed(bk) == True{}}` for both books, and the compiled rules say yes;
+the script also prints the two runs step by step.
+
+The law is the human's: it is reported, not reworded. Two ways it could
+be mended, neither tried: `S.erase` keeps a dead argument that is a
+variable (the walk reads it), or the law asks only for answers that are
+data.
+
 ### What the proofs do not say, and what is open
 
 What these proofs do **not** say:
@@ -588,16 +699,7 @@ What these proofs do **not** say:
   `--verdict`; see its section.
 - `lower_*`: `lower` only replaces the `import F64` line (no literals).
 
-Open (6), none found false:
-
-- `erased`: the calculus's theory, stated of a book `B.check` accepts
-  (well typed, by `sound`; its bodies affine). Not attempted.
-- `par_answers`, `par_sound`, `lanes.one` (needs span ≤ work, i.e.
-  `par_answers` with a count), `fork`: not attempted. `fork`'s second half
-  looks provable without its hypotheses (per round, a pair moves iff a
-  field moves, given that a value does not step).
-- `lanes.more`: needs `Nat.div(x, 2n+k) ≤ Nat.div(x, 1n+k)` over Base's
-  `divmod.go`; not done.
+Open: none. False as stated (1): `erased`, above.
 
 ## Tested, not proved
 

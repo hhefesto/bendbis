@@ -10,6 +10,9 @@ import ./impl/proof/Canon.bend as Canon
 import ./impl/proof/Data.bend as Dt
 import ./impl/proof/Run.bend as Run
 import ./impl/proof/Fuel.bend as Fuel
+import ./impl/proof/Lanes.bend as Lanes
+import ./impl/proof/Cost.bend as Cost
+import ./impl/proof/Div.bend as Div
 import ./impl/proof/Checked.bend as Checked
 import ./impl/proof/Affine.bend as Affine
 import ./impl/proof/Notation.bend as Notation
@@ -100,6 +103,40 @@ def L.run(bk, w, p, t, u, s):
 
 def L.fuel(p, n, m, bk, t, v, h):
   Fuel.fuel(p, n, m, bk, t, v, h)
+
+# par answers: by induction on the term, a round in place of a step leaves
+# the lane's run a step shorter (impl/proof/Lanes.bend: one). A round is a
+# step but in a live pair whose first field is no value, where both fields
+# step; there the run comes apart at the pair (impl/proof/Frame.bend), each
+# field's run is no longer by induction, and it goes together again.
+def L.par_answers(n, bk, t, v, h):
+  Lanes.par_answers(n, bk, t, v, h)
+
+# par sound: the same way back. What one lane answers after a round it
+# answers before it, in some number of steps (Lanes.bend: back).
+def L.par_sound(n, bk, t, v, h):
+  Lanes.par_sound(n, bk, t, v, h)
+
+# fork: on one lane the pair is a frame on its first field, then one on
+# its second, and a frame's run takes its part's steps and then its own.
+# On every lane it moves where a field moves, to the pair of their next
+# terms, and a term that does not move never does again: the longer count
+# (impl/proof/Cost.bend). The span needs neither hypothesis.
+def L.fork(n, bk, a, b, va, vb, ha, hb):
+  (Cost.fork.work(n, bk, a, b, va, vb, ha, hb), Cost.fork.span(n, bk, a, b))
+
+# lanes.one: a run that answers within n steps answers in its work
+# exactly; every lane answers in as many rounds (par answers); and a run
+# that answers in k takes no more than k. So the span is at most the work,
+# and the span and the rest of the work is the work.
+def L.lanes.one(n, bk, t, v, h):
+  Cost.lanes.one(n, bk, t, v, h)
+
+# lanes.more: Base's division gives no more by a divisor one larger: of
+# two counts on one number, the one with the longer turn stays behind
+# (impl/proof/Div.bend).
+def L.lanes.more(k, r):
+  Div.lanes.more(k, r)
 
 def L.lanes.span(k, r):
   Fuel.lanes.span(k, r)

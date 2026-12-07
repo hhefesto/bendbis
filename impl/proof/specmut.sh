@@ -3,8 +3,9 @@
 # Spec.bend changed, so that it is another calculus, and the proofs of
 # `joins`, `equal` and `preserved` (impl/proof/Preserved.bend stands on all
 # of them), the proof of `run` for the next eight, of `empty` for the next
-# two, of `data` for the next two, of `sound` for the next four, or of
-# `progress` for the last three, must
+# two, of `data` for the next two, of `sound` for the next four, of
+# `progress` for the next three, or of `par_answers`, `fork`, `lanes.one`
+# and `lanes.more` for the last five, must
 # then say SOME PROOFS FAIL: they
 # are proofs of this Spec.bend and of no other. All at once on every core,
 # each in its own copy of impl/proof/, impl/Kernel.bend and Spec.bend. Exits
@@ -46,6 +47,15 @@
 #   lamdata a call's walk lets a lambda take data only
 #   efqv    the match on no label is no value
 #   prjq    a pair match fires where the pair's quantity runs, not its own
+# and the lanes and the cost made wrong, which the proofs of `par_answers`
+# and `par_sound` (impl/proof/Lanes.bend), of `fork` and `lanes.one`
+# (impl/proof/Cost.bend) and of `lanes.more` (impl/proof/Div.bend) must
+# refuse:
+#   wait    on every lane a pair steps its first field only when its second steps too
+#   unstick on every lane a pair whose fields are both stuck forgets its first
+#   held    on every lane a pair whose first field is stuck holds its second
+#   lanes0  the time on 1 + k lanes shares the rest of the work among k
+#   slower  the rest of the work is multiplied by the lanes, not shared
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -77,6 +87,11 @@ mut() {
     lamdata) sed -i '/^def walk(/,/^$/ s|Bool.or(Bool.not(q.eq(p, Q2{})), data(x))|data(x)|' Spec.bend ;;
     efqv)   sed -i '/^def val(/,/^$/ { /^    case Efq{} False{}:$/ { n; s|True{}|False{}| } }' Spec.bend ;;
     prjq)   sed -i '/^def fire(/,/^$/ s|step.if(q.live(q), Ap{q, Ap{q.fld(r, q), h, a}, b})|step.if(q.live(r), Ap{q, Ap{q.fld(r, q), h, a}, b})|' Spec.bend ;;
+    wait)   sed -i '/^def step.tup(/,/^$/ { /^    case True{} True{} Some{c} None{}:$/ { n; s|Some{Tup{q, c, b}}|None{}| } }' Spec.bend ;;
+    unstick) sed -i '/^def step.tup(/,/^$/ { /^    case True{} True{} None{} None{}:$/ { n; s|None{}|Some{Tup{q, Rfl{}, b}}| } }' Spec.bend ;;
+    held)   sed -i '/^def step.tup(/,/^$/ { /^    case True{} True{} None{} Some{d}:$/ { n; s|Some{Tup{q, a, d}}|None{}| } }' Spec.bend ;;
+    lanes0) sed -i 's|^      Nat.add(s, Nat.div(Nat.sub(w, s), 1n+k))$|      Nat.add(s, Nat.div(Nat.sub(w, s), k))|' Spec.bend ;;
+    slower) sed -i 's|^      Nat.add(s, Nat.div(Nat.sub(w, s), 1n+k))$|      Nat.add(s, Nat.mul(Nat.sub(w, s), 1n+k))|' Spec.bend ;;
     meet)   sed -i 's|step.if(Bool.and(mem(QS(), i), mem(QS(), j)), qmin(Lab{i}, Lab{j}))|step.if(Bool.and(mem(QS(), i), mem(QS(), j)), Lab{i})|' Spec.bend ;;
   esac
 }
@@ -86,14 +101,14 @@ one() {
   cd "$d"; before="$(cksum < Spec.bend)"
   mut "$m"
   [ "$before" = "$(cksum < Spec.bend)" ] && { echo "$m: NOT APPLIED"; return; }
-  case "$m" in ann|env|order|pick|leaf|both|unlet|meet) top=Run ;; value|need) top=Canon ;; label|plus) top=Data ;; arms|fld|kind|lets) top=Sound ;; lamdata|efqv|prjq) top=Progress ;; *) top=Preserved ;; esac
+  case "$m" in ann|env|order|pick|leaf|both|unlet|meet) top=Run ;; value|need) top=Canon ;; label|plus) top=Data ;; arms|fld|kind|lets) top=Sound ;; lamdata|efqv|prjq) top=Progress ;; wait|unstick) top=Lanes ;; held|lanes0) top=Cost ;; slower) top=Div ;; *) top=Preserved ;; esac
   "$root/impl/lim.sh" 900 "$bend" "impl/proof/$top.bend" > "$out/$m.log" 2>&1
   v="$(head -1 "$out/$m.log")"
   [ "$v" = "SOME PROOFS FAIL" ] && echo "$m: refused ($(grep -m1 '^Location' "$out/$m.log"))" || echo "$m: NOT REFUSED ($v)"
 }
 export -f one mut; export root bend out
-printf '%s\n' lin labels split hit beta var ann env order pick leaf both unlet meet value need label plus arms fld kind lets lamdata efqv prjq | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
+printf '%s\n' lin labels split hit beta var ann env order pick leaf both unlet meet value need label plus arms fld kind lets lamdata efqv prjq wait unstick held lanes0 slower | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
 n=$(grep -c ': refused' "$out/all")
-echo "$n of 25 mutants of Spec.bend refused"
+echo "$n of 30 mutants of Spec.bend refused"
 rm -rf "$out"
-[ "$n" = 25 ]
+[ "$n" = 30 ]

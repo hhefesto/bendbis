@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Mutants of the proofs of `joins`, `equal`, `preserved`, `run`, `empty`,
-# `data`, `sound` and `progress`: each is this tree with one definition
+# `data`, `sound`, `progress`, `par_answers` and `lanes.more`: each is this
+# tree with one definition
 # wrong, and the module that stands on it (impl/proof/Equal.bend for the
 # first seven,
 # impl/proof/Preserved.bend for the next seven, impl/proof/Run.bend for the
 # next three, impl/proof/Canon.bend for the next two, impl/proof/Data.bend
 # for the next two, impl/proof/Sound.bend for the next ten,
-# impl/proof/Progress.bend for the last three) must then say
+# impl/proof/Progress.bend for the next three, impl/proof/Lanes.bend for the
+# next two, impl/proof/Div.bend for the last) must then say
 # SOME PROOFS FAIL. All at once on every core, each in its own copy of
 # impl/proof/, impl/Kernel.bend and Spec.bend. Exits 0 only when every
 # mutant is refused.
@@ -47,6 +49,10 @@
 #   pstuck  a walk that is stuck counts as one that is not
 #   punused a term a lambda took may be no value though its variable runs
 #   pbodies every body is taken for affine
+# and the proofs of `par_answers` and of `lanes.more` made wrong:
+#   xframe  a live pair's first field is taken for a frame on every lane too
+#   xapx    a call's argument is taken for a frame whatever its function is
+#   xbehind two counts with the same quotient need not have the second as far to go
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -88,6 +94,9 @@ mut() {
     pstuck) sed -i '/^def NS(/,/^$/ { /^    case S.Stuck{}:$/ { n; s|Empty|Unit| } }' impl/proof/Progress.bend ;;
     punused) sed -i '/^def eok(/,/^$/ s|Nat.is_eq(S.uses(t, i), 0n)|True{}|' impl/proof/Progress.bend ;;
     pbodies) sed -i '/^def affs(/,/^$/ s|^      Bool.and(S.affine(v), affs(r))$|      affs(r)|' impl/proof/Progress.bend ;;
+    xframe) sed -i '/^def fr.ok(/,/^$/ s|^      Bool.and(S.q.live(q), Bool.not(p))$|      S.q.live(q)|' impl/proof/Frame.bend ;;
+    xapx)   sed -i '/^def fr.ok(/,/^$/ s|^      Bool.and(S.q.live(q), S.val(f, False{}, bk))$|      S.q.live(q)|' impl/proof/Frame.bend ;;
+    xbehind) sed -i '/^  Same{/ s|+h1: {Nat.is_le(m, m2) == True{} : Bool}|+h1: {Nat.is_le(m, m) == True{} : Bool}|' impl/proof/Div.bend ;;
   esac
 }
 one() {
@@ -96,14 +105,14 @@ one() {
   cd "$d"; before="$(cat impl/proof/*.bend impl/Kernel.bend | cksum)"
   mut "$m"
   [ "$before" = "$(cat impl/proof/*.bend impl/Kernel.bend | cksum)" ] && { echo "$m: NOT APPLIED"; return; }
-  case "$m" in lam|unfold|closed|comp|depth|up|stable) top=Equal ;; hole|back|values) top=Run ;; form|node) top=Canon ;; pairs|left) top=Data ;; k*) top=Sound ;; pstuck|punused|pbodies) top=Progress ;; *) top=Preserved ;; esac
+  case "$m" in lam|unfold|closed|comp|depth|up|stable) top=Equal ;; hole|back|values) top=Run ;; form|node) top=Canon ;; pairs|left) top=Data ;; k*) top=Sound ;; pstuck|punused|pbodies) top=Progress ;; xframe|xapx) top=Lanes ;; xbehind) top=Div ;; *) top=Preserved ;; esac
   "$root/impl/lim.sh" 900 "$bend" "impl/proof/$top.bend" > "$out/$m.log" 2>&1
   v="$(head -1 "$out/$m.log")"
   [ "$v" = "SOME PROOFS FAIL" ] && echo "$m: refused ($(grep -m1 '^Location' "$out/$m.log"))" || echo "$m: NOT REFUSED ($v)"
 }
 export -f one mut; export root bend out
-printf '%s\n' lam unfold closed comp depth up stable weak inst under labels domain body fit hole back values form node pairs left kbeta kteq kcalls kqge kenu klam kmat krfl kclosed klet pstuck punused pbodies | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
+printf '%s\n' lam unfold closed comp depth up stable weak inst under labels domain body fit hole back values form node pairs left kbeta kteq kcalls kqge kenu klam kmat krfl kclosed klet pstuck punused pbodies xframe xapx xbehind | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
 n=$(grep -c ': refused' "$out/all")
-echo "$n of 34 mutants refused"
+echo "$n of 37 mutants refused"
 rm -rf "$out"
-[ "$n" = 34 ]
+[ "$n" = 37 ]
