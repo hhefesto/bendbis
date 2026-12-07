@@ -25,6 +25,12 @@ def Inv(-bk: S.Book, t: S.Tm, -u: S.Tm) -> Type:
       {u == S.Mat{k, T.c1(u), T.c2(u)} : S.Tm} & (S.Par<bk, h, T.c1(u)> & S.Par<bk, m, T.c2(u)>)
     case S.Eql{a, b, A}:
       {u == S.Eql{T.c1(u), T.c2(u), T.c3(u)} : S.Tm} & (S.Par<bk, a, T.c1(u)> & (S.Par<bk, b, T.c2(u)> & S.Par<bk, A, T.c3(u)>))
+    case S.All{q, A, B}:
+      {u == S.All{q, T.c1(u), T.c2(u)} : S.Tm} & (S.Par<bk, A, T.c1(u)> & S.Par<bk, B, T.c2(u)>)
+    case S.Sig{q, A, B}:
+      {u == S.Sig{q, T.c1(u), T.c2(u)} : S.Tm} & (S.Par<bk, A, T.c1(u)> & S.Par<bk, B, T.c2(u)>)
+    case S.Enu{ks}:
+      {u == S.Enu{ks} : S.Tm}
     case S.Lab{k}:
       {u == S.Lab{k} : S.Tm}
     case S.Rfl{}:
@@ -56,19 +62,19 @@ def inv(-bk: S.Book, -t: S.Tm, -u: S.Tm, p: S.Par<bk, t, u>) -> Inv(bk, t, u):
     case S.Par.min{a, c, b, d, pa, pb, et, eu}:
       mvT(bk, t, S.Min{a, b}, u, et, Unit{})
     case S.Par.all{q, A, C, B, D, pA, pB, et, eu}:
-      mvT(bk, t, S.All{q, A, B}, u, et, Unit{})
+      mvI(bk, t, S.All{q, A, B}, u, S.All{q, C, D}, et, eu, ({==}, (pA, pB)))
     case S.Par.lam{q, p, f, g, pf, ok, et, eu}:
       mvI(bk, t, S.Lam{q, f}, u, S.Lam{p, g}, et, eu, ({==}, pf))
     case S.Par.ap{q, f, g, x, y, pf, px, et, eu}:
       mvT(bk, t, S.Ap{q, f, x}, u, et, Unit{})
     case S.Par.sig{q, A, C, B, D, pA, pB, et, eu}:
-      mvT(bk, t, S.Sig{q, A, B}, u, et, Unit{})
+      mvI(bk, t, S.Sig{q, A, B}, u, S.Sig{q, C, D}, et, eu, ({==}, (pA, pB)))
     case S.Par.tup{q, a, c, b, d, pa, pb, et, eu}:
       mvI(bk, t, S.Tup{q, a, b}, u, S.Tup{q, c, d}, et, eu, ({==}, (pa, pb)))
     case S.Par.prj{h, g, ph, et, eu}:
       mvI(bk, t, S.Prj{h}, u, S.Prj{g}, et, eu, ({==}, ph))
     case S.Par.enu{ks, et, eu}:
-      mvT(bk, t, S.Enu{ks}, u, et, Unit{})
+      mvI(bk, t, S.Enu{ks}, u, S.Enu{ks}, et, eu, {==})
     case S.Par.lab{k, et, eu}:
       mvI(bk, t, S.Lab{k}, u, S.Lab{k}, et, eu, {==})
     case S.Par.mat{k, h, g, m, n, ph, pm, et, eu}:
@@ -144,3 +150,25 @@ def eql.fst(-bk: S.Book, -a: S.Tm, -b: S.Tm, -A: S.Tm, -u: S.Tm, p: S.Par<bk, S.
 
 def eql.snd(-bk: S.Book, -a: S.Tm, -b: S.Tm, -A: S.Tm, -u: S.Tm, p: S.Par<bk, S.Eql{a, b, A}, u>) -> S.Par<bk, b, T.c2(u)>:
   Pair.fst(S.Par<bk, b, T.c2(u)>, S.Par<bk, A, T.c3(u)>, Pair.snd(S.Par<bk, a, T.c1(u)>, S.Par<bk, b, T.c2(u)> & S.Par<bk, A, T.c3(u)>, Pair.snd({u == S.Eql{T.c1(u), T.c2(u), T.c3(u)} : S.Tm}, S.Par<bk, a, T.c1(u)> & (S.Par<bk, b, T.c2(u)> & S.Par<bk, A, T.c3(u)>), inv(bk, S.Eql{a, b, A}, u, p))))
+
+# The same of a function type, a pair type and a set of labels.
+def all.is(-bk: S.Book, -q: S.Q, -A: S.Tm, -B: S.Tm, -u: S.Tm, p: S.Par<bk, S.All{q, A, B}, u>) -> {u == S.All{q, T.c1(u), T.c2(u)} : S.Tm}:
+  Pair.fst({u == S.All{q, T.c1(u), T.c2(u)} : S.Tm}, S.Par<bk, A, T.c1(u)> & S.Par<bk, B, T.c2(u)>, inv(bk, S.All{q, A, B}, u, p))
+
+def all.fst(-bk: S.Book, -q: S.Q, -A: S.Tm, -B: S.Tm, -u: S.Tm, p: S.Par<bk, S.All{q, A, B}, u>) -> S.Par<bk, A, T.c1(u)>:
+  Pair.fst(S.Par<bk, A, T.c1(u)>, S.Par<bk, B, T.c2(u)>, Pair.snd({u == S.All{q, T.c1(u), T.c2(u)} : S.Tm}, S.Par<bk, A, T.c1(u)> & S.Par<bk, B, T.c2(u)>, inv(bk, S.All{q, A, B}, u, p)))
+
+def all.snd(-bk: S.Book, -q: S.Q, -A: S.Tm, -B: S.Tm, -u: S.Tm, p: S.Par<bk, S.All{q, A, B}, u>) -> S.Par<bk, B, T.c2(u)>:
+  Pair.snd(S.Par<bk, A, T.c1(u)>, S.Par<bk, B, T.c2(u)>, Pair.snd({u == S.All{q, T.c1(u), T.c2(u)} : S.Tm}, S.Par<bk, A, T.c1(u)> & S.Par<bk, B, T.c2(u)>, inv(bk, S.All{q, A, B}, u, p)))
+
+def sig.is(-bk: S.Book, -q: S.Q, -A: S.Tm, -B: S.Tm, -u: S.Tm, p: S.Par<bk, S.Sig{q, A, B}, u>) -> {u == S.Sig{q, T.c1(u), T.c2(u)} : S.Tm}:
+  Pair.fst({u == S.Sig{q, T.c1(u), T.c2(u)} : S.Tm}, S.Par<bk, A, T.c1(u)> & S.Par<bk, B, T.c2(u)>, inv(bk, S.Sig{q, A, B}, u, p))
+
+def sig.fst(-bk: S.Book, -q: S.Q, -A: S.Tm, -B: S.Tm, -u: S.Tm, p: S.Par<bk, S.Sig{q, A, B}, u>) -> S.Par<bk, A, T.c1(u)>:
+  Pair.fst(S.Par<bk, A, T.c1(u)>, S.Par<bk, B, T.c2(u)>, Pair.snd({u == S.Sig{q, T.c1(u), T.c2(u)} : S.Tm}, S.Par<bk, A, T.c1(u)> & S.Par<bk, B, T.c2(u)>, inv(bk, S.Sig{q, A, B}, u, p)))
+
+def sig.snd(-bk: S.Book, -q: S.Q, -A: S.Tm, -B: S.Tm, -u: S.Tm, p: S.Par<bk, S.Sig{q, A, B}, u>) -> S.Par<bk, B, T.c2(u)>:
+  Pair.snd(S.Par<bk, A, T.c1(u)>, S.Par<bk, B, T.c2(u)>, Pair.snd({u == S.Sig{q, T.c1(u), T.c2(u)} : S.Tm}, S.Par<bk, A, T.c1(u)> & S.Par<bk, B, T.c2(u)>, inv(bk, S.Sig{q, A, B}, u, p)))
+
+def enu.is(-bk: S.Book, -ks: List<&2, Nat>, -u: S.Tm, p: S.Par<bk, S.Enu{ks}, u>) -> {u == S.Enu{ks} : S.Tm}:
+  inv(bk, S.Enu{ks}, u, p)

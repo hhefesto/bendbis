@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Mutants of the proofs of `joins` and `equal`: each is this tree with one
-# definition wrong, and impl/proof/Equal.bend, which stands on all of them,
-# must then say SOME PROOFS FAIL. All at once on every core, each in its own
-# copy of impl/proof/ and Spec.bend. Exits 0 only when every mutant is
-# refused.
+# Mutants of the proofs of `joins`, `equal` and `preserved`: each is this
+# tree with one definition wrong, and the module that stands on it
+# (impl/proof/Equal.bend for the first seven, impl/proof/Preserved.bend
+# for the rest) must then say SOME PROOFS FAIL. All at once on every core,
+# each in its own copy of impl/proof/ and Spec.bend. Exits 0 only when
+# every mutant is refused.
 #   lam     the development keeps a lambda's quantity (it must be the plain one)
 #   unfold  the development unfolds a def whose body is not closed
 #   closed  the closed check passes every variable
@@ -11,6 +12,13 @@
 #   depth   a shift goes inside an instantiation at the wrong depth
 #   up      a substitution under a binder forgets to shift (the list is not lifted)
 #   stable  an application counts as a form that only steps inside itself
+#   weak    weakening does not move the variables up
+#   inst    an instantiation moves the variables past its own up
+#   under   under a binder, the binder's type is not substituted
+#   labels  a set of labels fits a smaller one
+#   domain  function types fit with their domains the same way round as their codomains
+#   body    a lambda's body is typed without its variable
+#   fit     beta uses the argument at the lambda's domain without the fit
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -25,6 +33,13 @@ mut() {
     depth)  sed -i 's|I.shift.inst(g, y, dp)|I.shift.inst(g, y, 1n+dp)|' impl/proof/ParSub.bend ;;
     up)     sed -i 's|^def up(-bk: S.Book, ts: List<&2, S.Tm>, us: List<&2, S.Tm>, pl: ParL<bk, ts, us>) -> ParL<bk, S.Var{0n} <> S.sb.lift(ts), S.Var{0n} <> S.sb.lift(us)>:$|def up(-bk: S.Book, ts: List<\&2, S.Tm>, us: List<\&2, S.Tm>, pl: ParL<bk, ts, us>) -> ParL<bk, S.Var{0n} <> ts, S.Var{0n} <> us>:|' impl/proof/ParSub.bend ;;
     stable) sed -i 's|Bool.or(Nat.is_eq(n, 8n), Nat.is_eq(n, 18n))|Nat.is_eq(n, 18n)|' impl/proof/Conv.bend ;;
+    weak)   sed -i 's|^  RenOk.wk{-X: S.Tm, es: {s == S.Sb{\[\], 1n} : S.Sb}|  RenOk.wk{-X: S.Tm, es: {s == S.Sb{[], 0n} : S.Sb}|' impl/proof/TSub.bend ;;
+    inst)   sed -i 's|^  SubOk.inst{v: S.Tm, A: S.Tm, dv: S.Typed<bk, D, v, A>, es: {s == S.Sb{\[v\], 0n} : S.Sb}|  SubOk.inst{v: S.Tm, A: S.Tm, dv: S.Typed<bk, D, v, A>, es: {s == S.Sb{[v], 1n} : S.Sb}|' impl/proof/TSub.bend ;;
+    under)  sed -i '/^  SubOk.up{/ s|eD: {D == S.sub(A, s0) <> D0 : List<&2, S.Tm>}|eD: {D == A <> D0 : List<\&2, S.Tm>}|' impl/proof/TSub.bend ;;
+    labels) sed -i 's|^  At.enu{ks: List<&2, Nat>, js: List<&2, Nat>, mm: {S.within(ks, js) == True{} : Bool}|  At.enu{ks: List<\&2, Nat>, js: List<\&2, Nat>, mm: {S.within(js, ks) == True{} : Bool}|' impl/proof/Fit.bend ;;
+    domain) sed -i 's|^  At.all{q: S.Q, A: S.Tm, B: S.Tm, C: S.Tm, D: S.Tm, dom: S.Fits<bk, C, A>|  At.all{q: S.Q, A: S.Tm, B: S.Tm, C: S.Tm, D: S.Tm, dom: S.Fits<bk, A, C>|' impl/proof/Fit.bend ;;
+    body)   sed -i '/^  GLam{/ s|df: S.Typed<bk, A <> g, f, B>|df: S.Typed<bk, g, f, B>|' impl/proof/Gen.bend ;;
+    fit)    sed -i 's|X.inst(bk, g, g2, B2, y, A2, dg, S.Typed.conv{A, ihx, fA})|X.inst(bk, g, g2, B2, y, A2, dg, ihx)|' impl/proof/Preserved.bend ;;
   esac
 }
 one() {
@@ -33,13 +48,14 @@ one() {
   cd "$d"; before="$(cat impl/proof/*.bend | cksum)"
   mut "$m"
   [ "$before" = "$(cat impl/proof/*.bend | cksum)" ] && { echo "$m: NOT APPLIED"; return; }
-  "$root/impl/lim.sh" 900 "$bend" impl/proof/Equal.bend > "$out/$m.log" 2>&1
+  case "$m" in lam|unfold|closed|comp|depth|up|stable) top=Equal ;; *) top=Preserved ;; esac
+  "$root/impl/lim.sh" 900 "$bend" "impl/proof/$top.bend" > "$out/$m.log" 2>&1
   v="$(head -1 "$out/$m.log")"
   [ "$v" = "SOME PROOFS FAIL" ] && echo "$m: refused ($(grep -m1 '^Location' "$out/$m.log"))" || echo "$m: NOT REFUSED ($v)"
 }
 export -f one mut; export root bend out
-printf '%s\n' lam unfold closed comp depth up stable | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
+printf '%s\n' lam unfold closed comp depth up stable weak inst under labels domain body fit | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
 n=$(grep -c ': refused' "$out/all")
-echo "$n of 7 mutants refused"
+echo "$n of 14 mutants refused"
 rm -rf "$out"
-[ "$n" = 7 ]
+[ "$n" = 14 ]

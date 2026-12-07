@@ -100,15 +100,16 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 
 ## The laws
 
-`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 12 TODOs** (12 laws
+`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 11 TODOs** (11 laws
 are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
 `PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
 **ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone:
-`proof/check.sh` runs the 18 of them at once, then the gate (6 s on 16
+`proof/check.sh` runs the 23 of them at once, then the gate (11 s on 16
 cores).
 
-Proved (20): `beta split hit miss unfold cast` (one `Par` step, with
-`Par.refl`), `joins`, `dependent`, `one_universe`, `equal`, `fuel`,
+Proved (21): `beta split hit miss unfold cast` (one `Par` step, with
+`Par.refl`), `joins`, `dependent`, `one_universe`, `equal`, `preserved`,
+`fuel`,
 `lanes.span`, `affine`, `one many gpu`, `read_show lower_same lower_idem
 lower_plain`.
 
@@ -178,6 +179,76 @@ here ties the command's checker to `Spec.bend`.
 It holds for any book, well typed or not: the law asks no `WellTyped`,
 and the proof needs none.
 
+### `preserved` (subject reduction), proved 2026-12-07
+
+The second of upstream's eight theorems (its `sr`) proved here: in a well
+typed book, a step from a typed term, anywhere in it, ends at a term of
+the same type. Of `Spec.bend`'s own `Typed`, `Fits` and `Par`, by
+upstream's route (induction on the typing, the redex inverted by
+generation), on top of `joins` and `equal`:
+
+| module | what it proves |
+|---|---|
+| `Subs` | a shift by k and then by one is a shift by k + 1 (`sa`); the substitution of nothing changes nothing (`sid`); the motive of a pair match goes under a substitution (`tup.sub`) and, at a pair, is the motive of the match at its two fields (`split.inst`) |
+| `TSub` | a step, a path, a conversion and a fit survive a substitution (`par.sub`, `conv.sub`, `fits.sub`); typing survives a renaming (`ren`), so weakening (`wk`); typing survives a substitution (`sub`, upstream's `typed_sub`), so an instantiation (`inst`), a change of a context's first type for one that converts (`ctx`), and a closed term's move under any context (`closed`) |
+| `Fit` | what U fits T says where T converts with a type whose form stays (`fits.at`, the first half of upstream's `fits_at`; `At` is fitting part by part, transitive by `at.trans`); so what fits a function type is one at the same quantity, domains fitting one way and codomains the other (`fits.all`), and what fits a pair type converts with it (`fits.sig`); function types and pair types that convert do so part by part (`conv.all`, `conv.sig`); sets of labels that convert are one set (`conv.enu`); a label of a set is a label of any set it is within (`mem.in`), and of the set without another label (`mem.del`) |
+| `Gen` | generation: what the typing of a lambda, a pair, a pair match, a label match and a label says (`lam`, `tup`, `prj`, `mat`, `lab`) |
+| `Preserved` | a def of a well typed book has a typed body (`lookup`); the meet of two typed quantities is typed (`qmin.typed`); a label typed at a set of labels is one of them (`lab.in`); a lemma for each step that computes (`c.delta`, `c.beta`, `c.split`, `c.hit`, `c.miss`, `c.cast`) and for each step inside that changes a type (`c.ann`, `c.ap`, `c.tup`, `c.eql`, `c.rwt`); and the induction (`sr`) |
+
+About 2,900 lines of Bend in these five modules (and three cases more in
+`Inv`), against about 180 of Lean with tactics in upstream's parts for
+the same. Three more scripts write the repetitive cases and prove
+nothing: `tsub.sh` prints `TSub.bend` (the twenty rules of `Typed` are
+gone through twice the same way, for renamings and for substitutions),
+`gen.sh` prints `Gen.bend` (five inductions whose eighteen cases of
+other forms say the same thing), and `sr.sh` prints `Preserved.bend`
+(the induction has a case for each of Typed's nineteen rules of a form
+and each of Par's twenty-eight: 532, of which 504 are a step from
+another form than the typed term's). `check.sh` holds the three files to
+what the scripts print.
+
+`proof/mutants.sh` has seven mutants more (fourteen in all, all
+refused): weakening that does not move the variables up; an
+instantiation that moves the ones past its own; a binder's type not
+substituted under the binder; a set of labels fitting a smaller one;
+function types fitting with their domains the same way round as their
+codomains; a lambda's body typed without its variable; beta using the
+argument at the lambda's domain without the fit. `proof/specmut.sh` is
+new: six mutants of `Spec.bend` itself (conversion sees a `+` lambda as
+a `-` one; a set of labels fits a smaller one; a pair match hands over
+its fields in the other order; a label match on its own label takes the
+other case; beta drops the argument; a variable's type is moved up one
+too few), each of which the proofs refuse: they are proofs of this
+`Spec.bend` and of no other.
+
+What it took that upstream's proof does not:
+
+- upstream says "the substitution is well typed" as a function of the
+  variable. A Bend function is called once, and the induction needs it
+  at every premise of a rule, so here it is data: how the substitution
+  was made (`RenOk`: one up, or under a binder; `SubOk`: an
+  instantiation, a change of the first type, nothing into the empty
+  context, or under a binder), from which a variable's typing is
+  computed. The contexts a binder adds to are fields the data keeps
+  erased.
+- a def may not call another that calls it back, and a match is on a
+  parameter, so the induction reads the step itself (a match on the
+  typing, and inside each rule a match on the step), and each case's
+  work is a lemma that is handed what the induction gives.
+- `Spec.bend`'s kinds fit by the checker's own rule (`Qge`), not by a
+  claim about every substitution, so "fitting part by part" keeps a fit
+  between two kinds as it is.
+
+It holds for one step of `Par`, which may be any number of redexes at
+once, anywhere in the term, under binders too. It asks the book to be
+well typed (`S.WellTyped`) only for a def's unfolding. What it does not
+say: nothing about the checker (a book the command accepts is not known
+to be `S.WellTyped`: that is `sound`, open), and nothing about a run
+(`S.step` is not yet known to take only `Par`'s steps: that is `run`,
+open).
+
+### What the proofs do not say, and what is open
+
 What these proofs do **not** say:
 
 - `one`, `many`, `gpu` hold by `{==}`: `B.one/many/gpu` *are* `S.eval`.
@@ -195,12 +266,14 @@ What these proofs do **not** say:
   variables through the match instead; not done.
 - `lower_*`: `lower` only replaces the `import F64` line (no literals).
 
-Open (12), none found false:
+Open (11), none found false:
 
-- `preserved`, `data`, `empty`, `progress`, `erased`: the calculus's
-  theory; not attempted. `preserved` needs typing under a substitution
-  (upstream's `typed_sub`) first; `Sub`, `Inst` and `Conv` are what it
-  would stand on.
+- `data`, `empty`, `progress`, `erased`: the calculus's
+  theory; not attempted. `empty` and `data` are about a value's form at
+  a type (upstream's canonical forms): `Gen` and `Fit` are what they
+  would stand on, with the other half of `fits_at`. `progress` and
+  `erased` are stated of a book `B.check` accepts, so they wait on
+  `sound` too.
 - `sound`: not attempted. The checker is by evaluation with closures;
   its soundness needs that evaluator related to `Par`.
 - `run`: needs `walk`'s environment against iterated `inst` (the
@@ -218,9 +291,9 @@ Open (12), none found false:
 - `test/run.sh`: 50 small programs, upstream and bendbis side by side:
   50 agree (24 same answer, 26 both refuse).
 - bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
-  `impl/Gpu.bend`, and `PROOF.bend` (it says 12 TODOs, as upstream does),
-  and each of the 18 modules of `impl/proof/` (ALL PROOFS CHECK, as
-  upstream says).
+  `impl/Gpu.bend`, and `PROOF.bend` (it says 11 TODOs, as upstream does),
+  and each of the 23 modules of `impl/proof/` (ALL PROOFS CHECK, as
+  upstream says; `Preserved.bend` takes it 2.2 s against upstream's 0.8).
 - **Found and mended 2026-12-06: two slips of the reader, on a type
   with a binder in brackets.** bendbis refused `proof/Conv.bend` and
   `proof/Equal.bend`, which upstream accepts (code 9: its typing

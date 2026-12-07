@@ -5,6 +5,7 @@ import ./impl/proof/Par.bend as Par
 import ./impl/proof/Dev.bend as Dev
 import ./impl/proof/Joins.bend as Joins
 import ./impl/proof/Equal.bend as Eq
+import ./impl/proof/Preserved.bend as Pres
 import ./impl/proof/Fuel.bend as Fuel
 import ./impl/proof/Affine.bend as Affine
 import ./impl/proof/Notation.bend as Notation
@@ -59,6 +60,13 @@ def L.one_universe(bk, g):
 # converts with it, and conversions compose (joins).
 def L.equal(bk, g, a, b, T, d):
   Eq.equal(bk, g, a, b, T, d)
+
+# preserved: by induction on the typing. A step inside a term goes to its
+# parts; a step that computes is met by what the typing of its redex says
+# (generation), by what fits a function type, and by typing under a
+# substitution.
+def L.preserved(bk, w, g, t, u, T, d, p):
+  Pres.sr(bk, w, g, t, u, T, d, p)
 
 # 3. How terms run, and what a run costs
 # --------------------------------------
