@@ -100,16 +100,16 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 
 ## The laws
 
-`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 11 TODOs** (11 laws
+`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 10 TODOs** (10 laws
 are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
 `PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
 **ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone:
-`proof/check.sh` runs the 23 of them at once, then the gate (11 s on 16
+`proof/check.sh` runs the 25 of them at once, then the gate (13 s on 16
 cores).
 
-Proved (21): `beta split hit miss unfold cast` (one `Par` step, with
+Proved (22): `beta split hit miss unfold cast` (one `Par` step, with
 `Par.refl`), `joins`, `dependent`, `one_universe`, `equal`, `preserved`,
-`fuel`,
+`run`, `fuel`,
 `lanes.span`, `affine`, `one many gpu`, `read_show lower_same lower_idem
 lower_plain`.
 
@@ -244,8 +244,44 @@ once, anywhere in the term, under binders too. It asks the book to be
 well typed (`S.WellTyped`) only for a def's unfolding. What it does not
 say: nothing about the checker (a book the command accepts is not known
 to be `S.WellTyped`: that is `sound`, open), and nothing about a run
-(`S.step` is not yet known to take only `Par`'s steps: that is `run`,
-open).
+(that `S.step` takes only `Par`'s steps is `run`, below).
+
+### `run`, proved 2026-12-07
+
+A lemma of upstream's (`eval_pars`, with `walk_pars'`), a law here: one
+step of the evaluator `S.step`, on one lane or on many, is a path of the
+calculus (`S.Pars`). With `preserved` it says a run keeps the type, and
+with `joins` that two runs of one term meet.
+
+| module | what it proves |
+|---|---|
+| `Walk` | a step in the hole of a term is a step of the term, and so is a path (`par.plug`, `pars.plug`; `Ctx` is the eight places a run steps into and the head of a spine); the values a case tree's lambdas took are one substitution (`env.inst`); the walk of a tree `t` on arguments `xs` under values `vs`, where it leaves at a leaf, is a path from `t` under `vs` on `xs` to the leaf (`wp`: a lambda takes its argument by beta, a pair match by split, a label match by hit or miss, and a node on a variable of the tree takes no step); a term is its head on its arguments (`head.spine`); a def of a well typed book has a closed body (`closed.at`); so a call that leaves its def's tree computes to the leaf, by delta in its head and then the walk (`call`) |
+| `Run` | a value on its argument (`fire`), and each form that steps (`ap`, `let`, `tup`, `rwt`, `min`, `meet`), given the paths of the parts; and the induction on the term (`step`), which is the law (`run`) |
+
+About 880 lines of Bend, against about 40 of Lean upstream. Most are
+cases that say nothing: a Bend match does not learn from a catch-all
+case which form it is not, so where `Spec.bend` says `case u:` the proof
+names every form (73 of the walk's 77 cases, 50 of `fire`'s 55). No script
+prints these two modules.
+
+What a step's outcome says is a type computed from the outcome (`SP`:
+a path where it is `Some{u}`, nothing where it is `None{}`; `WP` the
+same for a walk), so the induction never carries the equation
+`S.step(t, p, bk) == Some{u}`: the law rewrites by it once, at the end.
+
+`proof/mutants.sh` has three mutants more (seventeen, all refused): a
+step into an argument taken for one into its function; a leaf said to
+compute to the call; the tree's values as a substitution in the other
+order. `proof/specmut.sh` has eight more (fourteen, all refused), the
+evaluator made wrong: an annotation steps to its type; the walk forgets
+a lambda's value, takes the other case on a label, or leaves without the
+arguments left; a pair match, run, swaps the two fields; a pair on many
+lanes swaps them; a let drops its value; a meet is its first quantity.
+
+It asks the book to be well typed only for a def's body to be closed
+(the delta rule's condition). What it does not say: nothing about the
+compiled lanes (they are not `S.step`; see `one`, `many`, `gpu` below),
+and not that a typed term steps at all (`progress`, open).
 
 ### What the proofs do not say, and what is open
 
@@ -266,7 +302,7 @@ What these proofs do **not** say:
   variables through the match instead; not done.
 - `lower_*`: `lower` only replaces the `import F64` line (no literals).
 
-Open (11), none found false:
+Open (10), none found false:
 
 - `data`, `empty`, `progress`, `erased`: the calculus's
   theory; not attempted. `empty` and `data` are about a value's form at
@@ -276,9 +312,6 @@ Open (11), none found false:
   `sound` too.
 - `sound`: not attempted. The checker is by evaluation with closures;
   its soundness needs that evaluator related to `Par`.
-- `run`: needs `walk`'s environment against iterated `inst` (the
-  substitution algebra it stands on is now in `proof/Sub.bend` and
-  `proof/Inst.bend`); not attempted.
 - `par_answers`, `par_sound`, `lanes.one` (needs span ≤ work, i.e.
   `par_answers` with a count), `fork`: not attempted. `fork`'s second half
   looks provable without its hypotheses (per round, a pair moves iff a
@@ -291,8 +324,8 @@ Open (11), none found false:
 - `test/run.sh`: 50 small programs, upstream and bendbis side by side:
   50 agree (24 same answer, 26 both refuse).
 - bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
-  `impl/Gpu.bend`, and `PROOF.bend` (it says 11 TODOs, as upstream does),
-  and each of the 23 modules of `impl/proof/` (ALL PROOFS CHECK, as
+  `impl/Gpu.bend`, and `PROOF.bend` (it says 10 TODOs, as upstream does),
+  and each of the 25 modules of `impl/proof/` (ALL PROOFS CHECK, as
   upstream says; `Preserved.bend` takes it 2.2 s against upstream's 0.8).
 - **Found and mended 2026-12-06: two slips of the reader, on a type
   with a binder in brackets.** bendbis refused `proof/Conv.bend` and

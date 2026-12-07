@@ -6,6 +6,7 @@ import ./impl/proof/Dev.bend as Dev
 import ./impl/proof/Joins.bend as Joins
 import ./impl/proof/Equal.bend as Eq
 import ./impl/proof/Preserved.bend as Pres
+import ./impl/proof/Run.bend as Run
 import ./impl/proof/Fuel.bend as Fuel
 import ./impl/proof/Affine.bend as Affine
 import ./impl/proof/Notation.bend as Notation
@@ -70,6 +71,13 @@ def L.preserved(bk, w, g, t, u, T, d, p):
 
 # 3. How terms run, and what a run costs
 # --------------------------------------
+
+# run: by induction on the term. A step into a part is the part's path,
+# there; a value on its argument is beta, split, hit or miss; a call that
+# leaves its def's case tree is the def's name unfolded and then the
+# walk's own path (impl/proof/Walk.bend).
+def L.run(bk, w, p, t, u, s):
+  Run.run(bk, w, p, t, u, s)
 
 def L.fuel(p, n, m, bk, t, v, h):
   Fuel.fuel(p, n, m, bk, t, v, h)

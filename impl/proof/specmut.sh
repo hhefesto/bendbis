@@ -2,8 +2,9 @@
 # The calculus made wrong: each mutant is this tree with one rule of
 # Spec.bend changed, so that it is another calculus, and the proofs of
 # `joins`, `equal` and `preserved` (impl/proof/Preserved.bend stands on all
-# of them) must then say SOME PROOFS FAIL: they are proofs of this
-# Spec.bend and of no other. All at once on every core, each in its own
+# of them), or the proof of `run` for the last eight, must then say SOME
+# PROOFS FAIL: they are proofs of this Spec.bend and of no other. All at
+# once on every core, each in its own
 # copy of impl/proof/ and Spec.bend. Exits 0 only when every mutant is
 # refused; each line says which def refused it first.
 #   lin     conversion sees a + lambda as a - one (a step may change liveness)
@@ -12,6 +13,16 @@
 #   hit     a label match on its own label takes the other case
 #   beta    a function on an argument is its body, the argument dropped
 #   var     a variable's type is moved up one too few
+# and the evaluator made wrong, which the proof of `run`
+# (impl/proof/Run.bend) must refuse:
+#   ann     an annotation steps to its type
+#   env     a call's walk forgets the value a lambda took
+#   order   a pair match, run, hands over the two fields in the other order
+#   pick    a call's walk takes the other case on a label
+#   leaf    a call's walk leaves its tree without the arguments left
+#   both    a pair on many lanes swaps its two fields
+#   unlet   a let steps to its body, the value dropped
+#   meet    the meet of two quantities is the first
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -25,6 +36,14 @@ mut() {
     hit)    sed -i '/^  Par.hit{/ s|eu: {u == g : Tm}|eu: {u == m : Tm}|' Spec.bend ;;
     beta)   sed -i '/^  Par.beta{/ s|eu: {u == inst(g, y) : Tm}|eu: {u == g : Tm}|' Spec.bend ;;
     var)    sed -i '/^  Typed.var{/ s|eT: {T == shift(A, 0n, 1n+i) : Tm}|eT: {T == shift(A, 0n, i) : Tm}|' Spec.bend ;;
+    ann)    sed -i '/^def step(/,/^$/ { /^    case Ann{x, T}:$/ { n; s|Some{x}|Some{T}| } }' Spec.bend ;;
+    env)    sed -i 's|walk(f, x <> e, r))$|walk(f, e, r))|' Spec.bend ;;
+    order)  sed -i 's|^      step.if(q.live(q), Ap{q, Ap{q.fld(r, q), h, a}, b})$|      step.if(q.live(q), Ap{q, Ap{q.fld(r, q), h, b}, a})|' Spec.bend ;;
+    pick)   sed -i 's|w.pick(Nat.is_eq(j, k), walk(h, e, s), walk(m, e, Arg{q, Lab{j}} <> s))|w.pick(Nat.is_eq(j, k), walk(m, e, Arg{q, Lab{j}} <> s), walk(h, e, s))|' Spec.bend ;;
+    leaf)   sed -i 's|^      Leaf{spine(s, sub(u, Sb{e, 0n}))}$|      Leaf{sub(u, Sb{e, 0n})}|' Spec.bend ;;
+    both)   sed -i 's|^      Some{Tup{q, c, d}}$|      Some{Tup{q, d, c}}|' Spec.bend ;;
+    unlet)  sed -i 's|^      step.if(ok, inst(f, v))$|      step.if(ok, f)|' Spec.bend ;;
+    meet)   sed -i 's|step.if(Bool.and(mem(QS(), i), mem(QS(), j)), qmin(Lab{i}, Lab{j}))|step.if(Bool.and(mem(QS(), i), mem(QS(), j)), Lab{i})|' Spec.bend ;;
   esac
 }
 one() {
@@ -33,13 +52,14 @@ one() {
   cd "$d"; before="$(cksum < Spec.bend)"
   mut "$m"
   [ "$before" = "$(cksum < Spec.bend)" ] && { echo "$m: NOT APPLIED"; return; }
-  "$root/impl/lim.sh" 900 "$bend" impl/proof/Preserved.bend > "$out/$m.log" 2>&1
+  case "$m" in ann|env|order|pick|leaf|both|unlet|meet) top=Run ;; *) top=Preserved ;; esac
+  "$root/impl/lim.sh" 900 "$bend" "impl/proof/$top.bend" > "$out/$m.log" 2>&1
   v="$(head -1 "$out/$m.log")"
   [ "$v" = "SOME PROOFS FAIL" ] && echo "$m: refused ($(grep -m1 '^Location' "$out/$m.log"))" || echo "$m: NOT REFUSED ($v)"
 }
 export -f one mut; export root bend out
-printf '%s\n' lin labels split hit beta var | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
+printf '%s\n' lin labels split hit beta var ann env order pick leaf both unlet meet | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
 n=$(grep -c ': refused' "$out/all")
-echo "$n of 6 mutants of Spec.bend refused"
+echo "$n of 14 mutants of Spec.bend refused"
 rm -rf "$out"
-[ "$n" = 6 ]
+[ "$n" = 14 ]
