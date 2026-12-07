@@ -517,9 +517,17 @@ def fm0(k: Nat, s: String, n: Nat, a: List<&2, TT>, b: List<&2, TT>, c: List<&2,
 def fm.err(s: String) -> Fm:
   fm0(0n, s, 0n, Nil{}, Nil{}, Nil{})
 
+# (@x:A -> B), (@-x:A -> B), (@+x:A -> B) and (&x:A -> B): the colon is
+# a binder's, not that of operators at a type
+def par.bind(+xs: List<&2, TT>) -> Bool:
+  Bool.and(Nat.is_gt(fidx(xs, 16n), 0n),
+    Bool.or(Bool.and(eq(ca(xs, 0n), 17n), Bool.and(eq(ca(xs, 1n), 1n), eq(ca(xs, 2n), 15n))),
+    Bool.or(Bool.and(Bool.and(eq(ca(xs, 0n), 17n), Bool.or(eq(ca(xs, 1n), 19n), eq(ca(xs, 1n), 20n))), Bool.and(eq(ca(xs, 2n), 1n), eq(ca(xs, 3n), 15n))),
+      Bool.and(eq(ca(xs, 0n), 18n), Bool.and(eq(ca(xs, 1n), 1n), eq(ca(xs, 2n), 15n))))))
+
 # (..): statements, a tuple, operators at a type, or just brackets
 def fm.par(+xs: List<&2, TT>) -> Fm:
-  +j = lidx(xs, 15n)
+  +j = Bool.pick(Nat, par.bind(xs), 0n, lidx(xs, 15n))
   Bool.pick(Fm, Bool.or(has(xs, 22n), has(xs, 23n)), fm0(22n, "", 0n, xs, Nil{}, Nil{}),
     Bool.pick(Fm, has(xs, 21n), fm0(23n, "", 0n, xs, Nil{}, Nil{}),
       Bool.pick(Fm, Nat.is_gt(j, 0n), fm0(Bool.pick(Nat, Nat.is_gt(lb.l(low(take(xs, Nat.sub(j, 1n)))), 0n), 24n, 30n), nm(at(xs, j)), 0n, take(xs, Nat.sub(j, 1n)), Nil{}, Nil{}),
@@ -870,11 +878,11 @@ def bin.op(k: Nat, +ty: String, l: A.Ex, r: A.Ex) -> A.Ex:
 def bin(t: L.Tok, ty: String, l: A.Ex, r: A.Ex) -> A.Ex:
   match t:
     case L.TArr{}:
-      A.EAll{1n, "_", l, r}
+      A.EAll{1n, "", l, r}
     case L.TBarOp{}:
       A.ETyp{"Either", False{}, [l, r]}
     case L.TAmpOp{}:
-      A.ESig{"_", l, r}
+      A.ESig{"", l, r}
     case L.TCons{}:
       A.ECtr{"Con", [l, r]}
     case L.TMeet{}:

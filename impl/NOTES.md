@@ -215,35 +215,33 @@ Open (12), none found false:
 
 ## Tested, not proved
 
-- `test/run.sh`: 45 small programs, upstream and bendbis side by side:
-  45 agree (19 same answer, 26 both refuse).
+- `test/run.sh`: 50 small programs, upstream and bendbis side by side:
+  50 agree (24 same answer, 26 both refuse).
 - bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
   `impl/Gpu.bend`, and `PROOF.bend` (it says 12 TODOs, as upstream does),
-  and 16 of the 18 modules of `impl/proof/` (ALL PROOFS CHECK, as
+  and each of the 18 modules of `impl/proof/` (ALL PROOFS CHECK, as
   upstream says).
-- **Found 2026-12-06, not fixed: bendbis refuses a rewrite whose motive
-  has `_` under a binder.** The other two modules, `proof/Conv.bend` and
-  `proof/Equal.bend` (which imports it), upstream accepts and bendbis
-  refuses, at `pars.eql` (code 9: its typing function reaches a state it
-  has no rule for). The smallest program I have that shows it:
+- **Found and mended 2026-12-06: two slips of the reader, on a type
+  with a binder in brackets.** bendbis refused `proof/Conv.bend` and
+  `proof/Equal.bend`, which upstream accepts (code 9: its typing
+  function reached a state it has no rule for), at a rewrite whose
+  motive has `_` under a binder. Two causes, both in `Parse.bend`:
+  - `(@x:A -> B)` and `(&x:A -> B)`, in brackets, were read as
+    operators at a type, `(.. : T)`, for the binder's colon; so was a
+    def's type `{..} & (@x:Nat -> ..)` (code 109). `fm.par` now knows a
+    binder (`par.bind`).
+  - `A & B` and `A -> B` named their hidden binder `"_"`, which hid a
+    motive's own `_` inside `B` (`cx.bind` blanks an older binder of the
+    same name). The hidden binder now has the empty name, which no
+    program can say.
 
-  ```
-  def f(-u: Nat, -a: Nat, e: {a == u : Nat}, h: @x:Nat -> {a == a : Nat}) -> @x:Nat -> {a == u : Nat}:
-    %e : (@x:Nat -> {a == _ : Nat})
-    h
-  ```
-
-  So does `(Nat & {a == _ : Nat})` (`_` in a pair type's second part),
-  `(Nat -> {a == _ : Nat})` and `(&x:Nat -> ..)`; `({a == _ : Nat} & Nat)`
-  and a motive with no binder check. For `A & B` and `A -> B` one cause is
-  in sight: `Parse.bend` names their binder `"_"`, which hides the
-  motive's own `_` (`cx.bind` blanks an older binder of the same name).
-  The named forms (`@x:`, `&x:`) fail too, and that cause I did not find.
-  A second difference came up beside it: the type
-  `{a == u : Nat} & (@x:Nat -> {a == a : Nat})` of a def is refused (code
-  109) and upstream accepts it. These are instances of the "bendbis
-  refuses, upstream accepts" rows of the 567-file comparison, not a new
-  kind of row.
+  `test/cases/ok_rw1` to `ok_rw5` hold the five shapes; `test/run.sh`:
+  50 of 50 agree, and `test/calc.sh`: 5 of 5 all the same. On upstream's
+  567 tests one file moved, `proof/generic_constructor_dependent_function`,
+  from refused to upstream's answer: 340 agree (118 same answer, 222
+  both refuse), 168 refused that upstream accepts, the same 14 accepted
+  that upstream refuses, 36 other answers, 9 past 20 s. Not found by a
+  test: the proof of `equal` used the two shapes.
 - **Against the calculus itself** (`test/calc.sh`, `test/model.sh`):
   `test/Calc.bend`, built by upstream, runs `S.eval` on the book bendbis
   makes of a program. On five small programs (a `!` on `Nat.add`; a tree
