@@ -100,16 +100,16 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 
 ## The laws
 
-`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 10 TODOs** (10 laws
+`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 9 TODOs** (9 laws
 are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
 `PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
 **ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone:
-`proof/check.sh` runs the 25 of them at once, then the gate (13 s on 16
+`proof/check.sh` runs the 26 of them at once, then the gate (13 s on 16
 cores).
 
-Proved (22): `beta split hit miss unfold cast` (one `Par` step, with
+Proved (23): `beta split hit miss unfold cast` (one `Par` step, with
 `Par.refl`), `joins`, `dependent`, `one_universe`, `equal`, `preserved`,
-`run`, `fuel`,
+`empty`, `run`, `fuel`,
 `lanes.span`, `affine`, `one many gpu`, `read_show lower_same lower_idem
 lower_plain`.
 
@@ -258,10 +258,10 @@ with `joins` that two runs of one term meet.
 | `Walk` | a step in the hole of a term is a step of the term, and so is a path (`par.plug`, `pars.plug`; `Ctx` is the eight places a run steps into and the head of a spine); the values a case tree's lambdas took are one substitution (`env.inst`); the walk of a tree `t` on arguments `xs` under values `vs`, where it leaves at a leaf, is a path from `t` under `vs` on `xs` to the leaf (`wp`: a lambda takes its argument by beta, a pair match by split, a label match by hit or miss, and a node on a variable of the tree takes no step); a term is its head on its arguments (`head.spine`); a def of a well typed book has a closed body (`closed.at`); so a call that leaves its def's tree computes to the leaf, by delta in its head and then the walk (`call`) |
 | `Run` | a value on its argument (`fire`), and each form that steps (`ap`, `let`, `tup`, `rwt`, `min`, `meet`), given the paths of the parts; and the induction on the term (`step`), which is the law (`run`) |
 
-About 880 lines of Bend, against about 40 of Lean upstream. Most are
+About 900 lines of Bend, against about 40 of Lean upstream. Most are
 cases that say nothing: a Bend match does not learn from a catch-all
 case which form it is not, so where `Spec.bend` says `case u:` the proof
-names every form (73 of the walk's 77 cases, 50 of `fire`'s 55). No script
+names every form (69 of the walk's 77 cases, 50 of `fire`'s 55). No script
 prints these two modules.
 
 What a step's outcome says is a type computed from the outcome (`SP`:
@@ -283,6 +283,39 @@ It asks the book to be well typed only for a def's body to be closed
 compiled lanes (they are not `S.step`; see `one`, `many`, `gpu` below),
 and not that a typed term steps at all (`progress`, open).
 
+### `empty`, proved 2026-12-07
+
+The third of upstream's eight theorems proved here: in a well typed
+book, no value has the type with no label. By upstream's route (its
+`value_fits`, `value_form`, `canon_enu`), in `proof/Canon.bend` (400
+lines; upstream's part is about 25 of Lean):
+
+- `gen`: the typing of a term of a form with a typing rule of its own (a
+  type, a lambda, a match, a pair, a label, `{==}`) ends with that rule
+  and then any number of `Typed.conv`, so its type is fitted by a type of
+  the rule's form (`vt` says which: a kind, a function type, a pair type,
+  a set of labels, an equality).
+- `vfit`: so of a closed value. A value that is a call needing more
+  arguments is no such form: `Walk.bend` now says where such a walk
+  stopped (`Took`: the call computes to a node of the def's case tree, a
+  term that takes an argument), the node has the call's type by
+  `preserved` along the path (`pars.sr`), and a node is a lambda or a
+  match (`vnode`).
+- `vform`: where the value's type converts with a type X of a form that
+  stays, the fitting type has X's form (`Fit.fits.at`, `at.tag`,
+  `conv.tag`), so the value's form is the one X asks for.
+- `empty`: at a set of labels the value is a label (every other form
+  asks for another number), and a label typed at a set of labels is one
+  of them (`Preserved.lab.in`): of the set with none, it is none.
+
+It is a law about `S.value`, which is `S.val` as `Spec.bend` writes it:
+a term of the calculus, closed, in a book that is `S.WellTyped`. Mutants:
+two more in `proof/mutants.sh` (nineteen, all refused: a label's type
+said to have a function type's form; a walk that needs more arguments
+said to stop at any term) and two more in `proof/specmut.sh` (sixteen,
+all refused: every other form a value; a call that left its tree said to
+need more arguments).
+
 ### What the proofs do not say, and what is open
 
 What these proofs do **not** say:
@@ -302,14 +335,16 @@ What these proofs do **not** say:
   variables through the match instead; not done.
 - `lower_*`: `lower` only replaces the `import F64` line (no literals).
 
-Open (10), none found false:
+Open (9), none found false:
 
-- `data`, `empty`, `progress`, `erased`: the calculus's
-  theory; not attempted. `empty` and `data` are about a value's form at
-  a type (upstream's canonical forms): `Gen` and `Fit` are what they
-  would stand on, with the other half of `fits_at`. `progress` and
-  `erased` are stated of a book `B.check` accepts, so they wait on
-  `sound` too.
+- `data`, `progress`, `erased`: the calculus's theory. `data` is the
+  other canonical-forms law (upstream's `canon_data`): it stands on
+  `Canon.vfit`, the other half of upstream's `fits_at` (what U fits T
+  says where U is of a form that stays), and that only Data fits Data,
+  which here is a fact about `Qge`. `progress` and `erased` are stated of
+  a book `B.check` accepts, so they wait on `sound` too; `progress` also
+  needs that a walk on typed values is never stuck, which upstream gets
+  from its live check and bendbis must get from `S.affine`.
 - `sound`: not attempted. The checker is by evaluation with closures;
   its soundness needs that evaluator related to `Par`.
 - `par_answers`, `par_sound`, `lanes.one` (needs span ≤ work, i.e.
@@ -324,9 +359,10 @@ Open (10), none found false:
 - `test/run.sh`: 50 small programs, upstream and bendbis side by side:
   50 agree (24 same answer, 26 both refuse).
 - bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
-  `impl/Gpu.bend`, and `PROOF.bend` (it says 10 TODOs, as upstream does),
-  and each of the 25 modules of `impl/proof/` (ALL PROOFS CHECK, as
-  upstream says; `Preserved.bend` takes it 2.2 s against upstream's 0.8).
+  `impl/Gpu.bend`, and `PROOF.bend` (it says 9 TODOs, as upstream does),
+  and each of the 26 modules of `impl/proof/` (ALL PROOFS CHECK, as
+  upstream says; `Preserved.bend` and `Canon.bend` take it 2.2 s each
+  against upstream's 0.8).
 - **Found and mended 2026-12-06: two slips of the reader, on a type
   with a binder in brackets.** bendbis refused `proof/Conv.bend` and
   `proof/Equal.bend`, which upstream accepts (code 9: its typing

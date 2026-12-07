@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Mutants of the proofs of `joins`, `equal`, `preserved` and `run`: each is
-# this tree with one definition wrong, and the module that stands on it
-# (impl/proof/Equal.bend for the first seven, impl/proof/Preserved.bend
-# for the next seven, impl/proof/Run.bend for the last three) must then
-# say SOME PROOFS FAIL. All at once on every core,
+# Mutants of the proofs of `joins`, `equal`, `preserved`, `run` and `empty`:
+# each is this tree with one definition wrong, and the module that stands
+# on it (impl/proof/Equal.bend for the first seven,
+# impl/proof/Preserved.bend for the next seven, impl/proof/Run.bend for the
+# next three, impl/proof/Canon.bend for the last two) must then say SOME
+# PROOFS FAIL. All at once on every core,
 # each in its own copy of impl/proof/ and Spec.bend. Exits 0 only when
 # every mutant is refused.
 #   lam     the development keeps a lambda's quantity (it must be the plain one)
@@ -23,6 +24,8 @@
 #   hole    a step into an argument is taken for one into its function
 #   back    a walk's leaf is said to compute to the call, not the call to it
 #   values  the values a tree's lambdas took are one substitution, outermost first
+#   form    a label's type is said to have the form of a function type
+#   node    a walk that needs more arguments is said to stop at any term
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -46,6 +49,8 @@ mut() {
     fit)    sed -i 's|X.inst(bk, g, g2, B2, y, A2, dg, S.Typed.conv{A, ihx, fA})|X.inst(bk, g, g2, B2, y, A2, dg, ihx)|' impl/proof/Preserved.bend ;;
     hole)   sed -i '/^def plug(/,/^$/ s|^      S.Ap{q, f, t}$|      S.Ap{q, t, f}|' impl/proof/Walk.bend ;;
     back)   sed -i '/^def WP(/,/^$/ s|^      S.Pars<bk, a, t>$|      S.Pars<bk, t, a>|' impl/proof/Walk.bend ;;
+    form)   sed -i '/^def vt(/,/^$/ { /^    case S.Lab{l}:$/ { n; s|12n|6n| } }' impl/proof/Canon.bend ;;
+    node)   sed -i '/^  Took{/ s|tk: {S.takes(u) == True{} : Bool}|tk: {S.takes(u) == S.takes(u) : Bool}|' impl/proof/Walk.bend ;;
     values) sed -i '/^def env.inst(/ s|== S.sub(f, S.Sb{x <> vs, 0n}) : S.Tm}:$|== S.sub(f, S.Sb{List.append(\&2, S.Tm, vs, [x]), 0n}) : S.Tm}:|' impl/proof/Walk.bend ;;
   esac
 }
@@ -55,14 +60,14 @@ one() {
   cd "$d"; before="$(cat impl/proof/*.bend | cksum)"
   mut "$m"
   [ "$before" = "$(cat impl/proof/*.bend | cksum)" ] && { echo "$m: NOT APPLIED"; return; }
-  case "$m" in lam|unfold|closed|comp|depth|up|stable) top=Equal ;; hole|back|values) top=Run ;; *) top=Preserved ;; esac
+  case "$m" in lam|unfold|closed|comp|depth|up|stable) top=Equal ;; hole|back|values) top=Run ;; form|node) top=Canon ;; *) top=Preserved ;; esac
   "$root/impl/lim.sh" 900 "$bend" "impl/proof/$top.bend" > "$out/$m.log" 2>&1
   v="$(head -1 "$out/$m.log")"
   [ "$v" = "SOME PROOFS FAIL" ] && echo "$m: refused ($(grep -m1 '^Location' "$out/$m.log"))" || echo "$m: NOT REFUSED ($v)"
 }
 export -f one mut; export root bend out
-printf '%s\n' lam unfold closed comp depth up stable weak inst under labels domain body fit hole back values | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
+printf '%s\n' lam unfold closed comp depth up stable weak inst under labels domain body fit hole back values form node | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
 n=$(grep -c ': refused' "$out/all")
-echo "$n of 17 mutants refused"
+echo "$n of 19 mutants refused"
 rm -rf "$out"
-[ "$n" = 17 ]
+[ "$n" = 19 ]

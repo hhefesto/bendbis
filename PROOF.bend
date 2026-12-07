@@ -6,6 +6,7 @@ import ./impl/proof/Dev.bend as Dev
 import ./impl/proof/Joins.bend as Joins
 import ./impl/proof/Equal.bend as Eq
 import ./impl/proof/Preserved.bend as Pres
+import ./impl/proof/Canon.bend as Canon
 import ./impl/proof/Run.bend as Run
 import ./impl/proof/Fuel.bend as Fuel
 import ./impl/proof/Affine.bend as Affine
@@ -68,6 +69,14 @@ def L.equal(bk, g, a, b, T, d):
 # substitution.
 def L.preserved(bk, w, g, t, u, T, d, p):
   Pres.sr(bk, w, g, t, u, T, d, p)
+
+# empty: a closed value's typing ends with the rule of its form, so its
+# type is fitted by a type of that rule's form (a call that needs more
+# arguments computes to a node of its def's case tree, a lambda or a
+# match, at the call's type). What fits a set of labels has that form: so
+# the value is a label, of a set with none.
+def L.empty(bk, w, t, v, d):
+  Canon.empty(bk, w, t, v, d)
 
 # 3. How terms run, and what a run costs
 # --------------------------------------

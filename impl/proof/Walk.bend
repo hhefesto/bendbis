@@ -98,12 +98,23 @@ def pars.plug(-bk: S.Book, +c: Ctx, -a: S.Tm, -m: S.Tm, ps: S.Pars<bk, a, m>, +a
 # The walk
 # --------
 
+# A walk that needs more arguments stopped at a node: a term that takes
+# one, which the term it started from computes to.
+type Took<-bk: S.Book, -a: S.Tm> is Data:
+  Took{u: S.Tm, ps: S.Pars<bk, a, u>, tk: {S.takes(u) == True{} : Bool}}
+
+def took.pre(-bk: S.Book, -a: S.Tm, -b: S.Tm, ps: S.Pars<bk, a, b>, x: Took<bk, b>) -> Took<bk, a>:
+  match x:
+    case Took{u, qs, tk}:
+      Took{u, K.pars.trans(bk, a, b, u, ps, qs), tk}
+
 # What a walk's outcome says of the term a it started from: at a leaf, a
-# computes to the leaf; else nothing.
+# computes to the leaf; where it needs more arguments, to a node; where
+# it is stuck, nothing.
 def WP(-bk: S.Book, -a: S.Tm, w: S.W) -> Type:
   match w:
     case S.Need{}:
-      Unit
+      Took<bk, a>
     case S.Leaf{t}:
       S.Pars<bk, a, t>
     case S.Stuck{}:
@@ -113,7 +124,7 @@ def WP(-bk: S.Book, -a: S.Tm, w: S.W) -> Type:
 def wp.pre(-bk: S.Book, -a: S.Tm, -b: S.Tm, w: S.W, ps: S.Pars<bk, a, b>, x: WP(bk, b, w)) -> WP(bk, a, w):
   match w:
     case S.Need{}:
-      Unit{}
+      took.pre(bk, a, b, ps, x)
     case S.Leaf{t}:
       K.pars.trans(bk, a, b, t, ps, x)
     case S.Stuck{}:
@@ -178,14 +189,14 @@ def wp.pick(-bk: S.Book, +q: S.Q, +j: Nat, +k: Nat, +h: S.Tm, +m: S.Tm, +s: List
 def wp(-bk: S.Book, +t: S.Tm, +vs: List<&2, S.Tm>, +xs: List<&2, S.Arg>) -> WP(bk, S.spine(xs, S.sub(t, S.Sb{vs, 0n})), S.walk(t, vs, xs)):
   match t xs:
     case S.Lam{p, f} Nil{}:
-      Unit{}
+      Took{S.Lam{p, S.sub(f, S.sb.up(S.Sb{vs, 0n}))}, S.Pars.refl{{==}}, {==}}
     case S.Lam{p, f} Con{S.Arg{q, x}, r}:
       wp.if(bk, S.spine(r, S.Ap{q, S.Lam{p, S.sub(f, S.sb.up(S.Sb{vs, 0n}))}, x}),
         Bool.and(S.same(S.q.live(p), S.q.live(q)), Bool.or(Bool.not(S.q.eq(p, S.Q2{})), S.data(x))), S.walk(f, x <> vs, r),
         wp.pre(bk, S.spine(r, S.Ap{q, S.Lam{p, S.sub(f, S.sb.up(S.Sb{vs, 0n}))}, x}), S.spine(r, S.sub(f, S.Sb{x <> vs, 0n})), S.walk(f, x <> vs, r),
           beta.pars(bk, q, p, f, vs, x, r), wp(bk, f, x <> vs, r)))
     case S.Prj{h} Nil{}:
-      Unit{}
+      Took{S.Prj{S.sub(h, S.Sb{vs, 0n})}, S.Pars.refl{{==}}, {==}}
     case S.Prj{h} Con{S.Arg{q, S.Tup{r, a, b}}, s}:
       wp.if(bk, S.spine(s, S.Ap{q, S.Prj{S.sub(h, S.Sb{vs, 0n})}, S.Tup{r, a, b}}), S.q.live(q), S.walk(h, vs, S.Arg{S.q.fld(r, q), a} <> S.Arg{q, b} <> s),
         wp.pre(bk, S.spine(s, S.Ap{q, S.Prj{S.sub(h, S.Sb{vs, 0n})}, S.Tup{r, a, b}}), S.spine(s, S.Ap{q, S.Ap{S.q.fld(r, q), S.sub(h, S.Sb{vs, 0n}), a}, b}), S.walk(h, vs, S.Arg{S.q.fld(r, q), a} <> S.Arg{q, b} <> s),
@@ -227,7 +238,7 @@ def wp(-bk: S.Book, +t: S.Tm, +vs: List<&2, S.Tm>, +xs: List<&2, S.Arg>) -> WP(b
     case S.Prj{h} Con{S.Arg{q, S.Rwt{y, z, o}}, s}:
       Unit{}
     case S.Mat{k, h, m} Nil{}:
-      Unit{}
+      Took{S.Mat{k, S.sub(h, S.Sb{vs, 0n}), S.sub(m, S.Sb{vs, 0n})}, S.Pars.refl{{==}}, {==}}
     case S.Mat{k, h, m} Con{S.Arg{q, S.Lab{j}}, s}:
       wp.if(bk, S.spine(s, S.Ap{q, S.Mat{k, S.sub(h, S.Sb{vs, 0n}), S.sub(m, S.Sb{vs, 0n})}, S.Lab{j}}), S.q.live(q), S.w.pick(Nat.is_eq(j, k), S.walk(h, vs, s), S.walk(m, vs, S.Arg{q, S.Lab{j}} <> s)),
         wp.pick(bk, q, j, k, S.sub(h, S.Sb{vs, 0n}), S.sub(m, S.Sb{vs, 0n}), s, Nat.is_eq(j, k), {==}, S.walk(h, vs, s), S.walk(m, vs, S.Arg{q, S.Lab{j}} <> s),
@@ -269,7 +280,7 @@ def wp(-bk: S.Book, +t: S.Tm, +vs: List<&2, S.Tm>, +xs: List<&2, S.Arg>) -> WP(b
     case S.Mat{k, h, m} Con{S.Arg{q, S.Rwt{y, z, o}}, s}:
       Unit{}
     case S.Efq{} Nil{}:
-      Unit{}
+      Took{S.Efq{}, S.Pars.refl{{==}}, {==}}
     case S.Efq{} Con{y, s}:
       Unit{}
     case S.Ap{q, f, S.Var{v}} s:
