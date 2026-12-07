@@ -102,18 +102,18 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 
 ## The laws
 
-`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 7 TODOs** (7 laws
+`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 6 TODOs** (6 laws
 are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
 `PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
 **ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone:
-`proof/check.sh` runs the 33 of them at once, then the gate (16 s on 16
+`proof/check.sh` runs the 36 of them at once, then the gate (18 s on 16
 cores).
 
-Proved (25): `beta split hit miss unfold cast` (one `Par` step, with
+Proved (26): `beta split hit miss unfold cast` (one `Par` step, with
 `Par.refl`), `joins`, `dependent`, `one_universe`, `equal`, `preserved`,
 `empty`, `data`, `run`, `fuel`,
-`lanes.span`, `sound`, `affine`, `one many gpu`, `read_show lower_same
-lower_idem lower_plain`.
+`lanes.span`, `sound`, `progress`, `affine`, `one many gpu`, `read_show
+lower_same lower_idem lower_plain`.
 
 ### `joins` (confluence), proved 2026-12-06
 
@@ -476,9 +476,10 @@ those defs is typed in the book (`def.ty`, `def.tm`). Measured
 - `test/cases`: the 24 files the rules accept, the kernel accepts.
 - bendbis's own proofs, `impl/proof/*.bend` with all they import, each
   named from the root (`bendbis impl/proof/X.bend --verdict`): the rules
-  and then the kernel accept all 33, the proof of the kernel's own
-  soundness among them (`Sound.bend`, 15 s, of which the rules take 11;
-  upstream takes 1.6 s), and `impl/Kernel.bend` itself (0.7 s).
+  and then the kernel accept all 33 there were then (and the three of
+  `progress` since), the proof of the kernel's own soundness among them
+  (`Sound.bend`, 15 s, of which the rules take 11; upstream takes
+  1.6 s), and `impl/Kernel.bend` itself (0.7 s).
   (Named from inside `impl/proof/`, five are refused by the rules: the
   command takes `../proof/Tm.bend` and `Tm.bend` for two files. A slip
   of its loader, not mended.)
@@ -503,6 +504,68 @@ What it does not say:
   reader and the elaboration made of the text, which no law covers
   beyond the notation laws.
 
+### `progress`, proved 2026-12-07
+
+Upstream's `progress`: in a book the checker accepts, a closed typed
+term is a value or it steps (on one lane; the Spec's `step` and
+`value`). The book is well typed (`sound`) and its bodies are affine
+(the checker's first test), and of such a book it is a theorem of the
+calculus. Not built blind. In three modules (1,550 lines; upstream's
+part is about 130 of Lean):
+
+- `proof/Gen2.bend`: generation for three forms more (an application, a
+  def's name, the match on no label); no variable is typed where none is
+  in scope (`novar`); and a typed term on arguments has its first
+  argument typed at the domain of a function type its function has
+  (`sarg`, upstream's `spine_arg`).
+- `proof/Fire.bend` (upstream's `fire_ok`): what a closed typed function
+  asks of its argument. A lambda's argument runs as the lambda's
+  variable does, and is data where the lambda is `+` (`data`); a pair
+  match's runs, and is a pair where it is a value (the form of a value's
+  type, `Canon.vform`); a label match's runs, and is a label; the match
+  on no label has no argument that is a value (`empty`).
+- `proof/Progress.bend`:
+  - **The walk is not stuck** (`walk.go`, upstream's `walk_go`): the walk
+    of an affine case tree on arguments, under the terms its lambdas
+    took, where the term the tree stands for is typed, the arguments'
+    live ones are values, and each term taken is a value or its variable
+    does not run in the tree (`eok`: the Spec's `uses`). By induction on
+    the tree. A node meets its argument as its typing says (`Fire`), and
+    the typing goes along the walk by `preserved`, a step at a time
+    (`beta`, `split`, `hit`, `miss`, in the head of the spine). A node on
+    a variable hands the variable's term on: where that runs the term is
+    a value, for else the variable would not run in the tree, and it
+    does, once, right there; and a variable no lambda bound is no typed
+    term (`novar`).
+  - **A call is a value or it steps** (`call.ok`, upstream's `call_ok`):
+    a typed def's name on arguments whose live ones are values names a
+    def, unfolds by `delta`, and walks its body's tree.
+  - **The law** (`prog`), by induction on the typing: an annotation, a
+    let, a meet and a rewrite step or their part does (a `+` let's value
+    is data; two quantities meet; a rewrite's proof that is a value is
+    `{==}`); a pair is a value where its live fields are; an application
+    steps where its function or its live argument does, and else the
+    function, a value at a function type, is a lambda or a match, which
+    fires, or a call, which with one more argument is a call again.
+
+Mutants: three more in `proof/mutants.sh` (thirty-four, all refused: a
+stuck walk counted as not stuck; a term a lambda took allowed to be no
+value though its variable runs; every body taken for affine) and three
+more in `proof/specmut.sh` (twenty-five, all refused: a call's walk
+letting a lambda take data only; the match on no label no value; a pair
+match firing where the pair's quantity runs, not its own).
+
+What it does not say:
+
+- **Of the Spec's evaluator, not the compiled lanes**: `S.step` on one
+  lane (`p` false). That the binary takes those steps is not a law
+  (`one`, `many`, `gpu` hold by definition).
+- **Of a book `B.check` accepts**, so of few real books, as `sound`: the
+  theorem with a use is `Progress.progress`, of any well typed book whose
+  bodies are affine by the Spec's `affine`, which this build's reading
+  of a match does not meet on most programs.
+- **Not that the steps end**: upstream's `halts` is not a law here.
+
 ### What the proofs do not say, and what is open
 
 What these proofs do **not** say:
@@ -525,14 +588,10 @@ What these proofs do **not** say:
   `--verdict`; see its section.
 - `lower_*`: `lower` only replaces the `import F64` line (no literals).
 
-Open (7), none found false:
+Open (6), none found false:
 
-- `progress`, `erased`: the calculus's theory. Both are stated of a book
-  `B.check` accepts, which is now known to be well typed (`sound`).
-  `progress` has its canonical forms (`empty`, `data`, `Canon.vform`);
-  it also needs that a walk on typed values is never stuck, which
-  upstream gets from its live check and bendbis must get from
-  `S.affine`.
+- `erased`: the calculus's theory, stated of a book `B.check` accepts
+  (well typed, by `sound`; its bodies affine). Not attempted.
 - `par_answers`, `par_sound`, `lanes.one` (needs span ≤ work, i.e.
   `par_answers` with a count), `fork`: not attempted. `fork`'s second half
   looks provable without its hypotheses (per round, a pair moves iff a
@@ -545,8 +604,8 @@ Open (7), none found false:
 - `test/run.sh`: 50 small programs, upstream and bendbis side by side:
   50 agree (24 same answer, 26 both refuse).
 - bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
-  `impl/Gpu.bend`, and `PROOF.bend` (it says 7 TODOs, as upstream does,
-  in 13 s), and each of the 33 modules of `impl/proof/` (ALL PROOFS
+  `impl/Gpu.bend`, and `PROOF.bend` (it says 6 TODOs, as upstream does,
+  in 15 s), and each of the 36 modules of `impl/proof/` (ALL PROOFS
   CHECK, as upstream says; `Preserved.bend`, `Canon.bend` and
   `Data.bend` take it 2.2 to 2.4 s each against upstream's 0.8 to 0.9,
   `Sound.bend` 11 s against 1.6).

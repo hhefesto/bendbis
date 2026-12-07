@@ -3,7 +3,8 @@
 # Spec.bend changed, so that it is another calculus, and the proofs of
 # `joins`, `equal` and `preserved` (impl/proof/Preserved.bend stands on all
 # of them), the proof of `run` for the next eight, of `empty` for the next
-# two, of `data` for the next two, or of `sound` for the last four, must
+# two, of `data` for the next two, of `sound` for the next four, or of
+# `progress` for the last three, must
 # then say SOME PROOFS FAIL: they
 # are proofs of this Spec.bend and of no other. All at once on every core,
 # each in its own copy of impl/proof/, impl/Kernel.bend and Spec.bend. Exits
@@ -40,6 +41,11 @@
 #   fld     a pair match's function takes the first field at the pair's quantity
 #   kind    a pair type's second part is of a kind not moved under the first
 #   lets    a let that runs needs a value of a type of kind Data
+# and the walk, a value and the evaluator made wrong, which the proof of
+# `progress` (impl/proof/Progress.bend) must refuse:
+#   lamdata a call's walk lets a lambda take data only
+#   efqv    the match on no label is no value
+#   prjq    a pair match fires where the pair's quantity runs, not its own
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -68,6 +74,9 @@ mut() {
     fld)    sed -i '/^  Typed.prj{/ s|dh: Typed<bk, g, h, All{q.fld(r, q), A, All{q, B, sub(P, sb.tup(r))}}>|dh: Typed<bk, g, h, All{q, A, All{q, B, sub(P, sb.tup(r))}}>|' Spec.bend ;;
     kind)   sed -i '/^  Typed.sig{/ s|dB: Typed<bk, A <> g, B, Typ{shift(k, 0n, 1n)}>|dB: Typed<bk, A <> g, B, Typ{k}>|' Spec.bend ;;
     lets)   sed -i '/^  Typed.let{/ s|dV: When<q.eq(q, Q2{}), Typed<bk, g, V, T2()>>|dV: When<q.live(q), Typed<bk, g, V, T2()>>|' Spec.bend ;;
+    lamdata) sed -i '/^def walk(/,/^$/ s|Bool.or(Bool.not(q.eq(p, Q2{})), data(x))|data(x)|' Spec.bend ;;
+    efqv)   sed -i '/^def val(/,/^$/ { /^    case Efq{} False{}:$/ { n; s|True{}|False{}| } }' Spec.bend ;;
+    prjq)   sed -i '/^def fire(/,/^$/ s|step.if(q.live(q), Ap{q, Ap{q.fld(r, q), h, a}, b})|step.if(q.live(r), Ap{q, Ap{q.fld(r, q), h, a}, b})|' Spec.bend ;;
     meet)   sed -i 's|step.if(Bool.and(mem(QS(), i), mem(QS(), j)), qmin(Lab{i}, Lab{j}))|step.if(Bool.and(mem(QS(), i), mem(QS(), j)), Lab{i})|' Spec.bend ;;
   esac
 }
@@ -77,14 +86,14 @@ one() {
   cd "$d"; before="$(cksum < Spec.bend)"
   mut "$m"
   [ "$before" = "$(cksum < Spec.bend)" ] && { echo "$m: NOT APPLIED"; return; }
-  case "$m" in ann|env|order|pick|leaf|both|unlet|meet) top=Run ;; value|need) top=Canon ;; label|plus) top=Data ;; arms|fld|kind|lets) top=Sound ;; *) top=Preserved ;; esac
+  case "$m" in ann|env|order|pick|leaf|both|unlet|meet) top=Run ;; value|need) top=Canon ;; label|plus) top=Data ;; arms|fld|kind|lets) top=Sound ;; lamdata|efqv|prjq) top=Progress ;; *) top=Preserved ;; esac
   "$root/impl/lim.sh" 900 "$bend" "impl/proof/$top.bend" > "$out/$m.log" 2>&1
   v="$(head -1 "$out/$m.log")"
   [ "$v" = "SOME PROOFS FAIL" ] && echo "$m: refused ($(grep -m1 '^Location' "$out/$m.log"))" || echo "$m: NOT REFUSED ($v)"
 }
 export -f one mut; export root bend out
-printf '%s\n' lin labels split hit beta var ann env order pick leaf both unlet meet value need label plus arms fld kind lets | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
+printf '%s\n' lin labels split hit beta var ann env order pick leaf both unlet meet value need label plus arms fld kind lets lamdata efqv prjq | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
 n=$(grep -c ': refused' "$out/all")
-echo "$n of 22 mutants of Spec.bend refused"
+echo "$n of 25 mutants of Spec.bend refused"
 rm -rf "$out"
-[ "$n" = 22 ]
+[ "$n" = 25 ]

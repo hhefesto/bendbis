@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Mutants of the proofs of `joins`, `equal`, `preserved`, `run`, `empty`,
-# `data` and `sound`: each is this tree with one definition wrong, and the
-# module that stands on it (impl/proof/Equal.bend for the first seven,
+# `data`, `sound` and `progress`: each is this tree with one definition
+# wrong, and the module that stands on it (impl/proof/Equal.bend for the
+# first seven,
 # impl/proof/Preserved.bend for the next seven, impl/proof/Run.bend for the
 # next three, impl/proof/Canon.bend for the next two, impl/proof/Data.bend
-# for the next two, impl/proof/Sound.bend for the last ten) must then say
+# for the next two, impl/proof/Sound.bend for the next ten,
+# impl/proof/Progress.bend for the last three) must then say
 # SOME PROOFS FAIL. All at once on every core, each in its own copy of
 # impl/proof/, impl/Kernel.bend and Spec.bend. Exits 0 only when every
 # mutant is refused.
@@ -41,6 +43,10 @@
 #   krfl    {==} checks at any equation
 #   kclosed every body is taken for closed
 #   klet    a + let's value may be of any type
+# and the proof of `progress` made wrong:
+#   pstuck  a walk that is stuck counts as one that is not
+#   punused a term a lambda took may be no value though its variable runs
+#   pbodies every body is taken for affine
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -79,6 +85,9 @@ mut() {
     krfl)   sed -i 's|^      yes(cv(g, bk, CV{a, b}))$|      yes(True{})|' impl/Kernel.bend ;;
     kclosed) sed -i 's|^      Bool.and(teq(S.shift(v, 0n, 1n), v), closed(r))$|      closed(r)|' impl/Kernel.bend ;;
     klet)   sed -i '/^def on2(/,/^$/ s|^      D$|      S.Enu{[]}|' impl/Kernel.bend ;;
+    pstuck) sed -i '/^def NS(/,/^$/ { /^    case S.Stuck{}:$/ { n; s|Empty|Unit| } }' impl/proof/Progress.bend ;;
+    punused) sed -i '/^def eok(/,/^$/ s|Nat.is_eq(S.uses(t, i), 0n)|True{}|' impl/proof/Progress.bend ;;
+    pbodies) sed -i '/^def affs(/,/^$/ s|^      Bool.and(S.affine(v), affs(r))$|      affs(r)|' impl/proof/Progress.bend ;;
   esac
 }
 one() {
@@ -87,14 +96,14 @@ one() {
   cd "$d"; before="$(cat impl/proof/*.bend impl/Kernel.bend | cksum)"
   mut "$m"
   [ "$before" = "$(cat impl/proof/*.bend impl/Kernel.bend | cksum)" ] && { echo "$m: NOT APPLIED"; return; }
-  case "$m" in lam|unfold|closed|comp|depth|up|stable) top=Equal ;; hole|back|values) top=Run ;; form|node) top=Canon ;; pairs|left) top=Data ;; k*) top=Sound ;; *) top=Preserved ;; esac
+  case "$m" in lam|unfold|closed|comp|depth|up|stable) top=Equal ;; hole|back|values) top=Run ;; form|node) top=Canon ;; pairs|left) top=Data ;; k*) top=Sound ;; pstuck|punused|pbodies) top=Progress ;; *) top=Preserved ;; esac
   "$root/impl/lim.sh" 900 "$bend" "impl/proof/$top.bend" > "$out/$m.log" 2>&1
   v="$(head -1 "$out/$m.log")"
   [ "$v" = "SOME PROOFS FAIL" ] && echo "$m: refused ($(grep -m1 '^Location' "$out/$m.log"))" || echo "$m: NOT REFUSED ($v)"
 }
 export -f one mut; export root bend out
-printf '%s\n' lam unfold closed comp depth up stable weak inst under labels domain body fit hole back values form node pairs left kbeta kteq kcalls kqge kenu klam kmat krfl kclosed klet | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
+printf '%s\n' lam unfold closed comp depth up stable weak inst under labels domain body fit hole back values form node pairs left kbeta kteq kcalls kqge kenu klam kmat krfl kclosed klet pstuck punused pbodies | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
 n=$(grep -c ': refused' "$out/all")
-echo "$n of 31 mutants refused"
+echo "$n of 34 mutants refused"
 rm -rf "$out"
-[ "$n" = 31 ]
+[ "$n" = 34 ]

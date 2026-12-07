@@ -118,6 +118,16 @@ def L.lanes.span(k, r):
 def L.sound(bk, ok):
   Checked.sound(bk, ok)
 
+# progress: the book is well typed (sound) and its bodies are affine. By
+# induction on the typing. A function on an argument, both values, fires:
+# its typing says what the argument is (impl/proof/Fire.bend). A def's
+# name on values walks its def's case tree, and the walk is never stuck:
+# each node meets its argument as its typing says, the typing going along
+# the walk by preserved, and a variable the tree hands on to a node is a
+# value, since the tree is affine (impl/proof/Progress.bend).
+def L.progress(bk, ok, t, T, d):
+  Checked.progress(bk, ok, t, T, d)
+
 def L.affine(bk, ok, k, T, v, at):
   Affine.affine(bk, ok, k, T, v, at)
 
