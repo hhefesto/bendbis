@@ -431,6 +431,68 @@ fails on the GPU for ana's matrix product from 512 up, on one core for
 `mix` 3^10, and is not shown for the programs of a few milliseconds,
 which the script cannot tell apart on the box.
 
+**The fifth rental** (12-06, `b555cf0`, `47a9577` and the commit after
+it: a GTX 1080 again, with 14 cores of a Xeon E5-2680 v4, so its times
+do not stand beside the fourth's;
+`impl/test/gpu/REPORT-gtx1080-5.txt`, `-5-first.txt`, `-5-ab.txt`):
+the device keeping big arrays, answers found by their place, the card
+started when the program starts. All 28 programs (the 27 and
+`keep`) give one answer on every lane, upstream's binaries the same;
+no round failed. On this box the card's start is 85 to 125 ms of every
+GPU run, both compilers', and it varies by 20 ms from one run to the
+next: `box.sh`'s best of 5 does not settle a row within 10%. So each
+program was also run 15 or 21 times, bendbis's binary and upstream's in
+turn, and the medians compared (`test/gpu/ab2.sh`, three series, one a
+bundle).
+
+| GPU lane, upstream's median over bendbis's | `b555cf0` | `47a9577` | the last bundle |
+|---|---|---|---|
+| 1.05 or more | 21 | 25 | 17 |
+| 0.96 to 1.04 | 6 | 2 | 8 |
+| 0.95 or less | 1 (`calc_pow2`) | 1 (`keep`) | 3 (`calc_add`, `calc_walk`, `keep`) |
+
+- Ana's matrix product, upstream's median over bendbis's in the three
+  series: 256, 1.04, 1.06, 1.06; 512, 0.99, 1.12, 1.05; 1024, 1.00,
+  1.01, 1.00; 2048, 1.14, 1.07, 1.17. Level at 1024, ahead at 2048,
+  level or ahead at 256 and 512: behind at none, where the fourth
+  rental (another box) had it behind at 512, 1024 and 2048. By
+  `box.sh`'s best of 5 (`47a9577`): 0.117 against 0.142, 0.130 against
+  0.138, 0.163 against 0.181, 0.216 against 0.231.
+- What the arrays kept on the device are worth, by the same binary with
+  `BENDBIS_GPU_KEEP=0` (`ab.sh`, medians of 15, four series): at 1024,
+  19 to 43 ms of 172 to 196 (the lane's count: the arrays 36 ms
+  copied whole at each call, 9 kept, of which 3.5 to 4.9 are the two
+  chunks the host reads back); at 2048, 32 to 35 ms of 215 to 224 in
+  three series and 2 in the one of `47a9577`, which read back 28 MB
+  where the program touches 16 (four chunks at most a touch since); at
+  512, 1 to 8.
+- The card started when the program starts: at 2048, where the program
+  fills its matrices for 30 ms first, 13 to 24 ms under the same binary
+  with `BENDBIS_GPU_EARLY=0` in each of the four series; at 1024, from
+  5 ms under to 10 over; at 512, 8 to 16 ms over while it was begun
+  before the threads were made (three series), 2 over once it was begun
+  after them (one series). So it is shown to help at 2048 only.
+- A chunk read back at a touch costs 1.3 to 2.4 ms on this box (0.3 on
+  olimpo): the device's copy to the host, 2 MB at about 1.3 GB/s. So
+  `keep`, which goes between the host and the device five times, is
+  behind upstream's, whose memory the card shares: 0.98 in the first
+  series (its array was 8 MB then), 0.85 and 0.81 in the others (16
+  MB): bendbis's median 1.18 and 1.23 times upstream's.
+- The rows of 0.95 or less other than `keep` are short programs (0.11
+  to 0.12 s, all of it the card's start) and are 1.03 to 1.12 in the
+  other series: not told apart from upstream's on this box.
+- The CPU lanes (`box.sh`, `47a9577`), bendbis's time under upstream's,
+  level to the millisecond, over: one core 19, 7, 2; every core (14
+  threads) 24, 3, 1. Over: `mix` 3^10, on one core 0.115 against 0.082
+  (it was 0.083 against 0.079 on the fourth rental's Core i3, and is
+  level on olimpo: not looked into) and on every core 0.011 against
+  0.010; `bang` on one core, 0.003 against 0.002.
+
+So "faster than upstream" still holds for no lane on every row: on the
+GPU, ana's product at 1024 is level, `keep` is behind, and the short
+programs are within the start's noise; on one core `mix` 3^10 is 1.4
+times behind on this box.
+
 **The model is real.** See the first constant: 1.09 ns and 3.74 ns a
 step on the one program whose steps were counted; 10 ns stated. (Those
 two are of 12-05, before the CPU lanes were rewritten; not measured

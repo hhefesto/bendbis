@@ -6,8 +6,9 @@
 | 2 | 64413884 | 64073393 | GTX 1080, 8 GB | 580.196.07 | 0.0414 | South Korea | 2026-12-06 14:27:44 | 2026-12-06 14:45:07 | 17.4 | $0.0120 |
 | 3 | 64426534 | 64398267 | GTX 1080, 8 GB | 580.196.07 | 0.0414 (0.0456 by the instance's own line) | South Korea | 2026-12-06 16:21:27 | 2026-12-06 16:36:58 | 15.5 | $0.0118 |
 | 4 | 64448475 | 64398269 | GTX 1080, 8 GB | 580.196.07 | 0.0414 | South Korea | 2026-12-06 19:24:57 | 2026-12-06 19:34:33 | 9.6 | $0.0066 |
+| 5 | 64474261 | 64415502 | GTX 1080, 8 GB | 580.196.07 | 0.0414 | South Korea | 2026-12-06 23:06:51 | 2026-12-06 23:57:27 | 50.6 | $0.0349 |
 
-Total: **56.6 minutes**, **about four cents** by the rates (the account's credit went from $14.8839 to $14.8668 over the second, from $14.8650 to $14.8545 over the third, and from $14.8545 to $14.8473 over the fourth). Four rentals, each of one box, each by its own yes of the human (the second: "once the GPU lane takes records"; the third: once a fix of the card's start had passed a dry run, with two hours allowed again, of which it took 15.5 minutes; the fourth: "Yes" to "rent the cheapest NVIDIA box once more (2 h cap, destroyed after) to measure the first two changes on a card", of which it took 9.6).
+Total: **107.2 minutes**, **about eight cents** by the rates (the account's credit went from $14.8839 to $14.8668 over the second, from $14.8650 to $14.8545 over the third, from $14.8545 to $14.8473 over the fourth, and from $14.8443 to $14.8076 over the fifth). Five rentals, each of one box, each by its own yes of the human (the second: "once the GPU lane takes records"; the third: once a fix of the card's start had passed a dry run, with two hours allowed again, of which it took 15.5 minutes; the fourth: "Yes" to "rent the cheapest NVIDIA box once more (2 h cap, destroyed after) to measure the first two changes on a card", of which it took 9.6; the fifth: "Yes" to "rent the cheapest NVIDIA box once more (2 h cap, destroyed after) when the array fix passes its dry run", of which it took 50.6).
 
 - Why this box: the cheapest offer that met the search (one GPU, verified,
   reliability over 0.97, 20 GB of disk, 200 Mbit/s down). A GTX 1080
@@ -135,3 +136,41 @@ Total: **56.6 minutes**, **about four cents** by the rates (the account's credit
   place (395 s; 26 programs the same on all four lanes, `calc_add`
   given no task).
 - What came back: `test/gpu/REPORT-gtx1080-4.txt`, as the box wrote it.
+
+## The fifth rental (row 5), 12-06
+
+- Why: three changes to the GPU lane's host side (`b555cf0`: the device
+  keeps a big array from one `!` to the next, an answer is found by its
+  place, the card is started when the program starts) had passed the
+  mock driver and the bundle's dry run and had not been on a card.
+- Which box: the one offer at the cheapest price of the same search
+  ($0.0414/h): a GTX 1080 again, but with 14 cores of a Xeon E5-2680 v4
+  (56 threads on the host, kernel 5.15). The kind of the third and
+  fourth rentals (two cores of a Core i3-4130) was not offered, so this
+  rental's times do not stand beside theirs: only beside upstream's on
+  the same box.
+- Sent: `bundle.tgz` four times (8.5 MB, 268 files, `test/gpu/bundle.sh`:
+  the 27 programs and `keep`), at `b555cf0`, at `47a9577`, and twice
+  with changes not yet committed then (below); `ab.sh` and `ab2.sh`.
+  The API key did not leave this machine.
+- Course: created 23:06:51; running 23:08:14; bundle copied and
+  `BOX_T=900 ./box.sh` started 23:08:43, ended 23:16 (446 s; stderr
+  empty); `ab.sh` and `ab2.sh` by hand to 23:26; the second bundle's
+  `box.sh` 23:31:42 to 23:39 (438 s), then `ab2.sh` and `ab.sh` to
+  23:45; the third bundle's `box.sh` on `gemmf_*` and `keep` alone and
+  `ab.sh`, 23:45 to 23:48; the fourth's `ab.sh` and `ab2.sh`, 23:51 to
+  23:56; destroyed 23:57:27; `vastai show instances` listed nothing at
+  23:57:34 and 23:57:42.
+- **Three changes were made during this rental**, which the four before
+  it had not done: what the first report showed was acted on while the
+  box was up. Reading more chunks back at a touch (`47a9577`); then the
+  pages made writable in one call, four chunks at most a touch, and the
+  card's start begun once the threads are made (the commit after it).
+  Each passed `mock.sh` here before it went; the first and the last
+  also passed the mutants. The last bundle differs from the commit by
+  one line (where `CUDA_DEVICE_MAX_CONNECTIONS` is set).
+- Watchdogs: a systemd user timer and a background sleep at 60 and 65
+  minutes, as before; both stopped after the destroy.
+- What came back: `test/gpu/REPORT-gtx1080-5-first.txt` (`b555cf0`),
+  `REPORT-gtx1080-5.txt` (`47a9577`), both as the box wrote them, and
+  `REPORT-gtx1080-5-ab.txt` (the runs by hand).

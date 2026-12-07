@@ -540,6 +540,57 @@ fourth rental") has the rows.
 - **`mix` 3^10 on one core** is the one CPU row over upstream's (0.083
   against 0.079), as it was; here it is level (0.0619 against 0.0632).
 
+## What the box said the fifth time, 12-06, and what is left
+
+`test/gpu/REPORT-gtx1080-5.txt` and `-5-ab.txt` (another box: GTX 1080,
+14 cores of a Xeon E5-2680 v4, kernel 5.15). `MEASURED.md` ("The fifth
+rental") has the rows.
+
+- **The arrays' copies: mostly gone.** An array of 2 MB or more stays
+  on the device from one `!` to the next (`rt/runtime.c`, "Arrays the
+  device keeps"): a call sends the chunks the host touched since, and
+  the host reads a chunk back when it touches it (its pages are closed
+  meanwhile, and the touch faults). Ana's product at 1024 sent 64 MB
+  and read back 64 before, 16 and 4 now: 36 ms to 9 by the lane's
+  count. `BENDBIS_GPU_KEEP=0` is the old way.
+- **The answers kept: gone.** An expansion finds an answer by its place
+  in the expansion before (its words compared), and the table by words
+  is filled only if it is asked. At 1024 on that box: 0.3 ms where the
+  fourth rental's had 11; the expansions 10 ms (17 to 18 there, on
+  another CPU; on olimpo 8.5 to 4.7).
+- **Ana's product on the card is behind upstream at no size** on that
+  box: level at 1024, 7 to 17% ahead at 2048, level to 12% ahead at
+  256 and 512, by the medians of 15 or 21 runs taken in turn. Its best
+  of 5 is not enough there: the card's start, 85 to 125 ms, varies by
+  20 from run to run.
+- **Left at 1024**, by the lane's count on that box: the start 94 to
+  114 ms, the device 21 to 24, the expansions 10, the arrays 9. What
+  would move it is the expansions (each `!` is expanded twice, 16384
+  tasks of 23 words each time).
+- **What reading back costs**: 1.3 to 2.4 ms a chunk there, the
+  device's copy to the host at about 1.3 GB/s. A program that goes
+  back and forth (`test/gpu/keep.bend`, 16 MB) takes 1.18 to 1.23
+  times upstream's time, whose heap the card shares. Memory the driver has pinned would copy
+  faster; not tried.
+- **The card started with the program** is worth 13 to 24 ms where the
+  program works 30 ms before its first `!` (the product at 2048); at
+  1024 it was 5 ms under to 10 over, at 512 2 over (8 to 16 while the
+  start was begun before the threads were made). Shown to help at 2048
+  only; `BENDBIS_GPU_EARLY=0` turns it off.
+- **`mix` 3^10 on one core** is 1.4 times behind upstream on that Xeon
+  (0.115 s against 0.082), 5% on the fourth rental's Core i3, level on
+  olimpo. Not looked into.
+- **What is known to be weak in the new parts**: the handler is the
+  process's SIGSEGV handler from the first array kept on (a fault that
+  is no array's gets the disposition there was before, and is made
+  again); the driver is called from it; a read-back that fails at a
+  touch stops the program (it says so), where a round's failure is made
+  up for; the device holds a second block as big as each array it keeps
+  once a second `!` has been on it; 64 arrays at most are kept at a
+  time; three of these changes were made during the rental, each run
+  through `mock.sh` first, and only a GTX 1080 under driver 580 and
+  kernel 5.15 has run any of it.
+
 ## The adjunction (2026-12-06, not built blind)
 
 `impl/adj/`: upstream Bend and bendbis as two categories, the inclusion F

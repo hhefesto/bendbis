@@ -904,7 +904,6 @@ static void bb_early_start(void) {
   if (n > 0) { memcpy(p + n, ".gpu.fatbin", 12); there = !access(p, R_OK); }
   if (!there && rt_argv0 && strchr(rt_argv0, '/') && strlen(rt_argv0) < 4096) { strcpy(p, rt_argv0); strcat(p, ".gpu.fatbin"); there = !access(p, R_OK); }
   if (!there) return;
-  setenv("CUDA_DEVICE_MAX_CONNECTIONS", "1", 0);   // (here, while this is the only thread: bb_gpu_init0 says why)
   bb_early = !pthread_create(&bb_early_th, 0, bb_early_fn, 0);
 }
 static void bb_early_end(void) { if (bb_early) { pthread_join(bb_early_th, 0); bb_early = 0; } }
@@ -954,7 +953,7 @@ static BKeep* keep_of(const char* a) {
   for (int i = 0; i < BB_MAXK; i++) if (g_keep[i].m && a >= g_keep[i].m && a < g_keep[i].m + g_keep[i].bytes) return &g_keep[i];
   return 0;
 }
-#define BB_AHEAD 64             // the most chunks read back at one touch
+#define BB_AHEAD 4              // the most chunks read back at one touch (what is read back and not touched after is copied for nothing)
 static char* keep_map(int prot, size_t len) {   // len bytes at an address of a huge page's
   char* t = (char*)mmap(0, len + BB_CH, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   if (t == MAP_FAILED) return 0;
@@ -980,6 +979,10 @@ static int bb_home_n(BKeep* k, size_t c, size_t n, CUptr from) {
     // read back one at a time before, they are several)
     if ((void*)syscall(SYS_mremap, at, len, len, 7, sc) == MAP_FAILED) { if (n == 1) move = 0; }
     else if (!mprotect(sc, len, PROT_READ | PROT_WRITE)) {
+      // (madvise 23, MADV_POPULATE_WRITE, kernel 5.14 on: the pages made writable in one call. A kernel before
+      // 5.19 leaves a page that was closed and is opened again to fault at its first write, each 4 KB apart:
+      // on the fifth rental's box, 5.15, a chunk read back took 2.1 to 2.4 ms so, of which the copy is a fifth.)
+      madvise(sc, len, 23);
       if (cu_down(sc, from + c * BB_CH, len)) return 9;
       if ((void*)syscall(SYS_mremap, sc, len, len, 7, at) != MAP_FAILED) { memset(k->st + c, 0, n); gs_back += len; return 0; }
     }
@@ -994,6 +997,7 @@ static int bb_home_n(BKeep* k, size_t c, size_t n, CUptr from) {
 #ifdef MADV_HUGEPAGE
   madvise(u, len, MADV_HUGEPAGE);
 #endif
+  madvise(u, len, 23);          // (MADV_POPULATE_WRITE, as above: the fresh pages in one call, not a fault each)
   int e = cu_down(u, from + c * BB_CH, len);
   if (e || (void*)syscall(SYS_mremap, u, len, len, 3, at) == MAP_FAILED) { munmap(u, len); return e ? 9 : 10; }
   k->st[c] = 0; gs_back += len;
@@ -1273,6 +1277,11 @@ int main(int argc, char** argv) {
   rt_argv0 = argc > 0 ? argv[0] : 0;
   rt_args(argc, argv);
   rt_mt = rt_threads > 1;
+#ifdef BB_GPU
+  // (what bb_gpu_init0 asks of the driver by the environment, set here, while this is the only thread: the
+  // card may be started by another while the program's reads the environment)
+  if (rt_gpu == 1) setenv("CUDA_DEVICE_MAX_CONNECTIONS", "1", 0);
+#endif
   rt_w = (Worker*)calloc((size_t)rt_threads, sizeof(Worker));
   pthread_attr_t at, aw; pthread_attr_init(&at);
   { char* st = big_map((size_t)1 << 30, 2); if (st) pthread_attr_setstack(&at, st, (size_t)1 << 30); else pthread_attr_setstacksize(&at, (size_t)1 << 30); }
@@ -1284,12 +1293,14 @@ int main(int argc, char** argv) {
   // use for), and are not waited for at the end (but to count their
   // cells). Making them only at the first parallel let was tried and
   // costs the programs that fork about 0.3 ms: MEASURED.md.
-#ifdef BB_GPU
-  bb_early_start();
-#endif
   if (pthread_create(&th[0], &at, rt_run, 0)) { fprintf(stderr, "bendbis: no thread\n"); return 1; }
   int made = 1;
   for (int i = 1; i < rt_threads && !atomic_load(&rt_done); i++) { if (pthread_create(&th[i], &aw, worker, (void*)(intptr_t)i)) break; made = i + 1; }
+#ifdef BB_GPU
+  // (the card's start, once the threads are made: begun before them, on the fifth rental's box, it and their
+  // making got in each other's way, and ana's product at 512 took 10 to 15 ms more than with no early start)
+  bb_early_start();
+#endif
   pthread_join(th[0], 0);
 #ifdef BB_GPU
   bb_early_end();
