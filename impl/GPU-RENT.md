@@ -174,3 +174,17 @@ Total: **107.2 minutes**, **about eight cents** by the rates (the account's cred
 - What came back: `test/gpu/REPORT-gtx1080-5-first.txt` (`b555cf0`),
   `REPORT-gtx1080-5.txt` (`47a9577`), both as the box wrote them, and
   `REPORT-gtx1080-5-ab.txt` (the runs by hand).
+
+## Checked again, 2026-12-07 (the human: "make sure rentals were destroyed correctly")
+
+- `GET https://console.vast.ai/api/v1/instances/` with the account's key,
+  at 05:53:47 and at 06:26:20 UTC: `total_instances: 0`, `instances: []`
+  both times. (`/api/v0/instances/` answers 410, deprecated.)
+- The account's credit, `GET /api/v0/users/current/`: $14.807150638887407
+  at both times, the same to the last digit 33 minutes apart, so nothing
+  is being billed. (After the fifth rental the table above has $14.8076.)
+- No watchdog is left on olimpo: no systemd user timer or unit and no
+  process names vast.
+- The five instances are the first column of the table. 64398269, 64073398,
+  64073393, 64398267 and 64415502 are offers (the second column), not
+  instances: there was never an instance by those numbers to destroy.
