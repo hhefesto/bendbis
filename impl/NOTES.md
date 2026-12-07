@@ -104,7 +104,7 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
 `PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
 **ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone:
-`proof/check.sh` runs the 28 of them at once, then the gate (17 s on 16
+`proof/check.sh` runs the 28 of them at once, then the gate (13 s on 16
 cores).
 
 Proved (24): `beta split hit miss unfold cast` (one `Par` step, with
