@@ -102,18 +102,20 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 
 ## The laws
 
-`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 1 TODO** (1 law, `erased`,
-has no proof: it is false as stated, see below). `test/gate.sh` copies
-`LAWS.bend` keeping only the laws `PROOF.bend` fills, unchanged, and there
-`bend PROOF.bend --verdict` says **ALL PROOFS CHECK**. Each `proof/X.bend`
-also passes `--verdict` alone: `proof/check.sh` runs the 42 of them at
-once, then the gate (28 s on 16 cores).
+`bend PROOF.bend --verdict` says **ALL PROOFS CHECK**: every one of the 32
+laws of `LAWS.bend` has its proof (`test/gate.sh` copies `LAWS.bend`
+keeping only the laws `PROOF.bend` fills, unchanged: now all of them, so
+the copy is the file). Each `proof/X.bend` also passes `--verdict` alone:
+`proof/check.sh` runs the 45 of them at once, then the gate (about 20 s
+on 16 cores).
 
-Proved (31): `beta split hit miss unfold cast` (one `Par` step, with
+Proved (32): `beta split hit miss unfold cast` (one `Par` step, with
 `Par.refl`), `joins`, `dependent`, `one_universe`, `equal`, `preserved`,
 `empty`, `data`, `run`, `fuel`, `par_answers`, `par_sound`, `fork`,
 `lanes.one`, `lanes.more`, `lanes.span`, `sound`, `progress`, `affine`,
-`one many gpu`, `read_show lower_same lower_idem lower_plain`.
+`erased`, `one many gpu`, `read_show lower_same lower_idem lower_plain`.
+`erased` is proved of `Spec.bend` as the human mended it on 2026-12-07
+(its section below): as the law stood before, it was false.
 
 ### `joins` (confluence), proved 2026-12-06
 
@@ -642,44 +644,85 @@ What they do not say:
 - **`fork` is of a pair of quantity 1**, as the law is; `lanes.one` asks
   the run to finish within `n`, as the law does.
 
-### `erased` is false, as `LAWS.bend` states it (2026-12-07)
+### `erased`: false as it stood, mended in `Spec.bend`, proved (2026-12-07)
 
-Not proved, and no proof exists: `proof/Erased.bend` gives two books the
-checker accepts where the law fails, and `bend --verdict` accepts the
-refutation.
+**As it stood, false.** `S.erase` forgot every dead argument, and two
+books the checker accepts refuted the law (the refutation, which
+`bend --verdict` accepted, is `proof/Erased.bend` at commit `62cb577`):
 
 - `k = x => (-y => z => z)(-x)`, `main = k(.5, .5)`: in 2 steps `main`
-  answers `.5`; in the erased book it has no answer yet (it has one in 4).
-  So "in the same steps" fails (`steps`).
+  answered `.5`; in the erased book it had no answer yet (it had one in 4).
 - `main = k(.5)`: from 1 step on `main` is the call `k(.5)`, a value
-  that waits for an argument; in the erased book, from 3 steps on, it is
-  the function `z => z`. So from 3 steps on the two never answer the same,
-  however many steps they get (`no`, for every `m`, at `m + 3` steps).
+  that waits for an argument; in the erased book, from 3 steps on, it was
+  the function `z => z`: the two never answered the same again.
 
 Why: a def's leading lambdas and matches are its case tree, and the tree
 goes on through a function met with a variable (`S.walk`, its case
-`Ap{q, f, Var{v}}`): in `k` it is three lambdas deep. `S.erase` forgets a
-dead argument, variable or not: the body becomes `(-y => z => z)(-{==})`,
-the tree stops at the first lambda, and the rest is a leaf that takes two
-steps more. A def's erasure so takes another number of arguments.
+`Ap{q, f, Var{v}}`): in `k` it is three lambdas deep. Erased, the body
+became `(-y => z => z)(-{==})`, the tree stopped at the first lambda, and
+the rest was a leaf that takes two steps more.
 
-What the refutation rests on: the checker asks three things of a book
-(`B.check`); that the two books are affine and that the kernel accepts
-them is computed in the proof; that the rules accept them (`C.typed`) is
-a hypothesis there, since upstream's kernel runs out of fuel on the
-rules (their depth bounds are numbers of millions). It is computed apart
-by `test/erased.sh`: upstream's checker says ALL PROOFS CHECK of
-`{C.typed(bk) == True{}}` for both books, and the compiled rules say yes;
-the script also prints the two runs step by step. bendbis's own command
-gives no answer on `proof/Erased.bend` within its 600 s (nor with
-`--check-only` in 120 s): the module computes the checker's own tests on
-the two books, and its checker computes slowly. Upstream's says
-ALL PROOFS CHECK with `--verdict` in 11 s.
+**The mend, the human's** (asked how `erased` should be mended, the
+answer was: "Change S.erase in Spec.bend to keep a dead argument that is
+a variable, then I prove the law"). `Spec.bend`, in `erase`:
 
-The law is the human's: it is reported, not reworded. Two ways it could
-be mended, neither tried: `S.erase` keeps a dead argument that is a
-variable (the walk reads it), or the law asks only for answers that are
-data.
+    case Ap{+q, f, +x}:
+      Ap{q, erase(f), erase.arg(q.live(q), erase(x), erase.dead(x))}
+
+with `erase.dead` a variable as it is and anything else `{==}`. Nothing
+else of `Spec.bend` or `LAWS.bend` changed; a dead field of a pair and a
+dead value of a let are still forgotten whole. (The sentence above the
+law in `LAWS.bend` still says "forget every one": it is the human's.)
+
+**Proved**, of every book the checker accepts (`L.erased`, by
+`proof/Checked.bend: erased`), in four modules, each printed by a script
+of its name (`check.sh` holds them to it) and passing `--verdict`:
+
+| module | what it proves |
+|---|---|
+| `Uses` | the live uses of a variable under a shift (`gone`, `same`) and under a substitution (`us`); `quiet`: the variables a list of flags is about each have their flag or no live use in a term, and so in each of its parts (`q.ap.l` and fourteen more) |
+| `Keep` | a step keeps a term closed and affine (`next.k`), in any book whose bodies are: closed and affine go through a substitution (`cl.sub`, `af.sub`), the walk of a case tree (`wk`), a function on its argument (`fire.k`) and a step (`step.k`). No typing is asked, so it holds of the erased book too |
+| `Ers` | erasing twice is erasing once (`idem`); erasure goes through a shift (`es`) and leaves a term as closed, its variables as used, the term as affine and as much data as it was (`cl.e`, `ue`, `ae`, `de`); and through a substitution (`subl`): a term and its erasure, their variables given values that agree where the variable runs, agree once their dead parts are forgotten |
+| `Erased` | the walk of a tree's erasure goes as the tree's (`wsim`); a term is a value where its erasure is (`vl`); a function fires alike (`fire.e`); a term and its erasure step to terms that agree, erased, or neither steps (`st`); so they answer the same within `n` steps (`run`), and a def does (`erased`) |
+
+How it goes. A term and its erasure run side by side, the erasure in the
+erased book. What stands for a value or an argument in the erasure is the
+value's erasure, or nothing (`{==}`) where it was a dead argument: each
+carries a flag saying which. With no flag the variable must not run
+(`quiet`: that is what affine gives, for a `-` binder allows no live use)
+and the value must be no variable (that is what closed gives): then what
+it is does not matter, for erasure forgets it wherever it lands, and the
+tree's walk meets a variable in the erasure exactly where it does in the
+term. After a step the erased book's term is the erasure of no term, so
+the run is taken up from that term's own erasure: the law again, of the
+erased book (which is its own erasure), a step shorter (`run`).
+
+About 4,400 lines of Bend in the four modules (262 defs), printed by
+about 2,900 lines of script; `check.sh`: 45 of 45 modules, the eighteen
+scripts print their modules, the gate says ALL PROOFS CHECK (32 laws of
+32). bendbis's own command says ALL PROOFS CHECK of the four too, with
+`--check-only` and with `--verdict` (`Erased` 3 s, `Checked` 27 s).
+
+Made wrong, the proofs refuse: `specmut.sh` has four mutants of
+`Spec.bend` more (34, all refused): erasure forgets a dead argument that
+is a variable too (the law as it stood); erasure forgets a pair's first
+field live or dead; a `-` binder allows its variable to run; a lambda
+takes an argument whatever runs of the two. `mutants.sh` has four of the
+proof's own definitions more (41, all refused): an argument that stands
+as nothing may be live; a variable is quiet whether it runs or not; a
+good term need not be affine; under a binder the values are not shifted.
+
+Tested too (`test/erased.sh`, not a proof): the two books above answer
+as their erasures at every number of steps the script prints (six each);
+and of the books made from 2,000,000 numbers (`test/ErasedRun.bend`:
+three defs each, any form of term, no typing asked), the 460,874 that
+are closed and affine answer as their erasures within every number of
+steps up to 12. On 16,000,000 numbers (5,932,173 such books) erasure as
+it stood made 5 books differ, and the mended one none.
+
+What it does not say: nothing of types (the erased book's defs have the
+type `{==}`, and it is not well typed); and `B.check`, the hypothesis,
+is the checker the command does not call (see `affine`, below).
 
 ### What the proofs do not say, and what is open
 
@@ -703,7 +746,7 @@ What these proofs do **not** say:
   `--verdict`; see its section.
 - `lower_*`: `lower` only replaces the `import F64` line (no literals).
 
-Open: none. False as stated (1): `erased`, above.
+Open: none. False: none (`erased` was, as it stood: above).
 
 ## Tested, not proved
 

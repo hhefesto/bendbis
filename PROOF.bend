@@ -168,6 +168,18 @@ def L.progress(bk, ok, t, T, d):
 def L.affine(bk, ok, k, T, v, at):
   Affine.affine(bk, ok, k, T, v, at)
 
+# erased: the book's bodies are closed (it is well typed: sound) and
+# affine (the checker asks it). A term and its erasure then go on
+# together: where one is a value the other is, and their steps agree
+# once their dead parts are forgotten. A dead argument is nothing in the
+# erasure, and what it is does not matter: its variable does not run,
+# since the term is affine, and a step keeps a term closed and affine
+# (impl/proof/Keep.bend). In the walk of a case tree the erasure meets a
+# variable where the term does: a dead argument that is one stays
+# (Spec.bend: erase.dead; impl/proof/Ers.bend, impl/proof/Erased.bend).
+def L.erased(bk, ok, n, k):
+  Checked.erased(bk, ok, n, k)
+
 # B.one, B.many and B.gpu are the calculus's own evaluator.
 def L.one(bk, ok, n, k):
   {==}

@@ -581,6 +581,22 @@ def erase.if(live: Bool, t: Tm) -> Tm:
     case False{}:
       Rfl{}
 
+# A dead argument, forgotten. A variable stays: a def's case tree goes on
+# through an argument that is one, live or dead (walk).
+def erase.dead(x: Tm) -> Tm:
+  match x:
+    case Var{i}:
+      Var{i}
+    case u:
+      Rfl{}
+
+def erase.arg(live: Bool, t: Tm, d: Tm) -> Tm:
+  match live:
+    case True{}:
+      t
+    case False{}:
+      d
+
 def erase(t: Tm) -> Tm:
   match t:
     case Ann{x, T}:
@@ -595,8 +611,8 @@ def erase(t: Tm) -> Tm:
       All{q, Rfl{}, Rfl{}}
     case Lam{q, f}:
       Lam{q, erase(f)}
-    case Ap{+q, f, x}:
-      Ap{q, erase(f), erase.if(q.live(q), erase(x))}
+    case Ap{+q, f, +x}:
+      Ap{q, erase(f), erase.arg(q.live(q), erase(x), erase.dead(x))}
     case Sig{q, A, B}:
       Sig{q, Rfl{}, Rfl{}}
     case Tup{+q, a, b}:
