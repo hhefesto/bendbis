@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # par.sh: an authoring aid, not a proof. It prints impl/proof/ParSub.bend:
 # that a step stays a step under a shift (ps) and under a substitution
-# (psub). The two proofs go through Par's twenty-nine rules the same way,
+# (psub). The two proofs go through Par's twenty-eight rules the same way,
 # so each rule is written once here, over three texts: what the map does
 # to the step's first term (FS), to its second (FT), and the proof's call
 # of itself (RC), each at a depth of 0, 1 or 2 binders. What it prints is
@@ -59,7 +59,7 @@ def qm.$n(-bk: S.Book, +x: S.Tm, +y: S.Tm, +c: S.Tm, +d: S.Tm, $xp, vc: Q.QV<c>,
 EOF
 }
 
-# the twenty-nine rules. FS, FT, RC, VAR, CLOSED, INST, QM are the caller's.
+# the twenty-eight rules. FS, FT, RC, VAR, CLOSED, INST, QM are the caller's.
 rules() {
   local M="mv(bk, w => $(FS w 0), w => $(FT w 0), t,"
   cat <<EOF

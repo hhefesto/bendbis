@@ -4,6 +4,7 @@ import ./LAWS.bend as L
 import ./impl/proof/Par.bend as Par
 import ./impl/proof/Dev.bend as Dev
 import ./impl/proof/Joins.bend as Joins
+import ./impl/proof/Equal.bend as Eq
 import ./impl/proof/Fuel.bend as Fuel
 import ./impl/proof/Affine.bend as Affine
 import ./impl/proof/Notation.bend as Notation
@@ -52,6 +53,12 @@ def L.dependent(bk, g, q, f, x, A, B, df, dx):
 def L.one_universe(bk, g):
   (S.Typed.typ{S.Lab{1n}, S.Typed.lab{1n, S.QS(), {==}, {==}, {==}}, {==}, {==}},
    S.Typed.typ{S.Lab{2n}, S.Typed.lab{2n, S.QS(), {==}, {==}, {==}}, {==}, {==}})
+
+# equal: {==} has an equality type only by Typed.rfl, which holds a
+# conversion, and through types that fit; what fits an equality type
+# converts with it, and conversions compose (joins).
+def L.equal(bk, g, a, b, T, d):
+  Eq.equal(bk, g, a, b, T, d)
 
 # 3. How terms run, and what a run costs
 # --------------------------------------

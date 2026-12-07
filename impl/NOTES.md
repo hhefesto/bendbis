@@ -100,16 +100,17 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 
 ## The laws
 
-`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 13 TODOs** (13 laws
+`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 12 TODOs** (12 laws
 are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
 `PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
 **ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone:
-`proof/check.sh` runs the 16 of them at once, then the gate (5 s on 16
+`proof/check.sh` runs the 18 of them at once, then the gate (6 s on 16
 cores).
 
-Proved (19): `beta split hit miss unfold cast` (one `Par` step, with
-`Par.refl`), `joins`, `dependent`, `one_universe`, `fuel`, `lanes.span`,
-`affine`, `one many gpu`, `read_show lower_same lower_idem lower_plain`.
+Proved (20): `beta split hit miss unfold cast` (one `Par` step, with
+`Par.refl`), `joins`, `dependent`, `one_universe`, `equal`, `fuel`,
+`lanes.span`, `affine`, `one many gpu`, `read_show lower_same lower_idem
+lower_plain`.
 
 ### `joins` (confluence), proved 2026-12-06
 
@@ -160,9 +161,22 @@ What it took that upstream's proof does not:
   with an equation.
 
 What it does **not** say: nothing about typing. `joins` is about
-`Spec.bend`'s reduction alone, for any book, typed or not; `equal`,
-`preserved`, `progress` and the rest are still open, and nothing here
-ties the command's checker to `Spec.bend`.
+`Spec.bend`'s reduction alone, for any book, typed or not, and nothing
+here ties the command's checker to `Spec.bend`.
+
+### `equal`, proved 2026-12-06
+
+`{==}` has the type `{a == b : T}` only where `a` and `b` convert
+(inside upstream's `adequate`; its `rfl_conv`). Two modules on top of
+`joins`:
+
+| module | what it proves |
+|---|---|
+| `Conv` | conversion is an equivalence (`refl`, `sym`, and `trans` by `joins`); a form with no rule of its own keeps its form along a path (`par.tag`, `pars.tag`), so two such terms of different forms do not convert (`clash`); a path from an equality type ends at one, side by side (`pars.eql`), so equality types that convert have sides that convert (`conv.eql`) |
+| `Equal` | what fits an equality type converts with it (`fits.eql`: the three other ways to fit are between kinds, sets of labels and function types, and `clash` rules each out); `{==}` at a type that converts with `{a == b : A}` gives `Conv<bk, a, b>` (`rfl.conv`, by induction on the typing: `Typed.rfl` holds the conversion, `Typed.conv` goes through `fits.eql`, and the other eighteen rules are not about `{==}`) |
+
+It holds for any book, well typed or not: the law asks no `WellTyped`,
+and the proof needs none.
 
 What these proofs do **not** say:
 
@@ -181,11 +195,12 @@ What these proofs do **not** say:
   variables through the match instead; not done.
 - `lower_*`: `lower` only replaces the `import F64` line (no literals).
 
-Open (13), none found false:
+Open (12), none found false:
 
-- `equal` (a `Typed.conv` chain must be joined: `joins` is now there for
-  it), `preserved`, `data`, `empty`, `progress`, `erased`: the calculus's
-  theory; not attempted.
+- `preserved`, `data`, `empty`, `progress`, `erased`: the calculus's
+  theory; not attempted. `preserved` needs typing under a substitution
+  (upstream's `typed_sub`) first; `Sub`, `Inst` and `Conv` are what it
+  would stand on.
 - `sound`: not attempted. The checker is by evaluation with closures;
   its soundness needs that evaluator related to `Par`.
 - `run`: needs `walk`'s environment against iterated `inst` (the
@@ -203,9 +218,32 @@ Open (13), none found false:
 - `test/run.sh`: 45 small programs, upstream and bendbis side by side:
   45 agree (19 same answer, 26 both refuse).
 - bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
-  `impl/Gpu.bend`, and `PROOF.bend` (it says 13 TODOs, as upstream does),
-  and each of the 16 modules of `impl/proof/` (ALL PROOFS CHECK, as
+  `impl/Gpu.bend`, and `PROOF.bend` (it says 12 TODOs, as upstream does),
+  and 16 of the 18 modules of `impl/proof/` (ALL PROOFS CHECK, as
   upstream says).
+- **Found 2026-12-06, not fixed: bendbis refuses a rewrite whose motive
+  has `_` under a binder.** The other two modules, `proof/Conv.bend` and
+  `proof/Equal.bend` (which imports it), upstream accepts and bendbis
+  refuses, at `pars.eql` (code 9: its typing function reaches a state it
+  has no rule for). The smallest program I have that shows it:
+
+  ```
+  def f(-u: Nat, -a: Nat, e: {a == u : Nat}, h: @x:Nat -> {a == a : Nat}) -> @x:Nat -> {a == u : Nat}:
+    %e : (@x:Nat -> {a == _ : Nat})
+    h
+  ```
+
+  So does `(Nat & {a == _ : Nat})` (`_` in a pair type's second part),
+  `(Nat -> {a == _ : Nat})` and `(&x:Nat -> ..)`; `({a == _ : Nat} & Nat)`
+  and a motive with no binder check. For `A & B` and `A -> B` one cause is
+  in sight: `Parse.bend` names their binder `"_"`, which hides the
+  motive's own `_` (`cx.bind` blanks an older binder of the same name).
+  The named forms (`@x:`, `&x:`) fail too, and that cause I did not find.
+  A second difference came up beside it: the type
+  `{a == u : Nat} & (@x:Nat -> {a == a : Nat})` of a def is refused (code
+  109) and upstream accepts it. These are instances of the "bendbis
+  refuses, upstream accepts" rows of the 567-file comparison, not a new
+  kind of row.
 - **Against the calculus itself** (`test/calc.sh`, `test/model.sh`):
   `test/Calc.bend`, built by upstream, runs `S.eval` on the book bendbis
   makes of a program. On five small programs (a `!` on `Nat.add`; a tree
