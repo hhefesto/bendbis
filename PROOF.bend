@@ -7,6 +7,7 @@ import ./impl/proof/Joins.bend as Joins
 import ./impl/proof/Equal.bend as Eq
 import ./impl/proof/Preserved.bend as Pres
 import ./impl/proof/Canon.bend as Canon
+import ./impl/proof/Data.bend as Dt
 import ./impl/proof/Run.bend as Run
 import ./impl/proof/Fuel.bend as Fuel
 import ./impl/proof/Affine.bend as Affine
@@ -77,6 +78,14 @@ def L.preserved(bk, w, g, t, u, T, d, p):
 # the value is a label, of a set with none.
 def L.empty(bk, w, t, v, d):
   Canon.empty(bk, w, t, v, d)
+
+# data: by induction on the value. Its type is fitted by a type of its
+# form's, and no kind and no function type fits a type of kind Data (only
+# Data fits Data: 2n is the top quantity), so it is no type, no function
+# and no call. A pair's type is then a pair type of kind Data, and so are
+# its live fields' types.
+def L.data(bk, w, t, T, v, d, k):
+  Dt.data(bk, w, t, T, v, d, k)
 
 # 3. How terms run, and what a run costs
 # --------------------------------------

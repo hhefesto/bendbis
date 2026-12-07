@@ -2,11 +2,11 @@
 # The calculus made wrong: each mutant is this tree with one rule of
 # Spec.bend changed, so that it is another calculus, and the proofs of
 # `joins`, `equal` and `preserved` (impl/proof/Preserved.bend stands on all
-# of them), the proof of `run` for the next eight, or the proof of `empty`
-# for the last two, must then say SOME PROOFS FAIL: they are proofs of
-# this Spec.bend and of no other. All at once on every core, each in its
-# own copy of impl/proof/ and Spec.bend. Exits 0 only when every mutant is
-# refused; each line says which def refused it first.
+# of them), the proof of `run` for the next eight, of `empty` for the next
+# two, or of `data` for the last two, must then say SOME PROOFS FAIL: they
+# are proofs of this Spec.bend and of no other. All at once on every core,
+# each in its own copy of impl/proof/ and Spec.bend. Exits 0 only when
+# every mutant is refused; each line says which def refused it first.
 #   lin     conversion sees a + lambda as a - one (a step may change liveness)
 #   labels  a set of labels fits a smaller one
 #   split   a pair match hands over the two fields in the other order
@@ -27,6 +27,10 @@
 # (impl/proof/Canon.bend) must refuse:
 #   value   a term of any other form is a value
 #   need    a call that left its def's tree is said to need more arguments
+# and what data is, made wrong, which the proof of `data`
+# (impl/proof/Data.bend) must refuse:
+#   label   a label is said not to be data
+#   plus    a + field's type needs the kind Type only
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -49,6 +53,8 @@ mut() {
     unlet)  sed -i 's|^      step.if(ok, inst(f, v))$|      step.if(ok, f)|' Spec.bend ;;
     value)  sed -i '/^def val(/,/^$/ { /^    case u False{}:$/ { n; s|False{}|True{}| } }' Spec.bend ;;
     need)   sed -i '/^def w.need(/,/^$/ { /^    case u:$/ { n; s|False{}|True{}| } }' Spec.bend ;;
+    label)  sed -i '/^def data(/,/^$/ { /^    case Lab{k}:$/ { n; s|True{}|False{}| } }' Spec.bend ;;
+    plus)   sed -i '/^def kindof(/,/^$/ { /^    case Q2{}:$/ { n; s|T2()|T1()| } }' Spec.bend ;;
     meet)   sed -i 's|step.if(Bool.and(mem(QS(), i), mem(QS(), j)), qmin(Lab{i}, Lab{j}))|step.if(Bool.and(mem(QS(), i), mem(QS(), j)), Lab{i})|' Spec.bend ;;
   esac
 }
@@ -58,14 +64,14 @@ one() {
   cd "$d"; before="$(cksum < Spec.bend)"
   mut "$m"
   [ "$before" = "$(cksum < Spec.bend)" ] && { echo "$m: NOT APPLIED"; return; }
-  case "$m" in ann|env|order|pick|leaf|both|unlet|meet) top=Run ;; value|need) top=Canon ;; *) top=Preserved ;; esac
+  case "$m" in ann|env|order|pick|leaf|both|unlet|meet) top=Run ;; value|need) top=Canon ;; label|plus) top=Data ;; *) top=Preserved ;; esac
   "$root/impl/lim.sh" 900 "$bend" "impl/proof/$top.bend" > "$out/$m.log" 2>&1
   v="$(head -1 "$out/$m.log")"
   [ "$v" = "SOME PROOFS FAIL" ] && echo "$m: refused ($(grep -m1 '^Location' "$out/$m.log"))" || echo "$m: NOT REFUSED ($v)"
 }
 export -f one mut; export root bend out
-printf '%s\n' lin labels split hit beta var ann env order pick leaf both unlet meet value need | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
+printf '%s\n' lin labels split hit beta var ann env order pick leaf both unlet meet value need label plus | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
 n=$(grep -c ': refused' "$out/all")
-echo "$n of 16 mutants of Spec.bend refused"
+echo "$n of 18 mutants of Spec.bend refused"
 rm -rf "$out"
-[ "$n" = 16 ]
+[ "$n" = 18 ]

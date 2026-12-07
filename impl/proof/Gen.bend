@@ -7,7 +7,7 @@ import ./Conv.bend as K
 # says. A typing ends with the rule of the term's form, then any number of
 # Typed.conv, so a lambda at a type T has a function type that fits T, a
 # typed body under its domain, and the rule's side conditions; and so of a
-# pair, a pair match, a label match and a label. (Printed by
+# pair, a pair match, a label match, a label and a pair type. (Printed by
 # impl/proof/gen.sh, which says how.)
 
 type GLam<-bk: S.Book, -g: List<&2, S.Tm>, -q: S.Q, -f: S.Tm, -T0: S.Tm> is Data:
@@ -25,6 +25,9 @@ type GMat<-bk: S.Book, -g: List<&2, S.Tm>, -k: Nat, -h: S.Tm, -m: S.Tm, -T0: S.T
 type GLab<-bk: S.Book, -k: Nat, -T0: S.Tm> is Data:
   GLab{ks: List<&2, Nat>, mm: {S.mem(ks, k) == True{} : Bool}, fit: S.Fits<bk, S.Enu{ks}, T0>}
 
+type GSig<-bk: S.Book, -g: List<&2, S.Tm>, -q: S.Q, -a: S.Tm, -b: S.Tm, -T0: S.Tm> is Data:
+  GSig{k: S.Tm, dA: S.Typed<bk, g, a, S.kindof(q, S.Typ{k})>, dB: S.Typed<bk, a <> g, b, S.Typ{S.shift(k, 0n, 1n)}>, fit: S.Fits<bk, S.Typ{k}, T0>}
+
 # what generation says of t, by its form
 def Gen(-bk: S.Book, -g: List<&2, S.Tm>, t: S.Tm, -T0: S.Tm) -> Type:
   match t:
@@ -38,6 +41,8 @@ def Gen(-bk: S.Book, -g: List<&2, S.Tm>, t: S.Tm, -T0: S.Tm) -> Type:
       GMat<bk, g, k, h, m, T0>
     case S.Lab{k}:
       GLab<bk, k, T0>
+    case S.Sig{q, a, b}:
+      GSig<bk, g, q, a, b, T0>
     case o:
       Unit
 
@@ -74,6 +79,11 @@ def glab.up(-bk: S.Book, -k: Nat, U: S.Tm, -T0: S.Tm, x: GLab<bk, k, U>, fit: S.
   match x:
     case GLab{ks, mm, f0}:
       GLab{ks, mm, S.Fits.trans{U, f0, fit}}
+
+def gsig.up(-bk: S.Book, -g: List<&2, S.Tm>, -q: S.Q, -a: S.Tm, -b: S.Tm, U: S.Tm, -T0: S.Tm, x: GSig<bk, g, q, a, b, U>, fit: S.Fits<bk, U, T0>) -> GSig<bk, g, q, a, b, T0>:
+  match x:
+    case GSig{k, dA, dB, f0}:
+      GSig{k, dA, dB, S.Fits.trans{U, f0, fit}}
 
 # A lambda
 def lam(-bk: S.Book, -g: List<&2, S.Tm>, -q: S.Q, -f: S.Tm, -T0: S.Tm, d: S.Typed<bk, g, S.Lam{q, f}, T0>) -> GLam<bk, g, q, f, T0>:
@@ -294,3 +304,47 @@ def lab(-bk: S.Book, -g: List<&2, S.Tm>, -k: Nat, -T0: S.Tm, d: S.Typed<bk, g, S
       Empty.absurd(GLab<bk, k, T0>, (%et : T.At(13n, _); Unit{}))
     case S.Typed.rwt{f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, et}:
       Empty.absurd(GLab<bk, k, T0>, (%et : T.At(13n, _); Unit{}))
+
+# A pair type
+def sig(-bk: S.Book, -g: List<&2, S.Tm>, -q: S.Q, -a: S.Tm, -b: S.Tm, -T0: S.Tm, d: S.Typed<bk, g, S.Sig{q, a, b}, T0>) -> GSig<bk, g, q, a, b, T0>:
+  match d:
+    case S.Typed.sig{q2, a2, b2, +k, dA, dB, et, eT}:
+      gmv(bk, g, S.Sig{q, a, b}, S.Sig{q2, a2, b2}, T0, et, GSig{k, dA, dB, fe(bk, S.Typ{k}, T0, eT)})
+    case S.Typed.conv{U0, d2, fit}:
+      gsig.up(bk, g, q, a, b, U0, T0, sig(bk, g, q, a, b, U0, d2), fit)
+    case S.Typed.var{f1, f2, f3, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.ref{f1, f2, f3, f4, f5, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.ann{f1, f2, f3, et}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.let{f1, f2, f3, f4, f5, f6, f7, et}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.typ{f1, f2, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.min{f1, f2, f3, f4, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.all{f1, f2, f3, f4, f5, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.lam{f1, f2, f3, f4, f5, f6, f7, f8, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.ap{f1, f2, f3, f4, f5, f6, f7, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.tup{f1, f2, f3, f4, f5, f6, f7, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.prj{f1, f2, f3, f4, f5, f6, f7, f8, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.enu{f1, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.lab{f1, f2, f3, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.mat{f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.efq{f1, f2, f3, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.eql{f1, f2, f3, f4, f5, f6, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.rfl{f1, f2, f3, f4, et, eT}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))
+    case S.Typed.rwt{f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, et}:
+      Empty.absurd(GSig<bk, g, q, a, b, T0>, (%et : T.At(9n, _); Unit{}))

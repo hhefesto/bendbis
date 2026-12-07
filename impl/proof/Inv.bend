@@ -10,6 +10,12 @@ def mv(-bk: S.Book, -F: S.Tm -> S.Tm, -G: S.Tm -> S.Tm, -t: S.Tm, -t2: S.Tm, -u:
   %Equal.sym(S.Tm, u, u2, eu) : S.Par<bk, F(t2), G(_)>
   p
 
+# A step from a meet goes into its two sides, or it is the meet of what
+# they step to.
+type MinInv<-bk: S.Book, -a: S.Tm, -b: S.Tm, -u: S.Tm> is Data:
+  MinInv.in{e: {u == S.Min{T.c1(u), T.c2(u)} : S.Tm}, pa: S.Par<bk, a, T.c1(u)>, pb: S.Par<bk, b, T.c2(u)>}
+  MinInv.meet{c: S.Tm, d: S.Tm, pa: S.Par<bk, a, c>, pb: S.Par<bk, b, d>, e: {u == S.qmin(c, d) : S.Tm}}
+
 # A step from a lambda is to a lambda, body to body; from a match, to a
 # match; from a pair, to a pair; from an equality type, to one; and a
 # label or {==} stays what it is. Of the other forms this says nothing.
@@ -29,6 +35,10 @@ def Inv(-bk: S.Book, t: S.Tm, -u: S.Tm) -> Type:
       {u == S.All{q, T.c1(u), T.c2(u)} : S.Tm} & (S.Par<bk, A, T.c1(u)> & S.Par<bk, B, T.c2(u)>)
     case S.Sig{q, A, B}:
       {u == S.Sig{q, T.c1(u), T.c2(u)} : S.Tm} & (S.Par<bk, A, T.c1(u)> & S.Par<bk, B, T.c2(u)>)
+    case S.Typ{q}:
+      {u == S.Typ{T.c1(u)} : S.Tm} & S.Par<bk, q, T.c1(u)>
+    case S.Min{a, b}:
+      MinInv<bk, a, b, u>
     case S.Enu{ks}:
       {u == S.Enu{ks} : S.Tm}
     case S.Lab{k}:
@@ -58,9 +68,9 @@ def inv(-bk: S.Book, -t: S.Tm, -u: S.Tm, p: S.Par<bk, t, u>) -> Inv(bk, t, u):
     case S.Par.let{q, v, w, f, g, pv, pf, et, eu}:
       mvT(bk, t, S.Let{q, v, f}, u, et, Unit{})
     case S.Par.typ{q, r, pq, et, eu}:
-      mvT(bk, t, S.Typ{q}, u, et, Unit{})
+      mvI(bk, t, S.Typ{q}, u, S.Typ{r}, et, eu, ({==}, pq))
     case S.Par.min{a, c, b, d, pa, pb, et, eu}:
-      mvT(bk, t, S.Min{a, b}, u, et, Unit{})
+      mvI(bk, t, S.Min{a, b}, u, S.Min{c, d}, et, eu, MinInv.in{{==}, pa, pb})
     case S.Par.all{q, A, C, B, D, pA, pB, et, eu}:
       mvI(bk, t, S.All{q, A, B}, u, S.All{q, C, D}, et, eu, ({==}, (pA, pB)))
     case S.Par.lam{q, p, f, g, pf, ok, et, eu}:
@@ -104,7 +114,7 @@ def inv(-bk: S.Book, -t: S.Tm, -u: S.Tm, p: S.Par<bk, t, u>) -> Inv(bk, t, u):
     case S.Par.cast{P, f, g, pf, et, eu}:
       mvT(bk, t, S.Rwt{S.Rfl{}, P, f}, u, et, Unit{})
     case S.Par.meet{a, c, b, d, pa, pb, et, eu}:
-      mvT(bk, t, S.Min{a, b}, u, et, Unit{})
+      mvI(bk, t, S.Min{a, b}, u, S.qmin(c, d), et, eu, MinInv.meet{c, d, pa, pb, {==}})
 
 # A step from a label, known to be one by an equation, ends at it.
 def lab.to(-bk: S.Book, -k: Nat, -a: S.Tm, -b: S.Tm, e: {S.Lab{k} == a : S.Tm}, p: S.Par<bk, a, b>) -> {S.Lab{k} == b : S.Tm}:
@@ -172,3 +182,9 @@ def sig.snd(-bk: S.Book, -q: S.Q, -A: S.Tm, -B: S.Tm, -u: S.Tm, p: S.Par<bk, S.S
 
 def enu.is(-bk: S.Book, -ks: List<&2, Nat>, -u: S.Tm, p: S.Par<bk, S.Enu{ks}, u>) -> {u == S.Enu{ks} : S.Tm}:
   inv(bk, S.Enu{ks}, u, p)
+
+def typ.is(-bk: S.Book, -q: S.Tm, -u: S.Tm, p: S.Par<bk, S.Typ{q}, u>) -> {u == S.Typ{T.c1(u)} : S.Tm}:
+  Pair.fst({u == S.Typ{T.c1(u)} : S.Tm}, S.Par<bk, q, T.c1(u)>, inv(bk, S.Typ{q}, u, p))
+
+def typ.in(-bk: S.Book, -q: S.Tm, -u: S.Tm, p: S.Par<bk, S.Typ{q}, u>) -> S.Par<bk, q, T.c1(u)>:
+  Pair.snd({u == S.Typ{T.c1(u)} : S.Tm}, S.Par<bk, q, T.c1(u)>, inv(bk, S.Typ{q}, u, p))

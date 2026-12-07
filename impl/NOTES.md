@@ -100,16 +100,16 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 
 ## The laws
 
-`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 9 TODOs** (9 laws
+`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 8 TODOs** (8 laws
 are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
 `PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
 **ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone:
-`proof/check.sh` runs the 26 of them at once, then the gate (13 s on 16
+`proof/check.sh` runs the 28 of them at once, then the gate (17 s on 16
 cores).
 
-Proved (23): `beta split hit miss unfold cast` (one `Par` step, with
+Proved (24): `beta split hit miss unfold cast` (one `Par` step, with
 `Par.refl`), `joins`, `dependent`, `one_universe`, `equal`, `preserved`,
-`empty`, `run`, `fuel`,
+`empty`, `data`, `run`, `fuel`,
 `lanes.span`, `affine`, `one many gpu`, `read_show lower_same lower_idem
 lower_plain`.
 
@@ -316,6 +316,50 @@ said to stop at any term) and two more in `proof/specmut.sh` (sixteen,
 all refused: every other form a value; a call that left its tree said to
 need more arguments).
 
+### `data`, proved 2026-12-07
+
+A lemma of upstream's (`canon_data`), a law here: in a well typed book,
+a value of a type of kind Data is data, so it holds no function and no
+call. In `proof/Kinds.bend` and `proof/Data.bend` (590 lines; upstream's
+part is about 40 of Lean), on `Canon.vfit`:
+
+- **Only Data fits Data** (`Kinds.fits.data`): what fits a type that
+  converts with Data converts with Data. Upstream has it of its rule for
+  kinds, a claim about every substitution (`fits2`). Here a kind fits a
+  kind by `S.Qge`, the checker's own rule, so it is an induction on `Qge`
+  (`top`: what is at least a quantity that converts with 2n converts
+  with 2n), and its two rules for a meet on the right need that a meet
+  computes to 2n only where both its sides do (`min.two`, by induction
+  on the path: its first step goes into the two sides or is their meet,
+  and `qm` says what a meet of two terms is). `Inv.bend` now says what a
+  step from a kind and from a meet is.
+- **A kind or a function type fits no type of kind Data** (`nokind`):
+  what such a type fits converts with a type of its form (`fits.tag`,
+  the other half of upstream's `fits_at`, as far as the form); that type
+  has kind Data too (`preserved`, along the path), but its own rule gives
+  it the kind Type (`kind.gen`), and Type does not fit Data: 1n is not
+  2n.
+- **The law** (`data`), by induction on the value: a label and `{==}`
+  are data; a type, a lambda, a match and a call that needs more
+  arguments have a type fitted by a kind or a function type, which
+  `nokind` refutes; a pair's type converts with the pair type its rule
+  gave it (`sig.fits`), which so has kind Data as far as both compute,
+  and the rule of a pair type (`Gen.sig`, new) gives its first field's
+  type that kind where the field is plain and Data where it is `+`, and
+  its second field's type that kind at the first field (`kb`). So the
+  live fields are data, by induction. The induction is handed to the
+  lemmas as a function (`IH`), since a def may not call back.
+
+Mutants: two more in `proof/mutants.sh` (twenty-one, all refused: a pair
+type counted with the kinds and the function types; the meet of 2n and d
+said to be 2n) and two more in `proof/specmut.sh` (eighteen, all
+refused: a label said not to be data; a `+` field's type needing the
+kind Type only).
+
+What it does not say: that a `+` variable's value is data in a run. That
+needs the value to be typed at the binder's type, in a book the checker
+accepts (`sound`, open), and `progress` to say the run gets there.
+
 ### What the proofs do not say, and what is open
 
 What these proofs do **not** say:
@@ -335,16 +379,13 @@ What these proofs do **not** say:
   variables through the match instead; not done.
 - `lower_*`: `lower` only replaces the `import F64` line (no literals).
 
-Open (9), none found false:
+Open (8), none found false:
 
-- `data`, `progress`, `erased`: the calculus's theory. `data` is the
-  other canonical-forms law (upstream's `canon_data`): it stands on
-  `Canon.vfit`, the other half of upstream's `fits_at` (what U fits T
-  says where U is of a form that stays), and that only Data fits Data,
-  which here is a fact about `Qge`. `progress` and `erased` are stated of
-  a book `B.check` accepts, so they wait on `sound` too; `progress` also
-  needs that a walk on typed values is never stuck, which upstream gets
-  from its live check and bendbis must get from `S.affine`.
+- `progress`, `erased`: the calculus's theory. Both are stated of a book
+  `B.check` accepts, so they wait on `sound`. `progress` has its
+  canonical forms now (`empty`, `data`, `Canon.vform`); it also needs
+  that a walk on typed values is never stuck, which upstream gets from
+  its live check and bendbis must get from `S.affine`.
 - `sound`: not attempted. The checker is by evaluation with closures;
   its soundness needs that evaluator related to `Par`.
 - `par_answers`, `par_sound`, `lanes.one` (needs span ≤ work, i.e.
@@ -359,10 +400,10 @@ Open (9), none found false:
 - `test/run.sh`: 50 small programs, upstream and bendbis side by side:
   50 agree (24 same answer, 26 both refuse).
 - bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
-  `impl/Gpu.bend`, and `PROOF.bend` (it says 9 TODOs, as upstream does),
-  and each of the 26 modules of `impl/proof/` (ALL PROOFS CHECK, as
-  upstream says; `Preserved.bend` and `Canon.bend` take it 2.2 s each
-  against upstream's 0.8).
+  `impl/Gpu.bend`, and `PROOF.bend` (it says 8 TODOs, as upstream does),
+  and each of the 28 modules of `impl/proof/` (ALL PROOFS CHECK, as
+  upstream says; `Preserved.bend`, `Canon.bend` and `Data.bend` take it
+  2.2 to 2.4 s each against upstream's 0.8 to 0.9).
 - **Found and mended 2026-12-06: two slips of the reader, on a type
   with a binder in brackets.** bendbis refused `proof/Conv.bend` and
   `proof/Equal.bend`, which upstream accepts (code 9: its typing
