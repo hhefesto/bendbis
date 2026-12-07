@@ -59,7 +59,7 @@ Proved in Bend (`bend PROOF.bend --verdict` is the gate; a check without
 | `sound` | The checker accepts only well typed books. |
 | `progress` | A checked term is a value or it steps: it is never stuck. |
 | `affine` | In a checked def a plain variable runs at most once, a `-` one never. |
-| `erased` | Forget every dead part, and a def answers the same in the same steps. |
+| `erased` | Forget every dead part, but for a dead argument that is a variable, and a def answers the same in the same steps. |
 | `one`, `many`, `gpu` | A def answers what the calculus says, on one core, on every core and on the GPU. |
 | `read_show` | A program printed reads back the same. |
 | `lower_same`, `lower_idem`, `lower_plain` | An addition (F64) means its definition in plain Bend; lowering twice is lowering once; a plain program is left as it is. |

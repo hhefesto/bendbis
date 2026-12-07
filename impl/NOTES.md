@@ -670,9 +670,12 @@ a variable, then I prove the law"). `Spec.bend`, in `erase`:
       Ap{q, erase(f), erase.arg(q.live(q), erase(x), erase.dead(x))}
 
 with `erase.dead` a variable as it is and anything else `{==}`. Nothing
-else of `Spec.bend` or `LAWS.bend` changed; a dead field of a pair and a
-dead value of a let are still forgotten whole. (The sentence above the
-law in `LAWS.bend` still says "forget every one": it is the human's.)
+else of `Spec.bend` changed, and no law's text in `LAWS.bend`; a dead
+field of a pair and a dead value of a let are still forgotten whole. The
+sentence above the law in `LAWS.bend` and its row in `README.md` said
+"forget every one"; asked, the human said to reword them (2026-12-07),
+and they now say "but for a dead argument that is a variable". They are
+comments: the law, and what is proved, are as they were.
 
 **Proved**, of every book the checker accepts (`L.erased`, by
 `proof/Checked.bend: erased`), in four modules, each printed by a script

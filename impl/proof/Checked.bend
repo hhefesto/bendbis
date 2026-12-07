@@ -39,7 +39,8 @@ def progress(+bk: S.Book, +ok: {B.check(bk) == True{} : Bool}, -t: S.Tm, -T0: S.
   Pg.progress(bk, sound(bk, ok), (%aff.same(bk) : {_ == True{} : Bool}; G.and.l(B.aff(bk), Bool.and(C.typed(bk), Kn.book(bk)), ok)), t, T0, d)
 
 # LAW (erased): a def of a book the checker accepts answers the same, in
-# the same steps, with every dead part of the book forgotten. The book's
+# the same steps, with the dead parts of the book forgotten (all but a
+# dead argument that is a variable: S.erase.dead). The book's
 # bodies are closed (it is well typed: sound) and affine (the checker asks
 # it), and of such a book it is a theorem of the calculus (Erased.bend).
 

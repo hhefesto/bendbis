@@ -279,8 +279,9 @@ law affine:
   for +at: {List.get(&2, S.Def, bk, k) == Some{S.Def{T, v}} : Maybe<&2, S.Def>}
   {S.affine(v) == True{} : Bool}
 
-# LAW (erased): a dead part never runs: forget every one, and a def
-# answers the same, in the same steps.
+# LAW (erased): a dead part never runs: forget every one, but for a dead
+# argument that is a variable (S.erase.dead), and a def answers the same,
+# in the same steps.
 law erased:
   for +bk: S.Book
   for +ok: {B.check(bk) == True{} : Bool}

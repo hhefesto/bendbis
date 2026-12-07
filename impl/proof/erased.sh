@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # erased.sh: an authoring aid, not a proof. It prints impl/proof/Erased.bend:
-# a def answers the same with every dead part forgotten. The walk of a
+# a def answers the same with its dead parts forgotten (S.erase: all but
+# a dead argument that is a variable). The walk of a
 # case tree, a value and the evaluator's step match on terms, and most
 # forms of a term fall to one last case; a proof must name each: those are
 # written once here. What it prints is checked like any proof:
@@ -49,8 +50,9 @@ import ./Uses.bend as Us
 import ./Keep.bend as K
 import ./Ers.bend as E
 
-# The law erased: a def answers the same, in the same steps, with every
-# dead part of its book forgotten. Of any book whose bodies are closed
+# The law erased: a def answers the same, in the same steps, with the
+# dead parts of its book forgotten (S.erase: all but a dead argument that
+# is a variable). Of any book whose bodies are closed
 # and affine (K.gbk), which a book the checker accepts is.
 #
 # A term and its erasure go on together: where one is a value the other is

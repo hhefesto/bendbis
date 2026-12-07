@@ -9,8 +9,9 @@ import ./Uses.bend as Us
 import ./Keep.bend as K
 import ./Ers.bend as E
 
-# The law erased: a def answers the same, in the same steps, with every
-# dead part of its book forgotten. Of any book whose bodies are closed
+# The law erased: a def answers the same, in the same steps, with the
+# dead parts of its book forgotten (S.erase: all but a dead argument that
+# is a variable). Of any book whose bodies are closed
 # and affine (K.gbk), which a book the checker accepts is.
 #
 # A term and its erasure go on together: where one is a value the other is
