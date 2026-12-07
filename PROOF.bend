@@ -2,6 +2,8 @@ import Base
 import ./Spec.bend as S
 import ./LAWS.bend as L
 import ./impl/proof/Par.bend as Par
+import ./impl/proof/Dev.bend as Dev
+import ./impl/proof/Joins.bend as Joins
 import ./impl/proof/Fuel.bend as Fuel
 import ./impl/proof/Affine.bend as Affine
 import ./impl/proof/Notation.bend as Notation
@@ -35,6 +37,11 @@ def L.unfold(bk, k, T, v, at, closed):
 
 def L.cast(bk, P, f):
   Par.conv(bk, S.Rwt{S.Rfl{}, P, f}, f, S.Par.cast{P, f, f, Par.refl(bk, f), {==}, {==}})
+
+# joins: every step from a term steps on to the term's complete
+# development (Dev.tri), so a step and a path close, and so do two paths.
+def L.joins(bk, a, b, c, l, r):
+  Joins.joins(bk, a, b, c, l, c, Dev.dev(bk, a), {==}, {==}, r)
 
 # 2. Which terms have which types
 # -------------------------------

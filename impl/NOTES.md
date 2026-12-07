@@ -100,14 +100,69 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 
 ## The laws
 
-`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 14 TODOs** (14 laws
+`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 13 TODOs** (13 laws
 are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
 `PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
-**ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone.
+**ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone:
+`proof/check.sh` runs the 16 of them at once, then the gate (5 s on 16
+cores).
 
-Proved (18): `beta split hit miss unfold cast` (one `Par` step, with
-`Par.refl`), `dependent`, `one_universe`, `fuel`, `lanes.span`, `affine`,
-`one many gpu`, `read_show lower_same lower_idem lower_plain`.
+Proved (19): `beta split hit miss unfold cast` (one `Par` step, with
+`Par.refl`), `joins`, `dependent`, `one_universe`, `fuel`, `lanes.span`,
+`affine`, `one many gpu`, `read_show lower_same lower_idem lower_plain`.
+
+### `joins` (confluence), proved 2026-12-06
+
+The first of upstream's eight theorems (its `confluent`) proved here, of
+`Spec.bend`'s own `Par` and `Pars`, by upstream's route (Takahashi's
+complete development), written out without tactics:
+
+| module | what it proves |
+|---|---|
+| `Nat`, `Tm` | sums; a term's form and parts, equal parts make equal wholes |
+| `Shift` | where a shift sends a variable; two shifts by one commute (`s1`) |
+| `Sub` | a shift then a substitution is the substitution then the shift (`ss`); the composition of two substitutions as one (`comp`), and `sub(t, comp(s1, s2))` is `sub(sub(t, s1), s2)` (`cc`) |
+| `Inst` | a substitution and a shift go inside an instantiation (`inst.sub`, `shift.inst`); a shift is a substitution (`rs`); a closed term is fixed by every substitution and shift (`closed.sub`, `closed.shift`) |
+| `Inv` | what a step from a lambda, a match, a pair, a label or `{==}` can be (`inv`) |
+| `Qmin` | a step on each side of a meet is a step of the meet (`qmin.par`) |
+| `Closed` | closedness as a check: `cl(t, d)` is true exactly where `shift(t, d, 1n)` is `t` (`yes`, `no`) |
+| `ParSub` | a step stays a step under a shift (`ps`), a substitution (`psub`) and an instantiation (`inst`) |
+| `Dev` | the complete development `dev`, and the triangle: `Par<bk, t, u>` gives `Par<bk, u, dev(bk, t)>` (`tri`) |
+| `Joins` | a step and a path close (`strip`); two paths close (`joins`) |
+
+About 2,300 lines of Bend in these eleven modules, against about 210 of
+Lean with tactics in upstream's two parts for the same (its S1 and S2).
+Three scripts write the repetitive cases and prove nothing:
+`hom.sh` and `forms.sh` print the one-case-a-form inductions, pasted into
+the modules; `par.sh` prints `ParSub.bend` and `dev.sh` prints `Dev.bend`
+whole (`check.sh` holds the two files to what the scripts print).
+`proof/mutants.sh`: six definitions made wrong, one at a time (the
+development keeps a lambda's quantity; it unfolds a def that is not
+closed; the closed check passes every variable; the composition counts
+one too many; a shift enters an instantiation at the wrong depth; a
+substitution under a binder is not lifted): all six refused.
+
+What it took that upstream's proof does not:
+
+- `Spec.bend` has a substitution as a list and an offset, not a
+  function, so two substitutions are equal only as data: `comp` is a
+  third list, and "composition goes under a binder" (`comp.up`) is an
+  equation between lists.
+- upstream's `dev` asks "is this def's body closed?" classically; here
+  it is the check `cl`, proved to say so both ways.
+- a function that matches with a catch-all case does not compute on a
+  term whose form is not known, so `q.of`, and `dev` on an application
+  and on a rewrite, are met through views (`Qmin.QV`, `Dev.ApV`,
+  `Dev.RwV`) that name every form once.
+- a def may call itself only with the arguments before the shrinking one
+  passed as they are, so the terms a path runs between stay erased in
+  `strip` and `joins`, and what is needed of them comes after the path,
+  with an equation.
+
+What it does **not** say: nothing about typing. `joins` is about
+`Spec.bend`'s reduction alone, for any book, typed or not; `equal`,
+`preserved`, `progress` and the rest are still open, and nothing here
+ties the command's checker to `Spec.bend`.
 
 What these proofs do **not** say:
 
@@ -126,15 +181,16 @@ What these proofs do **not** say:
   variables through the match instead; not done.
 - `lower_*`: `lower` only replaces the `import F64` line (no literals).
 
-Open (14), none found false:
+Open (13), none found false:
 
-- `joins` (confluence), `equal` (needs `joins`: a `Typed.conv` chain must
-  be joined), `preserved`, `data`, `empty`, `progress`, `erased`: the
-  calculus's theory; not attempted.
+- `equal` (a `Typed.conv` chain must be joined: `joins` is now there for
+  it), `preserved`, `data`, `empty`, `progress`, `erased`: the calculus's
+  theory; not attempted.
 - `sound`: not attempted. The checker is by evaluation with closures;
   its soundness needs that evaluator related to `Par`.
-- `run`: needs the substitution algebra (`walk`'s environment against
-  iterated `inst`); not attempted.
+- `run`: needs `walk`'s environment against iterated `inst` (the
+  substitution algebra it stands on is now in `proof/Sub.bend` and
+  `proof/Inst.bend`); not attempted.
 - `par_answers`, `par_sound`, `lanes.one` (needs span ≤ work, i.e.
   `par_answers` with a count), `fork`: not attempted. `fork`'s second half
   looks provable without its hypotheses (per round, a pair moves iff a
@@ -147,7 +203,9 @@ Open (14), none found false:
 - `test/run.sh`: 45 small programs, upstream and bendbis side by side:
   45 agree (19 same answer, 26 both refuse).
 - bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
-  `impl/Gpu.bend`, and `PROOF.bend` (it says 14 TODOs, as upstream does).
+  `impl/Gpu.bend`, and `PROOF.bend` (it says 13 TODOs, as upstream does),
+  and each of the 16 modules of `impl/proof/` (ALL PROOFS CHECK, as
+  upstream says).
 - **Against the calculus itself** (`test/calc.sh`, `test/model.sh`):
   `test/Calc.bend`, built by upstream, runs `S.eval` on the book bendbis
   makes of a program. On five small programs (a `!` on `Nat.add`; a tree
