@@ -653,8 +653,8 @@ refutation.
   So "in the same steps" fails (`steps`).
 - `main = k(.5)`: from 1 step on `main` is the call `k(.5)`, a value
   that waits for an argument; in the erased book, from 3 steps on, it is
-  the function `z => z`. So the two never answer the same, however many
-  steps they get (`no`, for every `m`, at `m + 3` steps).
+  the function `z => z`. So from 3 steps on the two never answer the same,
+  however many steps they get (`no`, for every `m`, at `m + 3` steps).
 
 Why: a def's leading lambdas and matches are its case tree, and the tree
 goes on through a function met with a variable (`S.walk`, its case
@@ -670,7 +670,11 @@ a hypothesis there, since upstream's kernel runs out of fuel on the
 rules (their depth bounds are numbers of millions). It is computed apart
 by `test/erased.sh`: upstream's checker says ALL PROOFS CHECK of
 `{C.typed(bk) == True{}}` for both books, and the compiled rules say yes;
-the script also prints the two runs step by step.
+the script also prints the two runs step by step. bendbis's own command
+gives no answer on `proof/Erased.bend` within its 600 s (nor with
+`--check-only` in 120 s): the module computes the checker's own tests on
+the two books, and its checker computes slowly. Upstream's says
+ALL PROOFS CHECK with `--verdict` in 11 s.
 
 The law is the human's: it is reported, not reworded. Two ways it could
 be mended, neither tried: `S.erase` keeps a dead argument that is a
