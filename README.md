@@ -79,8 +79,9 @@ them):
 - **GPU, then every core, then one core.** On work that splits evenly,
   past a stated size, wall time is in that order.
 - **Faster than what there was.** Each lane beats upstream `bend` and
-  bendbis `master` (`b38a712`) on the same programs, the GPU first, then
-  every core, then one. Checking beats upstream's too.
+  bendbis branch `port` (`b38a712`, `master` until 12-06) on the same
+  programs, the GPU first, then every core, then one. Checking beats
+  upstream's too.
 - **The model is real.** A run takes no more than a stated number of
   seconds for each step of `S.time`.
 
