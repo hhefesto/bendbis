@@ -6,9 +6,12 @@ import ../proof/Closed.bend as Cl
 # The law `erased`, run: books made from a number, of three defs each,
 # closed and with affine live parts (what the proof asks of a book, less
 # its types: a book need not be well typed here), every def run on one
-# lane step by step beside its erasure. ErasedRun FROM COUNT STEPS prints
+# lane step by step beside its erasure, as long as both terms stay under
+# 4,000 nodes (a dead part may be copied at every step, and a term so grown
+# is left there, counted). ErasedRun FROM COUNT STEPS prints
 # how many of the COUNT books from FROM on were closed and affine, how
-# many answers were compared, and the books where two answers differ.
+# many of them had a def left before STEPS steps, and the books where two
+# answers differ.
 
 def nx(s: U32) -> U32:
   (s * 1664525 + 1013904223 : U32)
@@ -160,48 +163,120 @@ def out.eq(a: Maybe<&2, S.Tm>, b: Maybe<&2, S.Tm>) -> Bool:
     case x y:
       False{}
 
-def same.at(+bk: S.Book, +eb: S.Book, +n: Nat, +k: Nat) -> Bool:
-  out.eq(S.erase.out(S.eval(False{}, n, bk, S.Ref{k})), S.erase.out(S.eval(False{}, n, eb, S.Ref{k})))
+# how many nodes a term has
+def sz(t: S.Tm) -> U32:
+  match t:
+    case S.Var{i}:
+      1
+    case S.Ref{k}:
+      1
+    case S.Ann{x, T}:
+      (1 + sz(x) + sz(T) : U32)
+    case S.Let{q, v, f}:
+      (1 + sz(v) + sz(f) : U32)
+    case S.Typ{q}:
+      (1 + sz(q) : U32)
+    case S.Min{a, b}:
+      (1 + sz(a) + sz(b) : U32)
+    case S.All{q, A, B}:
+      (1 + sz(A) + sz(B) : U32)
+    case S.Lam{q, f}:
+      (1 + sz(f) : U32)
+    case S.Ap{q, f, x}:
+      (1 + sz(f) + sz(x) : U32)
+    case S.Sig{q, A, B}:
+      (1 + sz(A) + sz(B) : U32)
+    case S.Tup{q, a, b}:
+      (1 + sz(a) + sz(b) : U32)
+    case S.Prj{h}:
+      (1 + sz(h) : U32)
+    case S.Enu{ks}:
+      1
+    case S.Lab{k}:
+      1
+    case S.Mat{k, h, m}:
+      (1 + sz(h) + sz(m) : U32)
+    case S.Efq{}:
+      1
+    case S.Eql{a, b, T}:
+      (1 + sz(a) + sz(b) + sz(T) : U32)
+    case S.Rfl{}:
+      1
+    case S.Rwt{e, P, f}:
+      (1 + sz(e) + sz(P) + sz(f) : U32)
 
-# Every def of the book answers as its erasure does, within each number of
-# steps up to n.
-def same.to(+bk: S.Book, +eb: S.Book, +n: Nat) -> Bool:
-  match n:
-    case 0n:
-      Bool.and(same.at(bk, eb, 0n, 0n), Bool.and(same.at(bk, eb, 0n, 1n), same.at(bk, eb, 0n, 2n)))
-    case 1n+m:
-      Bool.and(Bool.and(same.at(bk, eb, 1n+m, 0n), Bool.and(same.at(bk, eb, 1n+m, 1n), same.at(bk, eb, 1n+m, 2n))), same.to(bk, eb, m))
+# What a term and what stands for it in the erased book are, here: their
+# answers differ; they agree but one has grown past the budget; they agree.
+type Now is Data:
+  Differ{}
+  Large{}
+  Agree{}
 
-def is.some(o: Maybe<&2, S.Tm>) -> Bool:
-  match o:
-    case None{}:
-      False{}
-    case Some{t}:
-      True{}
+def now.go(same: Bool, large: Bool) -> Now:
+  match same large:
+    case False{} l:
+      Differ{}
+    case True{} True{}:
+      Large{}
+    case True{} False{}:
+      Agree{}
 
-# A book that some def of answers in, within n steps, having stepped.
-def moves(+bk: S.Book, +n: Nat) -> Bool:
-  Bool.and(Bool.or(is.some(S.eval(False{}, n, bk, S.Ref{0n})), Bool.or(is.some(S.eval(False{}, n, bk, S.Ref{1n})), is.some(S.eval(False{}, n, bk, S.Ref{2n})))),
-    Bool.not(Bool.and(is.some(S.eval(False{}, 1n, bk, S.Ref{0n})), Bool.and(is.some(S.eval(False{}, 1n, bk, S.Ref{1n})), is.some(S.eval(False{}, 1n, bk, S.Ref{2n}))))))
+def now(+bk: S.Book, +eb: S.Book, +t1: S.Tm, +t2: S.Tm) -> Now:
+  now.go(out.eq(S.erase.out(S.done(S.val(t1, False{}, bk), t1)), S.erase.out(S.done(S.val(t2, False{}, eb), t2))),
+    Bool.or(U32.is_gt(sz(t1), 4000), U32.is_gt(sz(t2), 4000)))
+
+# The two terms, n steps more, each in its book: what they are at the
+# first step where they differ or one is large, else that they agree. A
+# term after n steps answers what `S.eval` answers within n.
+def follow(n: Nat, c: Now, +bk: S.Book, +eb: S.Book, +t1: S.Tm, +t2: S.Tm) -> Now:
+  match n c:
+    case k Differ{}:
+      Differ{}
+    case k Large{}:
+      Large{}
+    case 0n Agree{}:
+      Agree{}
+    case 1n+m Agree{}:
+      follow(m, now(bk, eb, S.next(False{}, bk, t1), S.next(False{}, eb, t2)), bk, eb, S.next(False{}, bk, t1), S.next(False{}, eb, t2))
+
+def def.at(+bk: S.Book, +eb: S.Book, +n: Nat, +k: Nat) -> Now:
+  follow(n, now(bk, eb, S.Ref{k}, S.Ref{k}), bk, eb, S.Ref{k}, S.Ref{k})
+
+# of two results, the worse; of two, whether one is Large
+def worse(a: Now, b: Now) -> Now:
+  match a b:
+    case Differ{} y:
+      Differ{}
+    case x Differ{}:
+      Differ{}
+    case Large{} y:
+      Large{}
+    case x Large{}:
+      Large{}
+    case Agree{} Agree{}:
+      Agree{}
+
+def book.at(+bk: S.Book, +eb: S.Book, +n: Nat) -> Now:
+  worse(def.at(bk, eb, n, 0n), worse(def.at(bk, eb, n, 1n), def.at(bk, eb, n, 2n)))
 
 type Tally is Data:
-  Tally{+books: U32, +moved: U32, +bad: List<&2, U32>}
+  Tally{+books: U32, +large: U32, +bad: List<&2, U32>}
 
-def one.same(same: Bool, mv: Bool, s: U32, b: U32, m: U32, bad: List<&2, U32>) -> Tally:
-  match same mv:
-    case True{} True{}:
-      Tally{b, (m + 1 : U32), bad}
-    case True{} False{}:
-      Tally{b, m, bad}
-    case False{} x:
-      Tally{b, m, s <> bad}
+def one.now(r: Now, s: U32, b: U32, l: U32, bad: List<&2, U32>) -> Tally:
+  match r:
+    case Agree{}:
+      Tally{b, l, bad}
+    case Large{}:
+      Tally{b, (l + 1 : U32), bad}
+    case Differ{}:
+      Tally{b, l, s <> bad}
 
 def one.fit(fit: Bool, +bk: S.Book, +n: Nat, +s: U32, t: Tally) -> Tally:
   match fit t:
     case False{} u:
       u
-    case True{} Tally{b, m, bad}:
-      one.same(same.to(bk, S.erase.book(bk), n), moves(bk, n), s, (b + 1 : U32), m, bad)
+    case True{} Tally{b, l, bad}:
+      one.now(book.at(bk, S.erase.book(bk), n), s, (b + 1 : U32), l, bad)
 
 def scan(c: Nat, +s: U32, +n: Nat, t: Tally) -> Tally:
   match c:
@@ -219,8 +294,8 @@ def show.bad(bad: List<&2, U32>) -> String:
 
 def report(t: Tally) -> IO(Unit):
   match t:
-    case Tally{b, m, bad}:
-      IO.print("closed and affine: " ++ U32.show(b) ++ "; of them a def answers after stepping: " ++ U32.show(m) ++ "; differ:" ++ show.bad(bad))
+    case Tally{b, l, bad}:
+      IO.print("closed and affine: " ++ U32.show(b) ++ "; a def left when it grew past 4000 nodes: " ++ U32.show(l) ++ "; differ:" ++ show.bad(bad))
 
 def main2(args: List<String>) -> IO(Unit):
   match args:

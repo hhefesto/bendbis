@@ -717,8 +717,12 @@ as their erasures at every number of steps the script prints (six each);
 and of the books made from 2,000,000 numbers (`test/ErasedRun.bend`:
 three defs each, any form of term, no typing asked), the 460,874 that
 are closed and affine answer as their erasures within every number of
-steps up to 12. On 16,000,000 numbers (5,932,173 such books) erasure as
-it stood made 5 books differ, and the mended one none.
+steps up to 12 (30 of them only until a def grew past 4,000 nodes: a
+dead part may be copied at every step, and the first form of this test,
+which followed every book to the end, took 16.7 GB for one of them; it
+runs under `lim.sh`'s cap now, in 29 s). On 16,000,000 numbers
+(5,932,173 such books) erasure as it stood made 5 books differ, and the
+mended one none; the five are found again by the test as it is now.
 
 What it does not say: nothing of types (the erased book's defs have the
 type `{==}`, and it is not well typed); and `B.check`, the hypothesis,
