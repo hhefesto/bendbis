@@ -3,10 +3,12 @@
 # Spec.bend changed, so that it is another calculus, and the proofs of
 # `joins`, `equal` and `preserved` (impl/proof/Preserved.bend stands on all
 # of them), the proof of `run` for the next eight, of `empty` for the next
-# two, or of `data` for the last two, must then say SOME PROOFS FAIL: they
+# two, of `data` for the next two, or of `sound` for the last four, must
+# then say SOME PROOFS FAIL: they
 # are proofs of this Spec.bend and of no other. All at once on every core,
-# each in its own copy of impl/proof/ and Spec.bend. Exits 0 only when
-# every mutant is refused; each line says which def refused it first.
+# each in its own copy of impl/proof/, impl/Kernel.bend and Spec.bend. Exits
+# 0 only when every mutant is refused; each line says which def refused it
+# first.
 #   lin     conversion sees a + lambda as a - one (a step may change liveness)
 #   labels  a set of labels fits a smaller one
 #   split   a pair match hands over the two fields in the other order
@@ -31,6 +33,13 @@
 # (impl/proof/Data.bend) must refuse:
 #   label   a label is said not to be data
 #   plus    a + field's type needs the kind Type only
+# and the typing rules made wrong, which the proof of `sound`
+# (impl/proof/Sound.bend) must refuse: the kernel's rules are these
+# rules and no others:
+#   arms    a label match's other cases are typed at the whole set
+#   fld     a pair match's function takes the first field at the pair's quantity
+#   kind    a pair type's second part is of a kind not moved under the first
+#   lets    a let that runs needs a value of a type of kind Data
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -55,23 +64,27 @@ mut() {
     need)   sed -i '/^def w.need(/,/^$/ { /^    case u:$/ { n; s|False{}|True{}| } }' Spec.bend ;;
     label)  sed -i '/^def data(/,/^$/ { /^    case Lab{k}:$/ { n; s|True{}|False{}| } }' Spec.bend ;;
     plus)   sed -i '/^def kindof(/,/^$/ { /^    case Q2{}:$/ { n; s|T2()|T1()| } }' Spec.bend ;;
+    arms)   sed -i '/^  Typed.mat{/ s|dm: Typed<bk, g, m, All{q, Enu{del(ks, k)}, P}>|dm: Typed<bk, g, m, All{q, Enu{ks}, P}>|' Spec.bend ;;
+    fld)    sed -i '/^  Typed.prj{/ s|dh: Typed<bk, g, h, All{q.fld(r, q), A, All{q, B, sub(P, sb.tup(r))}}>|dh: Typed<bk, g, h, All{q, A, All{q, B, sub(P, sb.tup(r))}}>|' Spec.bend ;;
+    kind)   sed -i '/^  Typed.sig{/ s|dB: Typed<bk, A <> g, B, Typ{shift(k, 0n, 1n)}>|dB: Typed<bk, A <> g, B, Typ{k}>|' Spec.bend ;;
+    lets)   sed -i '/^  Typed.let{/ s|dV: When<q.eq(q, Q2{}), Typed<bk, g, V, T2()>>|dV: When<q.live(q), Typed<bk, g, V, T2()>>|' Spec.bend ;;
     meet)   sed -i 's|step.if(Bool.and(mem(QS(), i), mem(QS(), j)), qmin(Lab{i}, Lab{j}))|step.if(Bool.and(mem(QS(), i), mem(QS(), j)), Lab{i})|' Spec.bend ;;
   esac
 }
 one() {
   m="$1"; d="$out/$m"; mkdir -p "$d/impl"
-  cp "$root/Spec.bend" "$d/" && cp -r "$root/impl/proof" "$d/impl/"
+  cp "$root/Spec.bend" "$d/" && cp -r "$root/impl/proof" "$d/impl/" && cp "$root/impl/Kernel.bend" "$d/impl/"
   cd "$d"; before="$(cksum < Spec.bend)"
   mut "$m"
   [ "$before" = "$(cksum < Spec.bend)" ] && { echo "$m: NOT APPLIED"; return; }
-  case "$m" in ann|env|order|pick|leaf|both|unlet|meet) top=Run ;; value|need) top=Canon ;; label|plus) top=Data ;; *) top=Preserved ;; esac
+  case "$m" in ann|env|order|pick|leaf|both|unlet|meet) top=Run ;; value|need) top=Canon ;; label|plus) top=Data ;; arms|fld|kind|lets) top=Sound ;; *) top=Preserved ;; esac
   "$root/impl/lim.sh" 900 "$bend" "impl/proof/$top.bend" > "$out/$m.log" 2>&1
   v="$(head -1 "$out/$m.log")"
   [ "$v" = "SOME PROOFS FAIL" ] && echo "$m: refused ($(grep -m1 '^Location' "$out/$m.log"))" || echo "$m: NOT REFUSED ($v)"
 }
 export -f one mut; export root bend out
-printf '%s\n' lin labels split hit beta var ann env order pick leaf both unlet meet value need label plus | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
+printf '%s\n' lin labels split hit beta var ann env order pick leaf both unlet meet value need label plus arms fld kind lets | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort | tee "$out/all"
 n=$(grep -c ': refused' "$out/all")
-echo "$n of 18 mutants of Spec.bend refused"
+echo "$n of 22 mutants of Spec.bend refused"
 rm -rf "$out"
-[ "$n" = 18 ]
+[ "$n" = 22 ]

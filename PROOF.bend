@@ -10,6 +10,7 @@ import ./impl/proof/Canon.bend as Canon
 import ./impl/proof/Data.bend as Dt
 import ./impl/proof/Run.bend as Run
 import ./impl/proof/Fuel.bend as Fuel
+import ./impl/proof/Checked.bend as Checked
 import ./impl/proof/Affine.bend as Affine
 import ./impl/proof/Notation.bend as Notation
 
@@ -105,6 +106,17 @@ def L.lanes.span(k, r):
 
 # 4. The implementation
 # ---------------------
+
+# sound: the checker asks, among its three tests, that the kernel accepts
+# the book (impl/Kernel.bend: upstream's kernel on the calculus's own
+# terms), and each of the kernel's rules is one of the typing rules: its
+# machine goes by the calculus's steps (impl/proof/Wnf.bend), so a type
+# converts with its weak head normal form; its tests of conversion, of
+# the quantity order and of fitting say what the calculus's do
+# (impl/proof/KConv.bend); and so what it infers or checks is typed
+# (impl/proof/Sound.bend).
+def L.sound(bk, ok):
+  Checked.sound(bk, ok)
 
 def L.affine(bk, ok, k, T, v, at):
   Affine.affine(bk, ok, k, T, v, at)

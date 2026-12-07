@@ -3,6 +3,7 @@ import ../Spec.bend as S
 import ./Parse.bend as P
 import ./Elab.bend as E
 import ./Check.bend as C
+import ./Kernel.bend as Kn
 import ./Lower.bend as L
 
 # Bend, as the laws name it.
@@ -99,10 +100,13 @@ def aff(bk: S.Book) -> Bool:
     case Con{S.Def{T, v}, r}:
       Bool.and(S.affine(v), aff(r))
 
-# The checker: bk's defs are well typed and their live parts affine.
+# The checker: bk's defs are well typed and their live parts affine. Well
+# typed: the rules accept the book as it stands, with no quantity to set
+# (Check.bend), and the kernel accepts it (Kernel.bend). The kernel is
+# what `sound` is proved of.
 def check(bk: S.Book) -> Bool:
   +b = bk
-  Bool.and(aff(b), C.typed(b))
+  Bool.and(aff(b), Bool.and(C.typed(b), Kn.book(b)))
 
 # The answer of def k of bk within n steps, on one core.
 def one(n: Nat, bk: S.Book, k: Nat) -> Maybe<&2, S.Tm>:

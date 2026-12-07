@@ -11,8 +11,10 @@ import ./Compile.bend as K
 import ./Term.bend as R
 import ./Lower.bend as L
 import ./Gpu.bend as G
+import ./Kernel.bend as Kn
 
-# The command: bendbis FILE.bend [--check-only | -o OUT], bendbis lower
+# The command: bendbis FILE.bend [--check-only | --verdict | -o OUT],
+# bendbis lower
 # FILE.bend [--lib PATH], bendbis lib.
 # It reads the file and what it imports, makes their book, checks it, and
 # runs main.
@@ -473,7 +475,8 @@ def build(+bk: S.Book, +dn: List<&2, String>, +g: E.Glo, +k: Nat, +out: String, 
     gt : String <- cat(home ++ "/rt/gpu_tail.cu")
     build2(G.plan(bk, dn, g, k, gh, gt), G.nplan(bk, dn, g, k), rt, bk, dn, g, k, out)
 
-# What is asked: mode 1 run, 2 check only, 3 build out.
+# What is asked: mode 1 run, 2 check only, 3 build out, 4 check and then
+# have the kernel recheck every def not taken on trust (--verdict).
 type Ask is Data:
   Ask{+mode: Nat, +out: String, +home: String}
 
@@ -483,6 +486,8 @@ def done(ok: Bool, a: Ask, fs: List<&2, String>, todo: Nat, perr: Nat, +bk: S.Bo
       fail(fs, todo, perr)
     case True{} Ask{2n, out, home}:
       IO.print("ALL PROOFS CHECK\nUse --verdict for mathematical validity.")
+    case True{} Ask{4n, out, home}:
+      IO.print("ALL PROOFS CHECK")
     case True{} Ask{3n, out, home}:
       build(bk, dn, g, k.of(g, "main"), out, home)
     case True{} Ask{m, out, home}:
@@ -518,8 +523,50 @@ def nrun(ds: List<&2, S.Def>, ns: List<&2, String>, +k: Nat, +tr: List<&2, Nat>)
     case a b:
       Nil{}
 
-def go2b(a: Ask, fs: List<&2, String>, +bk: S.Book, +dn: List<&2, String>, g: E.Glo, todo: Nat, perr: Nat, tr: List<&2, Nat>) -> IO(Unit):
-  go3(a, List.append(&2, String, fs, nrun(bk, dn, 0n, tr)), todo, perr, bk, dn, g)
+# --verdict: the kernel's word (Kernel.bend). Every body of the book must
+# be closed, and each def not taken on trust must pass the kernel's rules:
+# then each of those is typed in the book (proof/Sound.bend: def.ty,
+# def.tm). What it refuses is named, with which of the three it refused
+# (the type, the body, closed).
+def kn.say(a: Bool, b: Bool, c: Bool, n: String) -> List<&2, String>:
+  match a b c:
+    case True{} True{} True{}:
+      Nil{}
+    case x y z:
+      [E.strip(n) ++ " (the kernel refuses: type " ++ Bool.pick(String, x, "yes", "no") ++ ", body " ++ Bool.pick(String, y, "yes", "no") ++ ", closed " ++ Bool.pick(String, z, "yes", "no") ++ ")"]
+
+def kn.one(on: Bool, +bk: S.Book, d: S.Def, n: String) -> List<&2, String>:
+  match on d:
+    case True{} S.Def{+A, +v}:
+      kn.say(Kn.ok(Kn.tc(Kn.fuel(), bk, Kn.TC{[], A, S.T1()})), Kn.ok(Kn.tc(Kn.fuel(), bk, Kn.TC{[], v, A})), Kn.teq(S.shift(v, 0n, 1n), v), n)
+    case False{} x:
+      Nil{}
+
+def kn.all(+bk: S.Book, ds: List<&2, S.Def>, ns: List<&2, String>, +k: Nat, +tr: List<&2, Nat>) -> List<&2, String>:
+  match ds ns:
+    case Con{d, dr} Con{n, nr}:
+      List.append(&2, String, kn.one(Bool.not(S.mem(tr, k)), bk, d, n), kn.all(bk, dr, nr, 1n+k, tr))
+    case a b:
+      Nil{}
+
+def kn.if(c: Bool, +bk: S.Book, dn: List<&2, String>, tr: List<&2, Nat>) -> List<&2, String>:
+  match c:
+    case True{}:
+      List.append(&2, String, Bool.pick(List<&2, String>, Kn.closed(bk), Nil{}, ["the book (the kernel refuses: a def's body is not closed)"]), kn.all(bk, bk, dn, 0n, tr))
+    case False{}:
+      Nil{}
+
+def ask.mode(a: Ask) -> Nat:
+  match a:
+    case Ask{m, out, home}:
+      m
+
+# the kernel is asked only of a book the rules accept
+def go2c(+a: Ask, +fs: List<&2, String>, +bk: S.Book, +dn: List<&2, String>, g: E.Glo, todo: Nat, perr: Nat, tr: List<&2, Nat>) -> IO(Unit):
+  go3(a, List.append(&2, String, fs, kn.if(Bool.and(Nat.is_eq(ask.mode(a), 4n), List.is_empty(&2, String, fs)), bk, dn, tr)), todo, perr, bk, dn, g)
+
+def go2b(+a: Ask, fs: List<&2, String>, +bk: S.Book, +dn: List<&2, String>, g: E.Glo, todo: Nat, perr: Nat, +tr: List<&2, Nat>) -> IO(Unit):
+  go2c(a, List.append(&2, String, fs, nrun(bk, dn, 0n, tr)), bk, dn, g, todo, perr, tr)
 
 def go2(a: Ask, o: E.Out, +rs: List<&2, C.DR>, perr: Nat) -> IO(Unit):
   match o:
@@ -551,7 +598,7 @@ def start(a: Ask, file: String) -> IO(Unit):
 # ----------------
 
 def usage() -> IO(Unit):
-  IO.print("usage: bendbis FILE.bend [--check-only | -o OUT]\n       bendbis lower FILE.bend [--lib PATH]\n       bendbis lib")
+  IO.print("usage: bendbis FILE.bend [--check-only | --verdict | -o OUT]\n       bendbis lower FILE.bend [--lib PATH]\n       bendbis lib")
 
 def home.of(r: Result<&1, &1, U32 & String, String>, prog: String) -> String:
   match r:
@@ -599,12 +646,19 @@ def cmd4(low: Bool, file: String, +lb: String) -> IO(Unit):
     case False{}:
       usage()
 
-def cmd2(check: Bool, file: String, home: String) -> IO(Unit):
+def cmd2v(verdict: Bool, file: String, home: String) -> IO(Unit):
+  match verdict:
+    case True{}:
+      start(Ask{4n, "", home}, file)
+    case False{}:
+      usage()
+
+def cmd2(check: Bool, +flag: String, file: String, home: String) -> IO(Unit):
   match check:
     case True{}:
       start(Ask{2n, "", home}, file)
     case False{}:
-      usage()
+      cmd2v(String.eq(flag, "--verdict"), file, home)
 
 def cmd3(o: Bool, file: String, out: String, home: String) -> IO(Unit):
   match o:
@@ -613,12 +667,12 @@ def cmd3(o: Bool, file: String, out: String, home: String) -> IO(Unit):
     case False{}:
       usage()
 
-def cmd1(low: Bool, flag: String, file: String, home: String) -> IO(Unit):
+def cmd1(low: Bool, +flag: String, file: String, home: String) -> IO(Unit):
   match low:
     case True{}:
       lower(flag, home ++ "/lib/F64.bend")
     case False{}:
-      cmd2(String.eq(flag, "--check-only"), file, home)
+      cmd2(String.eq(flag, "--check-only"), flag, file, home)
 
 def cmd(args: List<String>, home: String) -> IO(Unit):
   match args:

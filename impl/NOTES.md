@@ -11,6 +11,7 @@ pinned `bend` prints and answers. Nothing here rounds up.
 | `Lex.bend`, `Parse.bend`, `Ast.bend` | the reader: text → tokens (layout) → bracket trees → declarations |
 | `Elab.bend`, `Map.bend` | declarations → a book of the calculus (`S.Book`) |
 | `Eval.bend`, `Check.bend` | the checker: values, quoting, conversion, fitting; the typing rules |
+| `Kernel.bend` | the kernel: upstream's, on the calculus's own terms; small and slow; what `sound` is proved of, and what `--verdict` asks |
 | `Term.bend` | affine on every path; a def's calls of itself shrink |
 | `Compile.bend`, `rt/runtime.c` | a checked book → C; the runtime emitted with it |
 | `Gpu.bend`, `rt/gpu_head.cu`, `rt/gpu_tail.cu` | the GPU lane: which defs, their device code, their expansion; the CUDA side |
@@ -20,6 +21,7 @@ pinned `bend` prints and answers. Nothing here rounds up.
 | `proof/*.bend`, `../PROOF.bend` | the proofs |
 | `build.sh`, `lim.sh` | build; the memory cap and time limit every bendbis process runs under |
 | `test/gate.sh`, `test/run.sh`, `test/measure.sh` | the proof gate; cases against upstream; timings |
+| `test/verdict.sh` | the kernel against the rules, on programs |
 | `test/Calc.bend`, `test/calc.sh`, `test/model.sh` | the calculus's own machine on small programs, against the compiled lanes; its step counts against wall time |
 | `test/gpu/` | the GPU lane's programs, `bundle.sh` (what goes to a box), `box.sh` (what runs there), `REPORT-gtx1080.txt` (what came back) |
 | `GPU-RENT.md` | the one GPU rental: 14.1 minutes, about one cent |
@@ -100,18 +102,18 @@ runs it through `lim.sh` (a systemd scope: 4G, no swap, 600 s;
 
 ## The laws
 
-`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 8 TODOs** (8 laws
+`bend PROOF.bend --verdict` says **SOME PROOFS FAIL: 7 TODOs** (7 laws
 are open). `test/gate.sh` copies `LAWS.bend` keeping only the laws
 `PROOF.bend` fills, unchanged, and there `bend PROOF.bend --verdict` says
 **ALL PROOFS CHECK**. Each `proof/X.bend` also passes `--verdict` alone:
-`proof/check.sh` runs the 28 of them at once, then the gate (13 s on 16
+`proof/check.sh` runs the 33 of them at once, then the gate (16 s on 16
 cores).
 
-Proved (24): `beta split hit miss unfold cast` (one `Par` step, with
+Proved (25): `beta split hit miss unfold cast` (one `Par` step, with
 `Par.refl`), `joins`, `dependent`, `one_universe`, `equal`, `preserved`,
 `empty`, `data`, `run`, `fuel`,
-`lanes.span`, `affine`, `one many gpu`, `read_show lower_same lower_idem
-lower_plain`.
+`lanes.span`, `sound`, `affine`, `one many gpu`, `read_show lower_same
+lower_idem lower_plain`.
 
 ### `joins` (confluence), proved 2026-12-06
 
@@ -242,8 +244,8 @@ What it took that upstream's proof does not:
 It holds for one step of `Par`, which may be any number of redexes at
 once, anywhere in the term, under binders too. It asks the book to be
 well typed (`S.WellTyped`) only for a def's unfolding. What it does not
-say: nothing about the checker (a book the command accepts is not known
-to be `S.WellTyped`: that is `sound`, open), and nothing about a run
+say: nothing about the checker (that a book the checker accepts is
+`S.WellTyped` is `sound`, below), and nothing about a run
 (that `S.step` takes only `Par`'s steps is `run`, below).
 
 ### `run`, proved 2026-12-07
@@ -358,7 +360,148 @@ kind Type only).
 
 What it does not say: that a `+` variable's value is data in a run. That
 needs the value to be typed at the binder's type, in a book the checker
-accepts (`sound`, open), and `progress` to say the run gets there.
+accepts (`sound`, below), and `progress` to say the run gets there.
+
+### `sound`, proved 2026-12-07
+
+Upstream's second claim (`Claim.sound`, without its half on live code,
+which the law does not ask): a book the checker accepts is well typed.
+Not built blind. The rules bendbis runs (`Check.bend`: values, closures,
+levels) are its own, and their soundness was not tried. Instead the
+checker has a kernel, as upstream's has, and the law is proved of the
+kernel:
+
+- **`Kernel.bend`** (730 lines) is upstream's kernel (`bend2/bendtt.lean`:
+  `wnf`, `run`, `fire`; `conv`, `qge`, `fits`; `infer`, `check`) on the
+  calculus's own terms, substitutions and spines, a def's place for its
+  name. A def cannot match on what it computed and both sides of a
+  `Bool.and` run, so each of its three defs is a machine: `ev` (weak head
+  normal forms), `cv` (conversion, the quantity order, fitting), `tc`
+  (the rules), an operation being a first call or the rest of one.
+- **`B.check`** now asks three things: the live parts affine, the rules
+  accept the book as it stands, and `Kn.book` (every body closed, every
+  def's type a type and its body of it, by the kernel). `sound` follows
+  from the third alone (`proof/Checked.bend`).
+
+The proof, in four modules (2,900 lines; upstream's part is about 400 of
+Lean), each printed by a script beside it because a match in a proof
+must name every form of a term:
+
+- `proof/KEq.bend`: the kernel's test that two terms are one text says
+  they are equal (`teq.ok`: a term is its parts put together by its
+  form, `re`), and the bodies of a book that tests closed are closed.
+- `proof/Wnf.bend` (upstream's `wnf_pars`): what an operation of the
+  machine answers, the term it is about computes to (`ev.ok`, by
+  induction on the steps it may take; the term an operation is about is
+  `src`). A def unfolds by `delta`, which asks a closed body: hence the
+  closed test. So a term converts with its weak head normal form
+  (`wnf.ok`).
+- `proof/KConv.bend` (upstream's `parts_conv`, `conv_sound`, `qge_sound`,
+  `fits_sound`): where an operation of `cv` answers True, what it claims
+  holds (`cv.ok`): two terms convert, a quantity is at least another
+  (the Spec's `Qge`, rule for rule), a type fits another. Two weak heads
+  whose parts convert, convert (`parts.ok`, with a context for each part
+  of each form); a `+` lambda converts with a plain one, as it steps to
+  it.
+- `proof/Sound.bend` (upstream's `chk` and `book_check`): what an
+  operation of `tc` answers holds (`tc.ok`): each rule is one of
+  `S.Typed`'s, with a type's weak head normal form for the type. A def
+  the kernel accepts is typed in any book whose bodies are closed
+  (`def.ty`, `def.tm`), and so a book it accepts is well typed
+  (`kernel`).
+
+Where the kernel is not upstream's:
+
+- **Fuel bounds depth, not work** (65,536): every call of itself is on
+  one unit less, since a def may call itself only on a smaller part of
+  an argument. Upstream hands back the fuel left. (With 4,000,000 the
+  kernel answered the same on every file below; but bendbis's own rules
+  bring a number in a type to its value, and gave up on that one where
+  a proof names the kernel's fuel.)
+- **A let** is checked with its variable as any variable of the value's
+  type, the type asked not naming it (`leta.ok`, by typing under a
+  substitution), and where that fails with the value put for the
+  variable (the Spec's own rule). Upstream keeps the value in the
+  context. A let whose body matches on its variable and also needs its
+  value is refused here.
+- **Three rules more**, each derivable in the Spec, that bendbis's
+  elaboration needs: a label's type is inferred (the set of it), a
+  pair's (the pair type of its fields' types) and a let's; and a tree on
+  a term that is no variable is checked at the function type from the
+  term's type.
+- **A tree on a variable**: the kernel draws the variable out of the
+  type asked, and tests that putting it back gives the type (`teq`),
+  where upstream proves it does (`pick_inst`).
+- **Two calls of one def that is a type** (a datatype, a function type)
+  are compared argument by argument first, with no unfolding. A datatype
+  here is a def with its constructors inside it, so one that names
+  itself would unfold for ever; upstream's keeps them in a def of their
+  own, which stays folded. A def that computes is not tried this way
+  (found by `tests/stats`: two calls of one def on other arguments, tried
+  first and then unfolded, cost twice at every level).
+- **No def is opaque**, and a closed `+` value is not brought to normal
+  form before it is bound (upstream's `val`: its copies then share the
+  work). So a proof by a long computation on `+` values can take the
+  kernel far longer than the rules.
+
+Mutants: ten more in `proof/mutants.sh`, the kernel made wrong
+(thirty-one, all refused: a lambda that fires drops its argument; two
+lambdas of two quantities taken for one text; calls compared with no
+look at their arguments' quantities; a meet on the left at least h where
+one side is; a set of labels fitting a smaller one; a lambda checked at
+a function type of any liveness; a label match's other cases checked at
+the whole set; `{==}` checked at any equation; every body taken for
+closed; a `+` let's value of any type), and four more in
+`proof/specmut.sh`, the typing rules made wrong (twenty-two, all
+refused; three of them by typing under a substitution, `TSub.bend`,
+before `Sound.bend` is reached).
+
+**The command**: `bendbis FILE --verdict` runs the rules and, where they
+accept, asks the kernel: every body of the book closed, and each def not
+taken on trust (below: the machine's operations and `@unsafe` defs)
+through the kernel's rules. So where it says ALL PROOFS CHECK, each of
+those defs is typed in the book (`def.ty`, `def.tm`). Measured
+(`test/verdict.sh`, each file under 60 s, 12 at once on olimpo):
+
+- Upstream's tests at the pinned commit (24 directories, 1,866 files):
+  the rules refuse 1,125. Of the other 741 the kernel accepts 738 and
+  refuses none (half of them in 0.34 s or less, rules and kernel
+  together; 95 in 100 under 0.42 s). On 2 it runs out of time
+  (`base/u32_native_model`, a model of U32's arithmetic proved by
+  computation, where the rules take 2 s; and
+  `check/conversion_shared_cells_three_way`, where they take 20); on 1
+  (`check/conversion_shared_cells_le`) the rules run out too. (One of
+  the 738, `compile/string_match_sparse`, took the rules alone more than
+  the 60 s that time, and 49 s with the kernel after.)
+- `test/cases`: the 24 files the rules accept, the kernel accepts.
+- bendbis's own proofs, `impl/proof/*.bend` with all they import, each
+  named from the root (`bendbis impl/proof/X.bend --verdict`): the rules
+  and then the kernel accept all 33, the proof of the kernel's own
+  soundness among them (`Sound.bend`, 15 s, of which the rules take 11;
+  upstream takes 1.6 s), and `impl/Kernel.bend` itself (0.7 s).
+  (Named from inside `impl/proof/`, five are refused by the rules: the
+  command takes `../proof/Tm.bend` and `Tm.bend` for two files. A slip
+  of its loader, not mended.)
+
+What it does not say:
+
+- **Nothing of the rules the command runs by default** (`Check.bend`):
+  without `--verdict` nothing proved stands behind ALL PROOFS CHECK.
+- **`B.check` accepts few real books.** It asks `S.affine` of every body
+  (which refuses most real programs: see below) and trusts nothing, and
+  every program has Base's 47 machine operations in its book, which no
+  rule types. The theorem that reaches a real program is the one of a
+  def (`def.ty`, `def.tm`), in a book whose bodies are closed: the defs
+  on trust are then assumptions.
+- **Only typing.** Upstream's `sound` also says the live code is affine
+  and its calls shrink; the law here does not, `affine` is a law of its
+  own, and that calls shrink is not a law (`Term.bend` tests it,
+  unproved). So no law yet says a checked def halts, or that no def has
+  the type with no label.
+- **The binary is upstream's work**: `Kernel.bend` runs compiled by the
+  pinned Bend, which is not proved; and the book it is given is what the
+  reader and the elaboration made of the text, which no law covers
+  beyond the notation laws.
 
 ### What the proofs do not say, and what is open
 
@@ -375,19 +518,21 @@ What these proofs do **not** say:
   branches: so `B.check` refuses the books of most real programs
   (`Nat.sub` already). The command therefore does not call `B.check`: it
   runs the same typing function (`C.book`) and `Term.bend`'s path-wise
-  affine check. To make `B.check` usable the elaboration must pass those
-  variables through the match instead; not done.
+  affine check, and with `--verdict` the kernel. To make `B.check`
+  usable the elaboration must pass those variables through the match
+  instead; not done.
+- `sound` is of the kernel, which the command runs only with
+  `--verdict`; see its section.
 - `lower_*`: `lower` only replaces the `import F64` line (no literals).
 
-Open (8), none found false:
+Open (7), none found false:
 
 - `progress`, `erased`: the calculus's theory. Both are stated of a book
-  `B.check` accepts, so they wait on `sound`. `progress` has its
-  canonical forms now (`empty`, `data`, `Canon.vform`); it also needs
-  that a walk on typed values is never stuck, which upstream gets from
-  its live check and bendbis must get from `S.affine`.
-- `sound`: not attempted. The checker is by evaluation with closures;
-  its soundness needs that evaluator related to `Par`.
+  `B.check` accepts, which is now known to be well typed (`sound`).
+  `progress` has its canonical forms (`empty`, `data`, `Canon.vform`);
+  it also needs that a walk on typed values is never stuck, which
+  upstream gets from its live check and bendbis must get from
+  `S.affine`.
 - `par_answers`, `par_sound`, `lanes.one` (needs span ≤ work, i.e.
   `par_answers` with a count), `fork`: not attempted. `fork`'s second half
   looks provable without its hypotheses (per round, a pair moves iff a
@@ -400,10 +545,11 @@ Open (8), none found false:
 - `test/run.sh`: 50 small programs, upstream and bendbis side by side:
   50 agree (24 same answer, 26 both refuse).
 - bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
-  `impl/Gpu.bend`, and `PROOF.bend` (it says 8 TODOs, as upstream does),
-  and each of the 28 modules of `impl/proof/` (ALL PROOFS CHECK, as
-  upstream says; `Preserved.bend`, `Canon.bend` and `Data.bend` take it
-  2.2 to 2.4 s each against upstream's 0.8 to 0.9).
+  `impl/Gpu.bend`, and `PROOF.bend` (it says 7 TODOs, as upstream does,
+  in 13 s), and each of the 33 modules of `impl/proof/` (ALL PROOFS
+  CHECK, as upstream says; `Preserved.bend`, `Canon.bend` and
+  `Data.bend` take it 2.2 to 2.4 s each against upstream's 0.8 to 0.9,
+  `Sound.bend` 11 s against 1.6).
 - **Found and mended 2026-12-06: two slips of the reader, on a type
   with a binder in brackets.** bendbis refused `proof/Conv.bend` and
   `proof/Equal.bend`, which upstream accepts (code 9: its typing
@@ -929,8 +1075,10 @@ answered as upstream answers now. No other file changed its class. The
 14 files that bendbis accepts and upstream refuses are the same 14: none
 of them is refused for a recursion.
 
-**Not done.** The rule is not proved to be upstream's, nor sound: `sound`
-is open, and the law is about `B.check`, which the command does not call.
+**Not done.** The rule is not proved to be upstream's, nor sound: no law
+says a def's calls of itself shrink (`sound`, proved 2026-12-07, is of
+typing only, and of `B.check`, which the command does not call).
 A literal past 256n is a call here (`U32.to_nat`), so it is neither the
-same nor smaller; upstream unfolds it one step at a time. The command has
-no `--verdict`: nothing rechecks what it accepts with upstream's kernel.
+same nor smaller; upstream unfolds it one step at a time. (Since
+2026-12-07 the command has a `--verdict`: the kernel of `Kernel.bend`,
+which rechecks typing and not this rule.)

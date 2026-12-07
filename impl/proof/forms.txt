@@ -1,0 +1,19 @@
+Var S.Var{i}
+Ref S.Ref{r}
+Ann S.Ann{y, z}
+Let S.Let{l, y, z}
+Typ S.Typ{y}
+Min S.Min{y, z}
+All S.All{l, y, z}
+Lam S.Lam{l, y}
+Ap S.Ap{l, y, z}
+Sig S.Sig{l, y, z}
+Tup S.Tup{l, y, z}
+Prj S.Prj{y}
+Enu S.Enu{ks}
+Lab S.Lab{l}
+Mat S.Mat{l, y, z}
+Efq S.Efq{}
+Eql S.Eql{y, z, o}
+Rfl S.Rfl{}
+Rwt S.Rwt{y, z, o}
