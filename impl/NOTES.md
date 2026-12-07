@@ -144,8 +144,8 @@ Open (14), none found false:
 
 ## Tested, not proved
 
-- `test/run.sh`: 24 small programs, upstream and bendbis side by side:
-  24 agree (13 same answer, 11 both refuse).
+- `test/run.sh`: 45 small programs, upstream and bendbis side by side:
+  45 agree (19 same answer, 26 both refuse).
 - bendbis checks `Spec.bend`, `impl/Bend.bend` with all it imports,
   `impl/Gpu.bend`, and `PROOF.bend` (it says 14 TODOs, as upstream does).
 - **Against the calculus itself** (`test/calc.sh`, `test/model.sh`):
@@ -613,3 +613,47 @@ library to put there (`adj.sh`: `G-lib`, `idem-lib` in `d.x/2e`). F64 has
 no arithmetic and no literal here (`1.5d` is refused), though `README.md`
 describes both; `README.md`'s list of the command's forms does not have
 `--lib` and `lib` (it is the human's file).
+
+## The shrink rule is upstream's (2026-12-06, not built blind)
+
+**What was wrong.** `bendbis` accepted a proof of `Empty`
+(`test/cases/no_sh1.bend`): `bad(n) -> Empty` calls `bad(0n)` in its own
+`0n` case, and a law `Empty` is proved by `bad(0n)`. Upstream refuses it
+(`a call smaller than bad(0n)`). The cause was in `Term.bend`: what a
+term is to the def's parameters was a number (a part of parameter j, d
+matches deep; or "a constant"), and a call on a constant was taken to
+shrink whatever parameter it stood for. So was a call on any closed
+constructor term, under a match or not, and a constructor on a constant
+and a part counted as the parameter unchanged. Seven of the thirty small
+programs written to find the rule's edge were accepted and are refused by
+upstream; three were refused and are accepted by upstream.
+
+**What it is now.** Upstream's rule, as `bend.ts` has it at 0e2f38f7
+(`infer-ref`, `term_descend`): the def's own equation is kept while its
+tree is walked, a pattern for each parameter; a match on a parameter or a
+field puts the constructor matched, on new variables, where the variable
+was. A call of the def by itself is read left to right against the
+patterns: each argument the same until one is smaller. Smaller is the
+same constructor on fields each the same or smaller, or no greater than
+one of the pattern's fields. An erased column is passed over, and a
+let's binder is its value. A match's arms and a pair's match that are
+not on variables are now walked too (they were passed over, so a call
+inside one was not looked at); what they bind is nothing known.
+
+**Tested, not proved.** The thirty programs (bendbis-site,
+`judge/2026-12-06-shrink/`): bendbis and upstream give
+the same first line on all thirty (twenty before). Thirteen of them are
+now cases (`test/cases/no_sh1` to `no_sh8`, `ok_sh1` to `ok_sh5`):
+`test/run.sh`, 45 of 45 agree. Upstream's 567 tests (`tests/check`,
+`run`, `halt`, `proof`, each under 20 s and 4 GB, this build and the one
+before it at once on olimpo): 339 agree, where 337 did; the two more are
+`run/list_string_lookups` and `run/string_algorithms`, refused before and
+answered as upstream answers now. No other file changed its class. The
+14 files that bendbis accepts and upstream refuses are the same 14: none
+of them is refused for a recursion.
+
+**Not done.** The rule is not proved to be upstream's, nor sound: `sound`
+is open, and the law is about `B.check`, which the command does not call.
+A literal past 256n is a call here (`U32.to_nat`), so it is neither the
+same nor smaller; upstream unfolds it one step at a time. The command has
+no `--verdict`: nothing rechecks what it accepts with upstream's kernel.
