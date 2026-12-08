@@ -10,6 +10,7 @@ import ./Check.bend as K
 import ./Valid.bend as V
 import ./Io.bend as Io
 import ./Comp.bend as Cp
+import ./Wnf.bend as W
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -31,10 +32,10 @@ def base.prep.got(r: V.Br, bk: L.Bk) -> Pb:
     case V.BrErr{e, fs}:
       PbErr{"bendbis: Base did not check:\n" ++ V.ek.show(fs, e)}
 
-def base.prep(r: Ld.LR, +bp: String) -> Pb:
+def base.prep(r: Ld.LR, +bp: String, el: W.El) -> Pb:
   match r:
     case Ld.LOk{+ld}:
-      base.prep.got(V.base.check(Ld.ld.files(ld), bp), Ld.ld.bk(ld))
+      base.prep.got(V.base.check(Ld.ld.files(ld), bp, el), Ld.ld.bk(ld))
     case Ld.LErr{e}:
       PbErr{"bendbis: Base did not parse:\n" ++ E.Err.show(e)}
 
@@ -45,12 +46,20 @@ type Act is Data:
   ActRun{}
   ActC{out: String}
 
+# the checker's elaboration: kept only where the C emitter reads it
+def act.el(act: Act) -> W.El:
+  match act:
+    case ActC{out}:
+      W.el.nil()
+    case _:
+      W.el.off()
+
 def mode.ld(act: Act, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> IO(V.Rn):
   match act:
     case ActRun{}:
-      IO.pure(V.Rn, V.run.ld(ld, bp, bc))
+      IO.pure(V.Rn, V.run.ld(ld, bp, bc, W.el.off()))
     case ActChk{}:
-      IO.pure(V.Rn, V.RnOut{V.check.ld(ld, bp, bc)})
+      IO.pure(V.Rn, V.RnOut{V.check.ld(ld, bp, bc, W.el.off())})
     case ActC{out}:
       Cp.emit.io(ld, bp, bc, out)
 
@@ -168,12 +177,12 @@ def is.need(r: Ld.LR) -> Bool:
     case _:
       False{}
 
-def check.main.r(z: Bool, act: Act, r: Ld.LR, +f: String, +real: String, +bp: String, +lib: String) -> IO(Unit):
+def check.main.r(z: Bool, +act: Act, r: Ld.LR, +f: String, +real: String, +bp: String, +lib: String) -> IO(Unit):
   match z:
     case True{}:
       do IO<Unit>:
         br : Ld.LR <- Ld.base.load(bp, lib)
-        check.main.at(base.prep(br, bp), act, f, real, bp, lib)
+        check.main.at(base.prep(br, bp, act.el(act)), act, f, real, bp, lib)
     case False{}:
       do IO<Unit>:
         o : V.Rn <- check.got(r, act, real, bp, V.bc.nil())
@@ -295,7 +304,7 @@ def gate.run(fs: List<String>, +cwd: String, +bp: String, +lib: String, +up: Str
   do IO<Unit>:
     +t0 : Nat <- IO.now()
     br : Ld.LR <- Ld.base.load(bp, lib)
-    +p : Pb = base.prep(br, bp)
+    +p : Pb = base.prep(br, bp, W.el.off())
     +t1 : Nat <- IO.now()
     IO.print("base\t" ++ U32.show(U32.from_nat(Nat.sub(t1, t0))))
     gate.at(p, fs, cwd, bp, lib, up, out)

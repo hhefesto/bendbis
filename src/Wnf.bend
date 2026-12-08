@@ -48,9 +48,13 @@ type Td is Data:
 type Car is Data:
   Car{i: U32, h: H.H}
 
-# the carriers made so far: the next number, and the def's (newest first)
+# the carriers made so far: the next number, and the def's (newest first);
+# or none made (ElOff): a check whose elaborated body nothing reads
+# (--check-only and runs; only the C emitter reads Dn's e and cs), each
+# node left as it was built, with no Ann and no carrier
 type El is Data:
   El{n: U32, cs: List<&2, Car>}
+  ElOff{}
 
 # a checked def: the names its elaborated body refers to, that body, and its
 # carriers
@@ -62,6 +66,17 @@ def CAR() -> U32:
 
 def el.nil() -> El:
   El{0, Nil{}}
+
+def el.off() -> El:
+  ElOff{}
+
+# a fresh El of e's kind
+def el.fresh(e: El) -> El:
+  match e:
+    case El{n, cs}:
+      El{0, Nil{}}
+    case ElOff{}:
+      ElOff{}
 
 def td.get(m: Map<&2, Td>, +k: String) -> Td:
   C.mp.get(Td, TdNo{}, m, k)

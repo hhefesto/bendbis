@@ -310,7 +310,7 @@ def emit.ld(+ld: Ld.Ld, +base: String, +bc: V.Bc, +out: String, ef: Map<&2, Cb.E
   +frs = List.reverse(&2, Ld.Fr, Ld.ld.files(ld))
   +bb = V.bb.frs(frs, base, V.bb.over(V.frs.has.base(frs), bc))
   +evs = V.bb.evs(bb)
-  emit.valid(V.book.valid.seq(evs, V.bb.tl(bb), bc, V.ks.of(V.bb.th(bb), V.bb.ct(bb), V.bb.fs(bb))), V.ld.hols(ld), V.bb.fs(bb), out, ef, Ld.ld.bk(ld), Ld.ld.fid(ld), bc, frs)
+  emit.valid(V.book.valid.seq(evs, V.bb.tl(bb), bc, V.ks.of(V.bb.th(bb), V.bb.ct(bb), V.bb.fs(bb), W.el.nil())), V.ld.hols(ld), V.bb.fs(bb), out, ef, Ld.ld.bk(ld), Ld.ld.fid(ld), bc, frs)
 
 # Effect sources
 # --------------

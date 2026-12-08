@@ -1995,6 +1995,8 @@ def ks.ann(x: C.Tm, +ty: H.H, st: Ks) -> Ka:
   match st:
     case Ks{tl, ct, tp, rs, g, fs, hols, W.El{+n, cs}}:
       Ka{C.TAnn{x, car.var(n), C.NoSp{}}, Ks{tl, ct, tp, rs.of(ty, rs), g, fs, hols, W.El{(n + 1 : U32), W.Car{n, ty} <> cs}}}
+    case Ks{tl, ct, tp, rs, g, fs, hols, W.ElOff{}}:
+      Ka{x, Ks{tl, ct, tp, rs.of(ty, rs), g, fs, hols, W.ElOff{}}}
 
 # a Check's answer, its node annotated
 def ka.u(us: Us, es: Es, a: Ka) -> KR<KV>:
@@ -2061,6 +2063,8 @@ def el.swap(cs: List<&2, W.Car>, st: Ks) -> KR<List<&2, W.Car>>:
   match st:
     case Ks{tl, ct, tp, rs, g, fs, hols, W.El{n, c0}}:
       KOk{c0, Ks{tl, ct, tp, rs, g, fs, hols, W.El{n, cs}}}
+    case Ks{tl, ct, tp, rs, g, fs, hols, W.ElOff{}}:
+      KOk{Nil{}, Ks{tl, ct, tp, rs, g, fs, hols, W.ElOff{}}}
 
 def K.el_swap(cs: List<&2, W.Car>) -> K(List<&2, W.Car>):
   st => el.swap(cs, st)

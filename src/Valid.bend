@@ -510,17 +510,17 @@ def pj.set(fin: Bool, +k: String, t: W.Td, sl: Map<&2, W.Td>) -> Map<&2, W.Td>:
 
 # each event and the state it is tried on: sl and sp, the book and the
 # instances so far (n0 of them)
-def pj.go(evs: List<&2, Ev>, +i: U32, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc, +ct: Map<&2, W.Cr>, +fs: List<&2, K.Fi>, +sl: Map<&2, W.Td>, +sp: Map<&2, Map<&2, String>>, +n0: U32) -> List<&2, Pj>:
+def pj.go(evs: List<&2, Ev>, +i: U32, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc, +ct: Map<&2, W.Cr>, +fs: List<&2, K.Fi>, +sl: Map<&2, W.Td>, +sp: Map<&2, Map<&2, String>>, +n0: U32, +el: W.El) -> List<&2, Pj>:
   match evs:
     case Nil{}:
       Nil{}
     case Con{EvBase{}, t}:
       +sp2 = tp.into(bc.tp(bc), sp)
-      PjBase{} <> pj.go(t, (i + 1 : U32), last, tl, bc, ct, fs, tl.into(bc.fin(bc), sl), sp2, tp.count(sp2, 0))
+      PjBase{} <> pj.go(t, (i + 1 : U32), last, tl, bc, ct, fs, tl.into(bc.fin(bc), sl), sp2, tp.count(sp2, 0), el)
     case Con{EvK{+k}, t}:
       +fin = U32.is_eq(last.of(last, k), i)
       +td = W.td.get(tl, k)
-      PjK{k, fin, td, n0, sp, K.Ks{sl, ct, sp, Map.new(&2, Bool), 0, fs, 0, W.el.nil()}} <> pj.go(t, (i + 1 : U32), last, tl, bc, ct, fs, pj.set(fin, k, td, sl), sp, n0)
+      PjK{k, fin, td, n0, sp, K.Ks{sl, ct, sp, Map.new(&2, Bool), 0, fs, 0, el}} <> pj.go(t, (i + 1 : U32), last, tl, bc, ct, fs, pj.set(fin, k, td, sl), sp, n0, el)
 
 def pn.put(z: Bool, key: String, o: String, acc: List<&2, Pn>) -> List<&2, Pn>:
   match z:
@@ -772,7 +772,7 @@ def bv.par(+evs: List<&2, Ev>, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc,
   match st:
     case K.Ks{+tl0, +ct, +tp0, +rs, +g, +fs, +hols, +el}:
       +tpm = Map.set(&2, Map<&2, String>, tp0, "~", tp.mark())
-      +js = pj.go(evs, 0, last, tl, bc, ct, fs, tl0, tpm, tp.count(tpm, 0))
+      +js = pj.go(evs, 0, last, tl, bc, ct, fs, tl0, tpm, tp.count(tpm, 0), W.el.fresh(el))
       +qs = qt.list(pt.run(pt.up(64n, pt.ones(js))), Nil{})
       bv.par.or(bv.par.go(evs, qs, 0, last, tl, bc)(K.Ks{tl0, ct, tpm, rs, g, fs, hols, el}), evs, tl, bc, K.Ks{tl0, ct, tp0, rs, g, fs, hols, el})
 
@@ -782,8 +782,8 @@ def book.valid(+evs: List<&2, Ev>, tl: Map<&2, W.Td>, bc: Bc) -> K.K(Unit):
 def bc.nil() -> Bc:
   Bc{Map.new(&2, W.Td), Map.new(&2, W.Cr), Map.new(&2, W.Td), Map.new(&2, Map<&2, String>), Nil{}, Nil{}}
 
-def ks.of(tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, fs: List<&2, K.Fi>) -> K.Ks:
-  K.Ks{tl, ct, Map.new(&2, Map<&2, String>), Map.new(&2, Bool), 0, fs, 0, W.el.nil()}
+def ks.of(tl: Map<&2, W.Td>, ct: Map<&2, W.Cr>, fs: List<&2, K.Fi>, el: W.El) -> K.Ks:
+  K.Ks{tl, ct, Map.new(&2, Map<&2, String>), Map.new(&2, Bool), 0, fs, 0, el}
 
 # what Base's check answers: Base checked, or its error
 type Br is Data:
@@ -798,9 +798,9 @@ def base.got(r: K.KR<Unit>, +bb: Bb, bf: List<&2, Ld.Fr>) -> Br:
       BrErr{e, bb.fs(bb)}
 
 # Base's book, checked once
-def base.check(+frs: List<&2, Ld.Fr>, +base: String) -> Br:
+def base.check(+frs: List<&2, Ld.Fr>, +base: String, el: W.El) -> Br:
   +bb = bb.frs(List.reverse(&2, Ld.Fr, frs), base, bb.nil())
-  base.got(book.valid.seq(bb.evs(bb), bb.tl(bb), bc.nil(), ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb))), bb, frs)
+  base.got(book.valid.seq(bb.evs(bb), bb.tl(bb), bc.nil(), ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb), el)), bb, frs)
 
 # book_promises
 # -------------
@@ -1201,11 +1201,11 @@ def ld.hols(ld: Ld.Ld) -> U32:
   L.bk.hols(Ld.ld.bk(ld))
 
 # book_read and cli_verdict on an entry the loader read
-def check.ld(+ld: Ld.Ld, +base: String, +bc: Bc) -> Out:
+def check.ld(+ld: Ld.Ld, +base: String, +bc: Bc, el: W.El) -> Out:
   +frs = List.reverse(&2, Ld.Fr, Ld.ld.files(ld))
   +bb = bb.frs(frs, base, bb.over(frs.has.base(frs), bc))
   +evs = bb.evs(bb)
-  out.valid(book.valid(evs, bb.tl(bb), bc, ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb))), ld.hols(ld), evs, bb.fs(bb))
+  out.valid(book.valid(evs, bb.tl(bb), bc, ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb), el)), ld.hols(ld), evs, bb.fs(bb))
 
 # Run
 # ---
@@ -1286,8 +1286,8 @@ def run.valid(r: K.KR<Unit>, +hols: U32, evs: List<&2, Ev>, +fs: List<&2, K.Fi>)
       run.ok(U32.is_gt(n, 0), n, tl, evs)
 
 # book_read and book_run on an entry the loader read
-def run.ld(+ld: Ld.Ld, +base: String, +bc: Bc) -> Rn:
+def run.ld(+ld: Ld.Ld, +base: String, +bc: Bc, el: W.El) -> Rn:
   +frs = List.reverse(&2, Ld.Fr, Ld.ld.files(ld))
   +bb = bb.frs(frs, base, bb.over(frs.has.base(frs), bc))
   +evs = bb.evs(bb)
-  run.valid(book.valid(evs, bb.tl(bb), bc, ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb))), ld.hols(ld), evs, bb.fs(bb))
+  run.valid(book.valid(evs, bb.tl(bb), bc, ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb), el)), ld.hols(ld), evs, bb.fs(bb))
