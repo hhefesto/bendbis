@@ -59,7 +59,7 @@ def mode.ld(act: Act, +ld: Ld.Ld, +bp: String, +bc: V.Bc) -> IO(V.Rn):
     case ActRun{}:
       IO.pure(V.Rn, V.run.ld(ld, bp, bc, W.el.off()))
     case ActChk{}:
-      IO.pure(V.Rn, V.RnOut{V.check.ld(ld, bp, bc, W.el.off())})
+      IO.pure(V.Rn, V.check.ld(ld, bp, bc, W.el.off()))
     case ActC{out}:
       Cp.emit.io(ld, bp, bc, out)
 
@@ -102,6 +102,8 @@ def rn.out(r: V.Rn) -> V.Out:
       V.Out{"bendbis: a check gave a run\n", True{}, 2}
     case V.RnFile{p, t}:
       V.Out{"bendbis: a check gave a file\n", True{}, 2}
+    case V.RnKeep{o, k}:
+      o
 
 # `bend f --check-only`, f at real
 def check.entry(+f: String, +real: String, +bp: String, base: L.Bk, +lib: String, +bc: V.Bc) -> IO(V.Out):
@@ -149,11 +151,23 @@ def file.put(r: Result<&1, &1, U32 & String, File>, +p: String, t: String) -> IO
     case Done{f}:
       IO.bind(File & Result<&1, &1, U32 & String, Unit>, Unit, File.write(f, t), file.put.fin)
 
+# what a check read and left, held by a computation that waits past the
+# process's exit (it never frees them)
+def keep.end(k: V.Kp) -> IO(Unit):
+  IO.pure(Unit, Unit{})
+
+def keep.hold(k: V.Kp) -> IO(Unit):
+  IO.bind(Unit, Unit, IO.sleep(4294967295), u => keep.end(k))
+
 # a run's answer: its text and exit code, or an IO program to run
 def rn.say(r: V.Rn) -> IO(Unit):
   match r:
     case V.RnOut{o}:
       out.say(o)
+    case V.RnKeep{o, k}:
+      do IO<Unit>:
+        IO.spawn(Unit, keep.hold(k))
+        out.say(o)
     case V.RnIo{w, m}:
       do IO<Unit>:
         +rc : U32 <- Io.run(w, m)

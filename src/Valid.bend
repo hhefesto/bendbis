@@ -1283,6 +1283,18 @@ def out.valid(r: K.KR<Unit>, +hols: U32, evs: List<&2, Ev>, +fs: List<&2, K.Fi>)
       +n = (hols + h : U32)
       Bool.pick(Out, U32.is_gt(n, 0), out.fail(todo.msg(n)), out.verdict(verdict(tl, evs)))
 
+# out.valid's answer, and the state the check left (None after an error)
+type Ck is Data:
+  Ck{o: Out, st: Maybe<&2, K.Ks>}
+
+def ck.valid(r: K.KR<Unit>, +hols: U32, +evs: List<&2, Ev>, +fs: List<&2, K.Fi>) -> Ck:
+  match r:
+    case K.KErr{e}:
+      Ck{out.fail(ek.show(fs, e)), None{}}
+    case K.KOk{v, K.Ks{+tl, ct, tp, rs, g, f2, +h, el}}:
+      +n = (hols + h : U32)
+      Ck{Bool.pick(Out, U32.is_gt(n, 0), out.fail(todo.msg(n)), out.verdict(verdict(tl, evs))), Some{K.Ks{tl, ct, tp, rs, g, f2, h, el}}}
+
 def has.base(evs: List<&2, Ev>) -> Bool:
   match evs:
     case Nil{}:
@@ -1331,24 +1343,39 @@ def frs.has.base(frs: List<&2, Ld.Fr>) -> Bool:
 def ld.hols(ld: Ld.Ld) -> U32:
   L.bk.hols(Ld.ld.bk(ld))
 
-# book_read and cli_verdict on an entry the loader read
-def check.ld(+ld: Ld.Ld, +base: String, +bc: Bc, el: W.El) -> Out:
-  +frs = List.reverse(&2, Ld.Fr, Ld.ld.files(ld))
-  +bb = bb.frs(frs, base, bb.over(frs.has.base(frs), bc))
-  +evs = bb.evs(bb)
-  out.valid(book.valid(evs, bb.tl(bb), bc, ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb), el)), ld.hols(ld), evs, bb.fs(bb))
-
-# Run
-# ---
+# What a check read and left: the loader's files, the book, Base's check,
+# the state at its end and the events. A check answers with them (RnKeep)
+# and the process exits holding them (Gate2's rn.say): freed cell by cell
+# they cost about a tenth of the run, with nothing to come after them.
+type Kp is Data:
+  Kp{ld: Ld.Ld, bb: Bb, bc: Bc, st: Maybe<&2, K.Ks>, evs: List<&2, Ev>}
 
 # `bend FILE` on a checked book (main.ts's book_run): with no main (no
 # def, or a law with neither a body nor foreign code) it gives the verdict
 # --check-only gives; an IO main runs (Io.bend); any other main's value is
-# printed in strong normal form, as term_show prints it, then a newline
+# printed in strong normal form, as term_show prints it, then a newline.
+# A check's answer: RnOut, or RnKeep with what it read and left
 type Rn is Data:
   RnOut{o: Out}
   RnIo{w: W.W, m: H.H}
   RnFile{path: String, text: String}
+  RnKeep{o: Out, k: Kp}
+
+def ck.rn(c: Ck, ld: Ld.Ld, bb: Bb, bc: Bc, evs: List<&2, Ev>) -> Rn:
+  match c:
+    case Ck{o, st}:
+      RnKeep{o, Kp{ld, bb, bc, st, evs}}
+
+# book_read and cli_verdict on an entry the loader read: the answer, with
+# what the check read and left (RnKeep)
+def check.ld(+ld: Ld.Ld, +base: String, +bc: Bc, el: W.El) -> Rn:
+  +frs = List.reverse(&2, Ld.Fr, Ld.ld.files(ld))
+  +bb = bb.frs(frs, base, bb.over(frs.has.base(frs), bc))
+  +evs = bb.evs(bb)
+  ck.rn(ck.valid(book.valid(evs, bb.tl(bb), bc, ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb), el)), ld.hols(ld), evs, bb.fs(bb)), ld, bb, bc, evs)
+
+# Run
+# ---
 
 # IO(A), exactly one argument: comp.ts's io_base takes the head's args
 def io.one(t: H.H) -> Bool:
