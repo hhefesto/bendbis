@@ -1095,9 +1095,9 @@ def td.v_opt(t: W.Td) -> Maybe<&2, H.H>:
 
 def es.tag1.st(st: Cb.St, e: Es, t: H.H) -> HEs:
   match st:
-    case Cb.St{pn, tg, lid, os, fs, ls, nd}:
+    case Cb.St{pn, tg, lid, os, fs, ls, nd, um}:
       +r = Cb.rt.one(t, tg)
-      HEs{Cb.hs.head(Cb.hs.hs(r)), True{}, es.st.set(e, Cb.St{pn, Cb.hs.n(r), lid, os, fs, ls, nd})}
+      HEs{Cb.hs.head(Cb.hs.hs(r)), True{}, es.st.set(e, Cb.St{pn, Cb.hs.n(r), lid, os, fs, ls, nd, um})}
 
 def es.tag1(+e: Es, t: H.H) -> HEs:
   es.tag1.st(es.st(e), e, t)
@@ -1393,6 +1393,9 @@ type Aj is Data:
   AjLetVs{vs: List<&2, H.H>, ps: List<&2, H.H>, on: List<&2, Bool>, body: H.H, top: Bool, T: Maybe<&2, H.H>}
   AjLet1{p: H.H, vr: List<&2, H.H>, pr: List<&2, H.H>, or: List<&2, Bool>, body: H.H, top: Bool, T: Maybe<&2, H.H>}
   AjLamAnn{B: H.H}
+  # the value on top replaced its node (comp.ts's go gave a new object: a
+  # Let's or a Rwt's body), so it is a change even when it is unchanged
+  AjChg{}
 
 def av.top(vs: List<&2, Av>) -> Av:
   match vs:
@@ -1439,7 +1442,7 @@ def anf.go(+fuel: Nat, js: List<&2, Aj>, +vs: List<&2, Av>, +bs: List<&2, Bind1>
     case 1n+f Con{AjNode{False{}, H.HAnn{+x, +aT, +sp}, top, T}, r}:
       anf.go(f, AjGo{x, top, Some{aT}} <> AjAnn{H.HAnn{x, aT, sp}, aT, sp} <> r, vs, bs, e)
     case 1n+f Con{AjNode{False{}, H.HRwt{eq, pr, body, sp}, top, T}, r}:
-      anf.go(f, AjGo{body, top, T} <> r, vs, bs, e)
+      anf.go(f, AjGo{body, top, T} <> AjChg{} <> r, vs, bs, e)
     case 1n+f Con{AjNode{False{}, H.HCtr{+k, +xs, +sp}, top, T}, r}:
       +mask = ctr.live.mask(es.bk(e), k, xs)
       anf.go(f, AjCtr{H.HCtr{k, xs, sp}, k, sp, xs, mask, Nil{}, False{}} <> r, vs, bs, e)
@@ -1455,7 +1458,7 @@ def anf.go(+fuel: Nat, js: List<&2, Aj>, +vs: List<&2, Av>, +bs: List<&2, Bind1>
       +lt : H.H = H.HLet{lbs, lcl, lsp}
       +ll = es.let.live(e, lt)
       +op = lles.op(ll)
-      anf.go(f, AjLetVs{Cb.hb.vals(lbs), Cb.op.ps(op), lles.on(ll), Cb.op.b(op), top, T} <> r, vs, bs, lles.es(ll))
+      anf.go(f, AjLetVs{Cb.hb.vals(lbs), Cb.op.ps(op), lles.on(ll), Cb.op.b(op), top, T} <> AjChg{} <> r, vs, bs, lles.es(ll))
     case 1n+f Con{AjNode{False{}, H.HLam{lk, li, lcl, lsp, lq}, top, None{}}, r}:
       anf.go(f, r, Av{H.HLam{lk, li, lcl, lsp, lq}, False{}} <> vs, bs, e)
     case 1n+f Con{AjNode{False{}, H.HLam{lk, li, +lcl, lsp, lq}, top, Some{ty}}, r}:
@@ -1477,6 +1480,12 @@ def anf.go(+fuel: Nat, js: List<&2, Aj>, +vs: List<&2, Av>, +bs: List<&2, Bind1>
           anf.go(f, r, Av{orig, False{}} <> vr, bs, e)
         case Con{Av{x, True{}}, vr}:
           anf.go(f, r, Av{H.HAnn{x, aT, sp}, True{}} <> vr, bs, e)
+        case Nil{}:
+          anf.go(f, r, vs, bs, e)
+    case 1n+f Con{AjChg{}, r}:
+      match vs:
+        case Con{Av{x, ch}, vr}:
+          anf.go(f, r, Av{x, True{}} <> vr, bs, e)
         case Nil{}:
           anf.go(f, r, vs, bs, e)
     case 1n+f Con{AjLamAnn{B}, r}:

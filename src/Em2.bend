@@ -579,7 +579,10 @@ def unf.fin.bad(bad: Bool, b: H.H, ls: List<&2, Maybe<&2, Ul>>, +ms: E.EmSt) -> 
     case True{}:
       FoM{FoNull{}, ms}
     case False{}:
-      +wr = ul.wrap(List.reverse(&2, Maybe<&2, Ul>, ls), b, ms)
+      # the unfolded body is new objects in comp.ts, each binder opened
+      # once (term_open's memo): its untagged binders get their tags here
+      +tr = Ca.es.tag1(E.emst.es(ms), b)
+      +wr = ul.wrap(List.reverse(&2, Maybe<&2, Ul>, ls), Ca.hes.h(tr), E.emst.set.es(ms, Ca.hes.es(tr)))
       FoM{FoNew{hm.h(wr)}, hm.ms(wr)}
 
 def unf.fin(u: Uw, +ls: List<&2, Maybe<&2, Ul>>, +ms: E.EmSt) -> FoM:
@@ -622,6 +625,10 @@ def fd.conv(r: Fo, t: H.H) -> Fo:
       fd.ann(Cb.ty.ann(t), h)
     case r2:
       r2
+
+# the memo by a term's key, none for a key that names no one term
+def fold.get(+ms: E.EmSt, +key: String) -> Maybe<&2, E.Fld>:
+  Bool.pick(Maybe<&2, E.Fld>, Cb.same.key.bad(key), None{}, E.emst.fold.get(ms, key))
 
 def fd.memo(set: Bool, +key: String, +r: Fo, +ms: E.EmSt) -> E.EmSt:
   match set:
@@ -766,10 +773,10 @@ def fd.step(j: FdJ, js: List<&2, FdJ>, +vs: List<&2, FdV>, +ms: E.EmSt) -> FdS:
     case FdGo{+t}:
       +s = Cb.cf.strip(t)
       +key = fold.key(s)
-      fd.hit(E.emst.fold.get(ms, key), t, s, key, js, vs, ms)
+      fd.hit(fold.get(ms, key), t, s, key, js, vs, ms)
     case FdMemo{+t, +key, set}:
       +r = fdv.o(vs)
-      +ms1 = fd.memo(set, key, r, ms)
+      +ms1 = fd.memo(Bool.and(set, Bool.not(Cb.same.key.bad(key))), key, r, ms)
       +ms2 = fd.del(Bool.and(fo.is.null(r), E.emst.fuel.neg(ms1)), key, ms1)
       FdS{js, FvO{fd.conv(r, t)} <> fdv.tail(vs), ms2}
     case FdUnf{+sp}:

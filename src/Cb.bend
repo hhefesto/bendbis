@@ -660,7 +660,7 @@ def fn.h(+f: Fn) -> H.H:
 # next binder tag, each tagged binder's opening (FL.opens) and fun_of's
 # answers (FL.funs)
 type St is Data:
-  St{pn: U32, tg: U32, lid: U32, os: Map<&2, Op>, fs: Map<&2, Fn>, ls: Map<&2, Lay>, nd: Map<&2, Lay>}
+  St{pn: U32, tg: U32, lid: U32, os: Map<&2, Op>, fs: Map<&2, Fn>, ls: Map<&2, Lay>, nd: Map<&2, Lay>, um: Map<&2, Map<&2, U32>>}
 
 # A binder's identity: comp.ts keys FL.opens by the JS object; here each
 # Lam (its i, which term_lower never reads) and Let (its first binding's
@@ -670,7 +670,7 @@ def TAG() -> U32:
   2147483648
 
 def fl.st0() -> St:
-  St{1, TAG(), 4, Map.new(&2, Op), Map.new(&2, Fn), Map.new(&2, Lay), Map.new(&2, Lay)}
+  St{1, TAG(), 4, Map.new(&2, Op), Map.new(&2, Fn), Map.new(&2, Lay), Map.new(&2, Lay), Map.new(&2, Map<&2, U32>)}
 
 # Tags
 # ----
@@ -848,23 +848,23 @@ def let.probes(bs: List<&2, H.HB>, +n: U32) -> List<&2, H.H>:
 
 def op.store(z: Bool, +key: String, +o: Op, st: St) -> OpS:
   match z st:
-    case True{} St{pn, tg, lid, os, fs, ls, nd}:
-      OpS{o, St{pn, tg, lid, Map.set(&2, Op, os, key, o), fs, ls, nd}}
+    case True{} St{pn, tg, lid, os, fs, ls, nd, um}:
+      OpS{o, St{pn, tg, lid, Map.set(&2, Op, os, key, o), fs, ls, nd, um}}
     case False{} st:
       OpS{o, st}
 
-def op.fin(+ps: List<&2, H.H>, +key: String, z: Bool, +r: Hs, +pn: U32, +lid: U32, os: Map<&2, Op>, fs: Map<&2, Fn>, ls: Map<&2, Lay>, nd: Map<&2, Lay>) -> OpS:
-  op.store(z, key, Op{ps, hs.head(hs.hs(r))}, St{pn, hs.n(r), lid, os, fs, ls, nd})
+def op.fin(+ps: List<&2, H.H>, +key: String, z: Bool, +r: Hs, +pn: U32, +lid: U32, os: Map<&2, Op>, fs: Map<&2, Fn>, ls: Map<&2, Lay>, nd: Map<&2, Lay>, um: Map<&2, Map<&2, U32>>) -> OpS:
+  op.store(z, key, Op{ps, hs.head(hs.hs(r))}, St{pn, hs.n(r), lid, os, fs, ls, nd, um})
 
 # a binder's first opening: fresh probes, the body read on them, tagged
 def op.new(+bk: Bk, t: H.H, st: St) -> OpS:
   match t st:
-    case H.HLam{+k, +i, cl, s, q} St{+pn, +tg, +lid, os, fs, ls, nd}:
+    case H.HLam{+k, +i, cl, s, q} St{+pn, +tg, +lid, os, fs, ls, nd, um}:
       +p = probe.of(k, pn)
-      op.fin([p], U32.show(i), U32.is_ge(i, TAG()), rt.one(W.apc(bk.real(bk), cl, p), tg), (pn + 1 : U32), lid, os, fs, ls, nd)
-    case H.HLet{+bs, cl, s} St{+pn, +tg, +lid, os, fs, ls, nd}:
+      op.fin([p], U32.show(i), U32.is_ge(i, TAG()), rt.one(W.apc(bk.real(bk), cl, p), tg), (pn + 1 : U32), lid, os, fs, ls, nd, um)
+    case H.HLet{+bs, cl, s} St{+pn, +tg, +lid, os, fs, ls, nd, um}:
       +ps = let.probes(bs, pn)
-      op.fin(ps, U32.show(hb.tag(bs)), U32.is_ge(hb.tag(bs), TAG()), rt.one(W.apL(cl, ps), tg), (pn + U32.from_nat(List.length(&2, H.H, ps)) : U32), lid, os, fs, ls, nd)
+      op.fin(ps, U32.show(hb.tag(bs)), U32.is_ge(hb.tag(bs), TAG()), rt.one(W.apL(cl, ps), tg), (pn + U32.from_nat(List.length(&2, H.H, ps)) : U32), lid, os, fs, ls, nd, um)
     case t st:
       OpS{Op{Nil{}, t}, st}
 
@@ -878,8 +878,8 @@ def op.hit(+bk: Bk, t: H.H, m: Maybe<&2, Op>, st: St) -> OpS:
 # term_open: a Lam's or a Let's probes and body, opened once per binder
 def term.open(+bk: Bk, +t: H.H, st: St) -> OpS:
   match st:
-    case St{pn, tg, lid, +os, fs, ls, nd}:
-      op.hit(bk, t, C.mp.find(Op, os, U32.show(bind.tag(t))), St{pn, tg, lid, os, fs, ls, nd})
+    case St{pn, tg, lid, +os, fs, ls, nd, um}:
+      op.hit(bk, t, C.mp.find(Op, os, U32.show(bind.tag(t))), St{pn, tg, lid, os, fs, ls, nd, um})
 
 # Terms
 # -----
@@ -1069,19 +1069,19 @@ def cr.k(+c: W.Cr) -> String:
 
 def st.lay(+st: St, +key: String) -> Maybe<&2, Lay>:
   match st:
-    case St{pn, tg, lid, os, fs, ls, nd}:
+    case St{pn, tg, lid, os, fs, ls, nd, um}:
       C.mp.find(Lay, ls, key)
 
 def st.lay.set(st: St, +key: String, l: Lay) -> St:
   match st:
-    case St{pn, tg, lid, os, fs, ls, nd}:
-      St{pn, tg, lid, os, fs, Map.set(&2, Lay, ls, key, l), nd}
+    case St{pn, tg, lid, os, fs, ls, nd, um}:
+      St{pn, tg, lid, os, fs, Map.set(&2, Lay, ls, key, l), nd, um}
 
 def st.lay.fin(st: St, +key: String, l: Lay) -> Lr:
   match st:
-    case St{pn, tg, +lid, os, fs, ls, nd}:
+    case St{pn, tg, +lid, os, fs, ls, nd, um}:
       +x = lay.stamp(lid, l)
-      Lr{x, Nil{}, Nil{}, St{pn, tg, (lid + 1 : U32), os, fs, Map.set(&2, Lay, ls, key, x), nd}}
+      Lr{x, Nil{}, Nil{}, St{pn, tg, (lid + 1 : U32), os, fs, Map.set(&2, Lay, ls, key, x), nd, um}}
 
 type Lr is Data:
   Lr{l: Lay, ls: List<&2, Lay>, ar: List<&2, Arm>, st: St}
@@ -1181,9 +1181,9 @@ def lay.pad(+l: Lay) -> Lay:
 
 def node.fin(+k: String, r: Lr) -> Lr:
   match r:
-    case Lr{l, ls, ar, St{pn, tg, +lid, os, fs, lm, nd}}:
+    case Lr{l, ls, ar, St{pn, tg, +lid, os, fs, lm, nd, um}}:
       +x = lay.stamp(lid, lay.pad(lay.pack([Arm{k, ls}])))
-      Lr{x, Nil{}, Nil{}, St{pn, tg, (lid + 1 : U32), os, fs, lm, Map.set(&2, Lay, nd, k, x)}}
+      Lr{x, Nil{}, Nil{}, St{pn, tg, (lid + 1 : U32), os, fs, lm, Map.set(&2, Lay, nd, k, x), um}}
 
 def cr.doms.of(+bk: Bk, m: Maybe<&2, W.Cr>) -> List<&2, H.H>:
   match m:
@@ -1202,8 +1202,8 @@ def node.hit(+bk: Bk, +k: String, m: Maybe<&2, Lay>, st: St) -> Lr:
 # lay_node(k): a constructor's own node, once per file (FL.nodes)
 def lay.node(+bk: Bk, +k: String, st: St) -> Lr:
   match st:
-    case St{pn, tg, lid, os, fs, ls, +nd}:
-      node.hit(bk, k, C.mp.find(Lay, nd, k), St{pn, tg, lid, os, fs, ls, nd})
+    case St{pn, tg, lid, os, fs, ls, +nd, um}:
+      node.hit(bk, k, C.mp.find(Lay, nd, k), St{pn, tg, lid, os, fs, ls, nd, um})
 
 # Defs
 # ----
@@ -1352,10 +1352,10 @@ def fn.body(+bk: Bk, +n: U32, +doms: List<&2, Dom>, +ffi: Bool, +T: H.H, h: Mayb
   match h st:
     case None{} st:
       fn.lays(bk, n, None{}, doms, ffi, T, st)
-    case Some{t} St{pn, +tg, lid, os, fs, ls, nd}:
+    case Some{t} St{pn, +tg, lid, os, fs, ls, nd, um}:
       +r = rt.one(t, tg)
       +b = hs.head(hs.hs(r))
-      fn.raised(bk, n, doms, ffi, T, b, def.raise(4294967295n, bk, cf.strip(b), (BIAS() + n : U32), St{pn, hs.n(r), lid, os, fs, ls, nd}))
+      fn.raised(bk, n, doms, ffi, T, b, def.raise(4294967295n, bk, cf.strip(b), (BIAS() + n : U32), St{pn, hs.n(r), lid, os, fs, ls, nd, um}))
 
 def fn.new(+bk: Bk, t: W.Td, st: St) -> FnS:
   match t:
@@ -1366,8 +1366,8 @@ def fn.new(+bk: Bk, t: W.Td, st: St) -> FnS:
 
 def fn.store(+k: String, +r: FnS) -> FnS:
   match r:
-    case FnS{+f, St{pn, tg, lid, os, fs, ls, nd}}:
-      FnS{f, St{pn, tg, lid, os, Map.set(&2, Fn, fs, k, f), ls, nd}}
+    case FnS{+f, St{pn, tg, lid, os, fs, ls, nd, um}}:
+      FnS{f, St{pn, tg, lid, os, Map.set(&2, Fn, fs, k, f), ls, nd, um}}
 
 def fn.hit(+bk: Bk, +k: String, m: Maybe<&2, Fn>, st: St) -> FnS:
   match m:
@@ -1379,8 +1379,8 @@ def fn.hit(+bk: Bk, +k: String, m: Maybe<&2, Fn>, st: St) -> FnS:
 # fun_of(k), once per file
 def fun.of(+bk: Bk, +k: String, st: St) -> FnS:
   match st:
-    case St{pn, tg, lid, os, +fs, ls, nd}:
-      fn.hit(bk, k, C.mp.find(Fn, fs, k), St{pn, tg, lid, os, fs, ls, nd})
+    case St{pn, tg, lid, os, +fs, ls, nd, um}:
+      fn.hit(bk, k, C.mp.find(Fn, fs, k), St{pn, tg, lid, os, fs, ls, nd, um})
 
 # Spines
 # ------
@@ -1650,14 +1650,40 @@ def ctr.kids.at(z: Bool, +bk: Bk, +k: String, x: List<&2, H.H>) -> List<&2, H.H>
 def ctr.kids(+bk: Bk, +k: String, +x: List<&2, H.H>, s: C.Sp) -> List<&2, H.H>:
   ctr.kids.at(cf.const(H.HCtr{k, x, s}), bk, k, x)
 
+type UmR is Data:
+  UmR{hit: Maybe<&2, Map<&2, U32>>, st: St}
+
 type Uj is Data:
   UjT{t: H.H}
   UjF{s: H.H}
   UjL{ts: List<&2, H.H>, mx: Bool}
+  UjM{key: String, r: UmR, s: H.H}
 
 def us.nil(st: St) -> Us:
   Us{Map.new(&2, U32), st}
 
+# term_uses's memo (comp.ts's FL.uses, keyed by the term object): here a
+# tagged binder's uses, by its tag (a binder's identity, as FL.opens's
+# key); an untagged one (key "") is not kept
+def um.key(+i: U32) -> String:
+  Bool.pick(String, U32.is_ge(i, TAG()), U32.show(i), "")
+
+def um.get(+key: String, st: St) -> UmR:
+  match st:
+    case St{pn, tg, lid, os, fs, ls, nd, +um}:
+      UmR{C.mp.find(Map<&2, U32>, um, key), St{pn, tg, lid, os, fs, ls, nd, um}}
+
+def um.put(none: Bool, +key: String, v: Map<&2, U32>, st: St) -> St:
+  match none st:
+    case True{} _:
+      st
+    case False{} St{pn, tg, lid, os, fs, ls, nd, um}:
+      St{pn, tg, lid, os, fs, ls, nd, Map.set(&2, Map<&2, U32>, um, key, v)}
+
+def um.keep(+key: String, +m: Map<&2, U32>, st: St) -> Us:
+  Us{m, um.put(String.is_empty(key), key, m, st)}
+
+# (the state rides in UjM's r, so uses.go's st there is a blank one)
 def uses.go(+fuel: Nat, +bk: Bk, j: Uj, st: St) -> Us:
   match fuel j:
     case 0n _:
@@ -1672,15 +1698,25 @@ def uses.go(+fuel: Nat, +bk: Bk, j: Uj, st: St) -> Us:
       Us{us.join(us.m(a), us.m(b), mx), us.st(b)}
     case 1n+f UjF{H.HVar{k, +i, z}}:
       Us{Map.set(&2, U32, Map.new(&2, U32), U32.show(i), 1), st}
-    case 1n+f UjF{H.HLam{k, i, cl, z, q}}:
-      +o = term.open(bk, H.HLam{k, i, cl, z, q}, st)
-      +u = uses.go(f, bk, UjT{op.b(ops.o(o))}, ops.st(o))
-      Us{us.zero(op.ps(ops.o(o)), us.m(u)), us.st(u)}
+    case 1n+f UjF{H.HLam{k, +i, cl, z, q}}:
+      +key = um.key(i)
+      uses.go(f, bk, UjM{key, um.get(key, st), H.HLam{k, i, cl, z, q}}, fl.st0())
     case 1n+f UjF{H.HLet{+bs, cl, z}}:
-      +o = term.open(bk, H.HLet{bs, cl, z}, st)
+      +key = um.key(hb.tag(bs))
+      uses.go(f, bk, UjM{key, um.get(key, st), H.HLet{bs, cl, z}}, fl.st0())
+    case 1n+f UjM{key, UmR{Some{m}, st2}, s}:
+      Us{m, st2}
+    case 1n+f UjM{+key, UmR{None{}, st2}, H.HLam{k, i, cl, z, q}}:
+      +o = term.open(bk, H.HLam{k, i, cl, z, q}, st2)
+      +u = uses.go(f, bk, UjT{op.b(ops.o(o))}, ops.st(o))
+      um.keep(key, us.zero(op.ps(ops.o(o)), us.m(u)), us.st(u))
+    case 1n+f UjM{+key, UmR{None{}, st2}, H.HLet{+bs, cl, z}}:
+      +o = term.open(bk, H.HLet{bs, cl, z}, st2)
       +u = uses.go(f, bk, UjT{op.b(ops.o(o))}, ops.st(o))
       +v = uses.go(f, bk, UjL{args.of(hb.vals(bs), live.flags(op.ps(ops.o(o)), us.m(u))), False{}}, us.st(u))
-      Us{us.zero(op.ps(ops.o(o)), us.join(us.m(v), us.m(u), False{})), us.st(v)}
+      um.keep(key, us.zero(op.ps(ops.o(o)), us.join(us.m(v), us.m(u), False{})), us.st(v))
+    case 1n+f UjM{key, UmR{None{}, st2}, s}:
+      us.nil(st2)
     case 1n+f UjF{H.HApp{g, x, z}}:
       +p = term.spine(bk, H.HApp{g, x, z}, st)
       uses.go(f, bk, UjL{sp.h(sps.sp(p)) <> sp.args(sps.sp(p)), False{}}, sps.st(p))
@@ -2934,8 +2970,8 @@ def var.k(t: H.H) -> String:
 
 def st.probe(k: String, st: St) -> H.H & St:
   match st:
-    case St{+pn, tg, lid, os, fs, ls, nd}:
-      (probe.of(k, pn), St{(pn + 1 : U32), tg, lid, os, fs, ls, nd})
+    case St{+pn, tg, lid, os, fs, ls, nd, um}:
+      (probe.of(k, pn), St{(pn + 1 : U32), tg, lid, os, fs, ls, nd, um})
 
 def ps.ids(ps: List<&2, H.H>) -> List<&2, U32>:
   match ps:
@@ -2962,30 +2998,30 @@ def hb.open(ps: List<&2, H.H>, vs: List<&2, H.H>, qs: List<&2, C.Q>, +tg: U32, +
 
 def let.open(+ps: List<&2, H.H>, vs: List<&2, H.H>, +b: H.H, qs: List<&2, C.Q>, st: St) -> H.H & St:
   match st:
-    case St{pn, +tg, lid, os, fs, ls, nd}:
+    case St{pn, +tg, lid, os, fs, ls, nd, um}:
       +l : H.H = H.HLet{hb.open(ps, vs, qs, tg, True{}), H.ClO{ps.ids(ps), b}, C.NoSp{}}
-      (l, St{pn, (tg + TAGW() : U32), lid, Map.set(&2, Op, os, U32.show(tg), Op{ps, b}), fs, ls, nd})
+      (l, St{pn, (tg + TAGW() : U32), lid, Map.set(&2, Op, os, U32.show(tg), Op{ps, b}), fs, ls, nd, um})
 
 def rebind.lam(k: String, +i: U32, s: C.Sp, q: C.Q, +ps: List<&2, H.H>, +b: H.H, st: St) -> H.H & St:
   match st:
-    case St{pn, +tg, lid, os, fs, ls, nd}:
+    case St{pn, +tg, lid, os, fs, ls, nd, um}:
       +ti = tag.lam(tg, lam.i0(i))
       +l : H.H = H.HLam{k, ti, H.ClO{ps.ids(ps), b}, s, q}
-      (l, St{pn, (tg + TAGW() : U32), lid, Map.set(&2, Op, os, U32.show(ti), Op{ps, b}), fs, ls, nd})
+      (l, St{pn, (tg + TAGW() : U32), lid, Map.set(&2, Op, os, U32.show(ti), Op{ps, b}), fs, ls, nd, um})
 
 def rebind.let(bs: List<&2, H.HB>, vs: List<&2, H.H>, s: C.Sp, +ps: List<&2, H.H>, +b: H.H, st: St) -> H.H & St:
   match st:
-    case St{pn, +tg, lid, os, fs, ls, nd}:
+    case St{pn, +tg, lid, os, fs, ls, nd, um}:
       +l : H.H = H.HLet{hb.put(bs, tg, vs, True{}), H.ClO{ps.ids(ps), b}, s}
-      (l, St{pn, (tg + TAGW() : U32), lid, Map.set(&2, Op, os, U32.show(tg), Op{ps, b}), fs, ls, nd})
+      (l, St{pn, (tg + TAGW() : U32), lid, Map.set(&2, Op, os, U32.show(tg), Op{ps, b}), fs, ls, nd, um})
 
 def term.eta.at(z: Bool, +bk: Bk, t: H.H, +T: H.H, +n: U32, st: St) -> H.H & St:
   match z st:
     case True{} st:
       (t, st)
-    case False{} St{pn, tg, lid, os, fs, ls, nd}:
+    case False{} St{pn, tg, lid, os, fs, ls, nd, um}:
       +r = rt.one(W.eta.lam(ty.wnf(bk.w(bk), T), T, t, n), tg)
-      (hs.head(hs.hs(r)), St{pn, hs.n(r), lid, os, fs, ls, nd})
+      (hs.head(hs.hs(r)), St{pn, hs.n(r), lid, os, fs, ls, nd, um})
 
 def term.eta(+bk: Bk, t: H.H, T: H.H, +n: U32, st: St) -> H.H & St:
   term.eta.at(U32.is_eq(n, 0), bk, t, T, n, st)
@@ -3188,6 +3224,15 @@ def unann.go(+fuel: Nat, u: Ua) -> Ua:
 def same.key(t: H.H, +d: U32) -> String:
   K.js.go(4294967295n, K.TjT{ua.t(unann.go(4294967295n, UaT{K.low(t, d)}))})
 
+# the key every term K.low cannot lower gets: it names no one term, so it
+# is no memo key and no proof two terms are the same (comp.ts keys its
+# memos by the term object, and its term_lower does not fail)
+def same.key.bad(+k: String) -> Bool:
+  String.eq(k, K.js.go(4294967295n, K.TjT{C.THol{"bendbis: term_lower failed", C.NoSp{}}}))
+
+def same.leaf(+kx: String, ky: String) -> Bool:
+  Bool.and(String.eq(kx, ky), Bool.not(same.key.bad(kx)))
+
 type SmJ is Data:
   SmOne{a: H.H, b: H.H, d: U32}
   SmTag{ok: Bool, x: H.H, y: H.H, d: U32}
@@ -3227,7 +3272,7 @@ def same.go(+fuel: Nat, +bk: Bk, js: List<&2, SmJ>) -> Bool:
         case H.HMat{xk, xh, xm, xs} H.HMat{yk, yh, ym, ys}:
           same.go(f, bk, SmOk{String.eq(xk, yk), [SmOne{xh, yh, d}, SmOne{xm, ym, d}]} <> r)
         case x y:
-          same.go(f, bk, SmOk{String.eq(same.key(x, d), same.key(y, d)), Nil{}} <> r)
+          same.go(f, bk, SmOk{same.leaf(same.key(x, d), same.key(y, d)), Nil{}} <> r)
     case 1n+f Con{SmOk{False{}, next}, r}:
       False{}
     case 1n+f Con{SmOk{True{}, next}, r}:

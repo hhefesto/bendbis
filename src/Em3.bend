@@ -95,8 +95,8 @@ type J is Data:
   ArgsGo{ck: Cb.Sp, jump: Bool, fork: Bool}
   # emit_args: the arguments' terms (as written, stripped), layouts,
   # values so far (none: a variable), the scope's rest at the call
-  Args{ck: Cb.Sp, jump: Bool, fork: Bool, lays: List<&2, Cb.Lay>, bw: List<&2, Bool>, xs: List<&2, H.H>, ss: List<&2, H.H>, ls: List<&2, Cb.Lay>, acc: List<&2, Maybe<&2, E.Val>>, rest: List<&2, H.H>}
-  ArgsPop{ck: Cb.Sp, jump: Bool, fork: Bool, lays: List<&2, Cb.Lay>, bw: List<&2, Bool>, xs: List<&2, H.H>, ss: List<&2, H.H>, ls: List<&2, Cb.Lay>, acc: List<&2, Maybe<&2, E.Val>>, rest: List<&2, H.H>}
+  Args{ck: Cb.Sp, jump: Bool, fork: Bool, lays: List<&2, Cb.Lay>, bw: List<&2, Bool>, xs: List<&2, H.H>, ss: List<&2, H.H>, vr: List<&2, H.H>, ls: List<&2, Cb.Lay>, acc: List<&2, Maybe<&2, E.Val>>, rest: List<&2, H.H>}
+  ArgsPop{ck: Cb.Sp, jump: Bool, fork: Bool, lays: List<&2, Cb.Lay>, bw: List<&2, Bool>, xs: List<&2, H.H>, ss: List<&2, H.H>, vr: List<&2, H.H>, ls: List<&2, Cb.Lay>, acc: List<&2, Maybe<&2, E.Val>>, rest: List<&2, H.H>}
   # emit_spin's end, after its arguments
   SpinFin{ck: Cb.Sp}
   # emit_intr's end, after its arguments
@@ -249,21 +249,28 @@ def strip.all(xs: List<&2, H.H>) -> List<&2, H.H>:
     case Con{x, r}:
       Cb.cf.strip(x) <> strip.all(r)
 
+# x <> xs where c, else xs: a match, so xs is used once (Bool.pick took
+# both sides, copying the rest at every cell and dropping one copy)
+def hh.cons.if(c: Bool, +x: H.H, xs: List<&2, H.H>) -> List<&2, H.H>:
+  match c:
+    case True{}:
+      x <> xs
+    case False{}:
+      xs
+
 def vars.of(xs: List<&2, H.H>) -> List<&2, H.H>:
   match xs:
     case Nil{}:
       Nil{}
     case Con{+x, r}:
-      +rr = vars.of(r)
-      Bool.pick(List<&2, H.H>, F.is.var(x), x <> rr, rr)
+      hh.cons.if(F.is.var(x), x, vars.of(r))
 
 def nonvars.of(xs: List<&2, H.H>) -> List<&2, H.H>:
   match xs:
     case Nil{}:
       Nil{}
     case Con{+x, r}:
-      +rr = nonvars.of(r)
-      Bool.pick(List<&2, H.H>, F.is.var(x), rr, x <> rr)
+      hh.cons.if(Bool.not(F.is.var(x)), x, nonvars.of(r))
 
 def boxes(xs: List<&2, H.H>) -> List<&2, Cb.Lay>:
   match xs:
@@ -949,6 +956,10 @@ def ctr.out(box: Bool, +k: String, +v: E.Val, +sc: E.Sc, +ms: E.EmSt) -> E.VSc:
       +b = E.ctr.build(E.lssc.sc(ow), E.lssc.ms(ow), k, E.lssc.ss(ow), E.val.stat(v))
       E.VSc{E.val.new([E.ssc.s(b)], Cb.BOX(), Nil{}, E.val.stat(v)), E.ssc.sc(b), E.ssc.ms(b)}
 
+# FL.consts by a constant's key; "" (a term K.low cannot key) is none
+def const.get(+ms: E.EmSt, +key: String) -> Maybe<&2, E.Val>:
+  Bool.pick(Maybe<&2, E.Val>, String.eq(key, ""), None{}, E.emst.const.get(ms, key))
+
 def const.keep(z: Bool, +key: String, +v: E.Val, +ms: E.EmSt) -> E.EmSt:
   match z:
     case True{}:
@@ -970,7 +981,7 @@ def ctr.node(+k: String, +lay: Cb.Lay, +pos: Cb.Lay, +key: String, js: List<&2, 
   +v = E.val.new(pad.ws(Cb.lay.ks(lay), ws), lay, rs, stat.all(xs))
   +o = ctr.out(Cb.lay.is_box(pos), k, v, E.vssc.sc(fs), E.vssc.ms(fs))
   +out = E.vsc.v(o)
-  M{js, MvV{out} <> mv.tail(vs), E.vsc.sc(o), const.keep(E.val.stat(out), key, out, E.vsc.ms(o))}
+  M{js, MvV{out} <> mv.tail(vs), E.vsc.sc(o), const.keep(Bool.and(E.val.stat(out), Bool.not(String.eq(key, ""))), key, out, E.vsc.ms(o))}
 
 def ctr.word.at(arr: Bool, leaf: Bool, +xs: List<&2, E.Val>, +v0: E.Val, +el: Maybe<&2, H.H>, +lay: Cb.Lay, js: List<&2, J>, +vs: List<&2, Mv>, +sc: E.Sc, +ms: E.EmSt) -> M:
   match arr leaf:
@@ -1061,8 +1072,9 @@ def ctr.node.go(+x: H.H, +k: String, +xs: List<&2, H.H>, +cr: W.Cr, +adt: H.H, +
   +ms1 = E.emst.set.es(ms, ctr.heat(Ca.bes.z(hi), d, k, cr, adt, Ca.bes.es(hi)))
   +pr = lay.or(at, adt, ms1)
   +pos = E.laym.l(pr)
-  +key = U32.show(Cb.lay.id(pos)) ++ " " ++ F.fold.key(x)
-  ctr.node.hit(E.emst.const.get(E.laym.ms(pr), key), k, xs, cr, adt, pos, key, js, vs, sc, E.laym.ms(pr))
+  +fk = F.fold.key(x)
+  +key = Bool.pick(String, Cb.same.key.bad(fk), "", U32.show(Cb.lay.id(pos)) ++ " " ++ fk)
+  ctr.node.hit(const.get(E.laym.ms(pr), key), k, xs, cr, adt, pos, key, js, vs, sc, E.laym.ms(pr))
 
 def ctr.go3(word: Maybe<&2, Cb.Lay>, arr: Bool, +x: H.H, +k: String, +xs: List<&2, H.H>, +cr: W.Cr, +adt: H.H, +at: Maybe<&2, Cb.Lay>, js: List<&2, J>, +vs: List<&2, Mv>, +sc: E.Sc, +ms: E.EmSt) -> M:
   match word arr:
@@ -1446,7 +1458,8 @@ def args.go(+ck: Cb.Sp, +jump: Bool, +fork: Bool, js: List<&2, J>, +vs: List<&2,
   +br = Ca.brw.of(Ca.fnes.es(fr), k)
   +es = args.facts(Cb.sp.all(ck), k, 0, E.sc.def(sc), Ca.bses.es(br))
   +xs = Cb.sp.xs(ck)
-  M{Args{ck, jump, fork, lays, Ca.bses.zs(br), xs, strip.all(xs), lays, Nil{}, E.sc.rest(sc)} <> js, vs, sc, E.emst.set.es(ms, es)}
+  +ss = strip.all(xs)
+  M{Args{ck, jump, fork, lays, Ca.bses.zs(br), xs, ss, vars.of(ss), lays, Nil{}, E.sc.rest(sc)} <> js, vs, sc, E.emst.set.es(ms, es)}
 
 def args.fin(+ck: Cb.Sp, +jump: Bool, +fork: Bool, +lays: List<&2, Cb.Lay>, +bw: List<&2, Bool>, acc: List<&2, Maybe<&2, E.Val>>, +rest: List<&2, H.H>, js: List<&2, J>, +vs: List<&2, Mv>, +sc: E.Sc, +ms: E.EmSt) -> M:
   +sc0 = sc.rest.set(sc, rest)
@@ -1457,13 +1470,13 @@ def args.fin(+ck: Cb.Sp, +jump: Bool, +fork: Bool, +lays: List<&2, Cb.Lay>, +bw:
   +or = args.own(ss, mvr.vs(pr), lays, bw, k, 0, jump, fork, vars.of(ss), mvr.sc(pr), mvr.ms(pr), Nil{})
   M{js, MvVs{E.vssc.vs(or)} <> vs, E.vssc.sc(or), E.vssc.ms(or)}
 
-def args.at(var: Bool, +a: H.H, +ck: Cb.Sp, +jump: Bool, +fork: Bool, +lays: List<&2, Cb.Lay>, +bw: List<&2, Bool>, +xr: List<&2, H.H>, +sr: List<&2, H.H>, +ls: List<&2, Cb.Lay>, +acc: List<&2, Maybe<&2, E.Val>>, +rest: List<&2, H.H>, js: List<&2, J>, +vs: List<&2, Mv>, +sc: E.Sc, +ms: E.EmSt) -> M:
+def args.at(var: Bool, +a: H.H, +ck: Cb.Sp, +jump: Bool, +fork: Bool, +lays: List<&2, Cb.Lay>, +bw: List<&2, Bool>, +xr: List<&2, H.H>, +sr: List<&2, H.H>, +vr: List<&2, H.H>, +ls: List<&2, Cb.Lay>, +acc: List<&2, Maybe<&2, E.Val>>, +rest: List<&2, H.H>, js: List<&2, J>, +vs: List<&2, Mv>, +sc: E.Sc, +ms: E.EmSt) -> M:
   match var:
     case True{}:
-      M{Args{ck, jump, fork, lays, bw, xr, sr, lay.tail(ls), None{} <> acc, rest} <> js, vs, sc, ms}
+      M{Args{ck, jump, fork, lays, bw, xr, sr, vr, lay.tail(ls), None{} <> acc, rest} <> js, vs, sc, ms}
     case False{}:
-      +rs = List.append(&2, H.H, nonvars.of(sr), List.append(&2, H.H, vars.of(strip.all(Cb.sp.xs(ck))), rest))
-      M{XGo{a, None{}, lay.head(ls)} <> ArgsPop{ck, jump, fork, lays, bw, xr, sr, lay.tail(ls), acc, rest} <> js, vs, sc.rest.set(sc, rs), ms}
+      +rs = List.append(&2, H.H, nonvars.of(sr), List.append(&2, H.H, vr, rest))
+      M{XGo{a, None{}, lay.head(ls)} <> ArgsPop{ck, jump, fork, lays, bw, xr, sr, vr, lay.tail(ls), acc, rest} <> js, vs, sc.rest.set(sc, rs), ms}
 
 # emit_each's step
 def each.at(xs: List<&2, H.H>, +ats: List<&2, Cb.Lay>, +tys: List<&2, H.H>, +rest: List<&2, H.H>, acc: List<&2, E.Val>, js: List<&2, J>, +vs: List<&2, Mv>, +sc: E.Sc, +ms: E.EmSt) -> M:
@@ -1767,8 +1780,7 @@ def rows.out(rs: List<&2, Ca.Row>) -> List<&2, H.H>:
     case Nil{}:
       Nil{}
     case Con{Ca.Row{a, +b, v, f}, r}:
-      +rr = rows.out(r)
-      Bool.pick(List<&2, H.H>, U32.is_lt(b, 32), a <> rr, rr)
+      hh.cons.if(U32.is_lt(b, 32), a, rows.out(r))
 
 # the hits' (value, arm) pairs, a later one over an earlier
 def hits.get(rs: List<&2, Ca.Row>, +i: U32) -> Maybe<&2, H.H>:
@@ -1786,12 +1798,15 @@ def hits.keys(rs: List<&2, Ca.Row>, +acc: Map<&2, Bool>) -> Map<&2, Bool>:
     case Con{Ca.Row{a, +b, +v, f}, r}:
       hits.keys(r, Bool.pick(Map<&2, Bool>, U32.is_eq(b, 32), Map.set(&2, Bool, acc, U32.show(v), True{}), acc))
 
-def hits.max(rs: List<&2, Ca.Row>, +m: U32) -> U32:
+# Math.max(-1, ...hits) + 1, in Nat: a hit at 4294967295 makes it 2^32,
+# which a U32 would wrap to 0
+def hits.max(rs: List<&2, Ca.Row>, +m: Nat) -> Nat:
   match rs:
     case Nil{}:
       m
     case Con{Ca.Row{a, +b, +v, f}, r}:
-      hits.max(r, Bool.pick(U32, Bool.and(U32.is_eq(b, 32), U32.is_ge(v, m)), (v + 1 : U32), m))
+      +vn = U32.to_nat(v)
+      hits.max(r, Bool.pick(Nat, Bool.and(U32.is_eq(b, 32), Nat.is_ge(vn, m)), Nat.add(vn, 1n), m))
 
 def opt.eq(a: Maybe<&2, String>, b: Maybe<&2, String>) -> Bool:
   match a b:
@@ -1826,13 +1841,22 @@ type CellsR is Data:
   CellsR{cells: Maybe<&2, List<&2, H.H>>, ms: E.EmSt}
 
 
+# a match, not Bool.pick: both of a pick's sides are built, and the cells
+# of a 2^32-long table must not be
+def cells.if(ok: Bool, len: Nat, rs: List<&2, Ca.Row>, out: List<&2, H.H>) -> Maybe<&2, List<&2, H.H>>:
+  match ok:
+    case True{}:
+      Some{cells.of(Nat.add(len, 1n), 0, rs, Maybe.default(&2, H.H, List.head(&2, H.H, out), H.HEfq{C.NoSp{}}))}
+    case False{}:
+      None{}
+
 def mat.u32(+rs: List<&2, Ca.Row>, +ret: H.H, +ms: E.EmSt) -> CellsR:
   +out = rows.out(rs)
   +rr = emit.rows(out, ret, ms, Nil{})
-  +len = hits.max(rs, 0)
-  +size = U32.from_nat(Map.size(&2, Bool, hits.keys(rs, Map.new(&2, Bool))))
-  +ok = Bool.and(U32.is_gt((size + size : U32), len), all.same(ssm.ss(rr)))
-  CellsR{Bool.pick(Maybe<&2, List<&2, H.H>>, ok, Some{cells.of(Nat.add(U32.to_nat(len), 1n), 0, rs, Maybe.default(&2, H.H, List.head(&2, H.H, out), H.HEfq{C.NoSp{}}))}, None{}), ssm.ms(rr)}
+  +len = hits.max(rs, 0n)
+  +size = Map.size(&2, Bool, hits.keys(rs, Map.new(&2, Bool)))
+  +ok = Bool.and(Nat.is_gt(Nat.add(size, size), len), all.same(ssm.ss(rr)))
+  CellsR{cells.if(ok, len, rs, out), ssm.ms(rr)}
 
 def cellsr.c(+r: CellsR) -> Maybe<&2, List<&2, H.H>>:
   match r:
@@ -2179,8 +2203,14 @@ def mat.go(x: H.H, +ty: Maybe<&2, H.H>, +args: List<&2, E.Val>, +dst: Maybe<&2, 
   match x:
     case H.HEfq{s}:
       M{js, vs, E.file.push(E.spare.flush(sc), ["err_post(e.mem, ERR_TAGS);", "return 0;"]), ms}
-    case +x2:
-      +pr = Ca.es.probe("s", E.emst.es(ms))
+    case x1:
+      # comp.ts opens each arm object once (term_open's memo); an arm
+      # binder made without a tag (an instance's, a substitution's) opens
+      # fresh each time here, so arm_self would read its fields' uses on
+      # other probes than the body's: tag the arms first
+      +tr = Ca.es.tag1(E.emst.es(ms), x1)
+      +x2 = Ca.hes.h(tr)
+      +pr = Ca.es.probe("s", Ca.hes.es(tr))
       +self = Ca.hes.h(pr)
       mat.at(mat.rows(E.emst.set.es(ms, Ca.hes.es(pr)), x2, ty, self), x2, self, args, dst, js, vs, sc)
 # emit_fork
@@ -2657,12 +2687,12 @@ def em.step(j: J, js: List<&2, J>, +vs: List<&2, Mv>, +sc: E.Sc, +ms: E.EmSt) ->
       clo.go(x, ty, js, vs, sc, ms)
     case ArgsGo{ck, jump, fork}:
       args.go(ck, jump, fork, js, vs, sc, ms)
-    case Args{ck, jump, fork, lays, bw, Con{a, xr}, Con{+s, sr}, ls, acc, rest}:
-      args.at(F.is.var(s), a, ck, jump, fork, lays, bw, xr, sr, ls, acc, rest, js, vs, sc, ms)
-    case Args{ck, jump, fork, lays, bw, xs, ss, ls, acc, rest}:
+    case Args{ck, jump, fork, lays, bw, Con{a, xr}, Con{+s, sr}, vr, ls, acc, rest}:
+      args.at(F.is.var(s), a, ck, jump, fork, lays, bw, xr, sr, vr, ls, acc, rest, js, vs, sc, ms)
+    case Args{ck, jump, fork, lays, bw, xs, ss, vr, ls, acc, rest}:
       args.fin(ck, jump, fork, lays, bw, acc, rest, js, vs, sc, ms)
-    case ArgsPop{ck, jump, fork, lays, bw, xs, ss, ls, acc, rest}:
-      M{Args{ck, jump, fork, lays, bw, xs, ss, ls, Some{mv.v(vs)} <> acc, rest} <> js, mv.tail(vs), sc, ms}
+    case ArgsPop{ck, jump, fork, lays, bw, xs, ss, vr, ls, acc, rest}:
+      M{Args{ck, jump, fork, lays, bw, xs, ss, vr, ls, Some{mv.v(vs)} <> acc, rest} <> js, mv.tail(vs), sc, ms}
     case SpinFin{ck}:
       spin.fin(ck, js, vs, sc, ms)
     case IntrFin{k, ck, ty}:

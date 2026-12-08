@@ -1370,70 +1370,76 @@ def js.bnd.q(bs: List<&2, C.Bnd>) -> String:
 def js.lit(+k: String, v: String) -> String:
   "{\"$\":\"Lit\",\"k\":\"" ++ k ++ "\",\"v\":" ++ v ++ "}"
 
-def js.go(+fuel: Nat, j: Tj) -> String:
+# js.go's text put in front of acc: each piece is consed on once, so a
+# key costs its length (js.go's nested ++ copied a child's text once per
+# ancestor, the length times the depth)
+def js.put(+fuel: Nat, j: Tj, acc: String) -> String:
   match fuel j:
     case 0n _:
-      "..."
+      "..." ++ acc
     case 1n+f TjL{ts}:
       match ts:
         case Nil{}:
-          ""
+          acc
         case Con{t, Nil{}}:
-          js.go(f, TjT{t})
+          js.put(f, TjT{t}, acc)
         case Con{t, r}:
-          js.go(f, TjT{t}) ++ "," ++ js.go(f, TjL{r})
+          js.put(f, TjT{t}, "," ++ js.put(f, TjL{r}, acc))
     case 1n+f TjT{t}:
       match t:
         case C.TVar{k, +i, s}:
-          "{\"$\":\"Var\",\"k\":" ++ js.str(k) ++ ",\"i\":" ++ js.int(i) ++ "}"
+          "{\"$\":\"Var\",\"k\":" ++ js.str(k) ++ ",\"i\":" ++ js.int(i) ++ "}" ++ acc
         case C.TVr{k, +i, s, r}:
-          "{\"$\":\"Var\",\"k\":" ++ js.str(k) ++ ",\"i\":" ++ js.int(i) ++ "}"
+          "{\"$\":\"Var\",\"k\":" ++ js.str(k) ++ ",\"i\":" ++ js.int(i) ++ "}" ++ acc
         case C.TRef{k, s, b}:
-          "{\"$\":\"Ref\",\"k\":" ++ js.str(k) ++ Bool.pick(String, b, ",\"b\":true", "") ++ "}"
+          "{\"$\":\"Ref\",\"k\":" ++ js.str(k) ++ Bool.pick(String, b, ",\"b\":true", "") ++ "}" ++ acc
         case C.TSub{i, v, b, s}:
-          js.go(f, TjT{b})
+          js.put(f, TjT{b}, acc)
         case C.TLet{+bs, b, s}:
-          "{\"$\":\"Let\",\"k\":[" ++ js.strs(js.bnd.k(bs)) ++ "],\"i\":[" ++ js.bnd.i(bs) ++ "],\"q\":[" ++ js.bnd.q(bs) ++ "],\"v\":[" ++ js.go(f, TjL{C.bnd.vals(bs)}) ++ "],\"f\":" ++ js.go(f, TjT{b}) ++ "}"
+          "{\"$\":\"Let\",\"k\":[" ++ js.strs(js.bnd.k(bs)) ++ "],\"i\":[" ++ js.bnd.i(bs) ++ "],\"q\":[" ++ js.bnd.q(bs) ++ "],\"v\":[" ++ js.put(f, TjL{C.bnd.vals(bs)}, "],\"f\":" ++ js.put(f, TjT{b}, "}" ++ acc))
         case C.TTyp{g, s}:
-          "{\"$\":\"Typ\",\"g\":" ++ js.go(f, TjT{g}) ++ "}"
+          "{\"$\":\"Typ\",\"g\":" ++ js.put(f, TjT{g}, "}" ++ acc)
         case C.TQnt{s}:
-          "{\"$\":\"Qnt\"}"
+          "{\"$\":\"Qnt\"}" ++ acc
         case C.TQua{q, s}:
-          "{\"$\":\"Qua\",\"q\":" ++ js.q(q) ++ "}"
+          "{\"$\":\"Qua\",\"q\":" ++ js.q(q) ++ "}" ++ acc
         case C.TMin{a, b, s}:
-          "{\"$\":\"Min\",\"a\":" ++ js.go(f, TjT{a}) ++ ",\"b\":" ++ js.go(f, TjT{b}) ++ "}"
+          "{\"$\":\"Min\",\"a\":" ++ js.put(f, TjT{a}, ",\"b\":" ++ js.put(f, TjT{b}, "}" ++ acc))
         case C.TAll{q, k, +i, A, B, s}:
-          "{\"$\":\"All\",\"q\":" ++ js.q(q) ++ ",\"k\":" ++ js.str(k) ++ ",\"i\":" ++ js.int(i) ++ ",\"A\":" ++ js.go(f, TjT{A}) ++ ",\"B\":" ++ js.go(f, TjT{B}) ++ "}"
+          "{\"$\":\"All\",\"q\":" ++ js.q(q) ++ ",\"k\":" ++ js.str(k) ++ ",\"i\":" ++ js.int(i) ++ ",\"A\":" ++ js.put(f, TjT{A}, ",\"B\":" ++ js.put(f, TjT{B}, "}" ++ acc))
         case C.TLam{k, +i, b, s, q}:
-          "{\"$\":\"Lam\",\"k\":" ++ js.str(k) ++ ",\"i\":" ++ js.int(i) ++ ",\"f\":" ++ js.go(f, TjT{b}) ++ ",\"q\":" ++ js.q(q) ++ "}"
+          "{\"$\":\"Lam\",\"k\":" ++ js.str(k) ++ ",\"i\":" ++ js.int(i) ++ ",\"f\":" ++ js.put(f, TjT{b}, ",\"q\":" ++ js.q(q) ++ "}" ++ acc)
         case C.TApp{a, x, s}:
-          "{\"$\":\"App\",\"f\":" ++ js.go(f, TjT{a}) ++ ",\"x\":" ++ js.go(f, TjT{x}) ++ "}"
+          "{\"$\":\"App\",\"f\":" ++ js.put(f, TjT{a}, ",\"x\":" ++ js.put(f, TjT{x}, "}" ++ acc))
         case C.TAdt{k, xs, r, s}:
-          "{\"$\":\"ADT\",\"k\":" ++ js.str(k) ++ ",\"x\":[" ++ js.go(f, TjL{xs}) ++ "],\"r\":[" ++ js.strs(r) ++ "]}"
+          "{\"$\":\"ADT\",\"k\":" ++ js.str(k) ++ ",\"x\":[" ++ js.put(f, TjL{xs}, "],\"r\":[" ++ js.strs(r) ++ "]}" ++ acc)
         case C.TCtr{k, xs, s}:
-          "{\"$\":\"Ctr\",\"k\":" ++ js.str(k) ++ ",\"x\":[" ++ js.go(f, TjL{xs}) ++ "]}"
+          "{\"$\":\"Ctr\",\"k\":" ++ js.str(k) ++ ",\"x\":[" ++ js.put(f, TjL{xs}, "]}" ++ acc)
         case C.TNat{+v, s}:
-          js.lit("Nat", U32.show(v))
+          js.lit("Nat", U32.show(v)) ++ acc
         case C.TU32{+v, s}:
-          js.lit("U32", U32.show(v))
+          js.lit("U32", U32.show(v)) ++ acc
         case C.TF32{+v, s}:
-          js.lit("F32", U32.show(v))
+          js.lit("F32", U32.show(v)) ++ acc
         case C.TStr{v, s}:
-          js.lit("String", "\"" ++ js.esc(v, False{}) ++ "\"")
+          js.lit("String", "\"" ++ js.esc(v, False{}) ++ "\"") ++ acc
         case C.TMat{k, h, m, s}:
-          "{\"$\":\"Mat\",\"k\":" ++ js.str(k) ++ ",\"h\":" ++ js.go(f, TjT{h}) ++ ",\"m\":" ++ js.go(f, TjT{m}) ++ "}"
+          "{\"$\":\"Mat\",\"k\":" ++ js.str(k) ++ ",\"h\":" ++ js.put(f, TjT{h}, ",\"m\":" ++ js.put(f, TjT{m}, "}" ++ acc))
         case C.TEfq{s}:
-          "{\"$\":\"Efq\"}"
+          "{\"$\":\"Efq\"}" ++ acc
         case C.TEql{a, b, A, s}:
-          "{\"$\":\"Eql\",\"a\":" ++ js.go(f, TjT{a}) ++ ",\"b\":" ++ js.go(f, TjT{b}) ++ ",\"T\":" ++ js.go(f, TjT{A}) ++ "}"
+          "{\"$\":\"Eql\",\"a\":" ++ js.put(f, TjT{a}, ",\"b\":" ++ js.put(f, TjT{b}, ",\"T\":" ++ js.put(f, TjT{A}, "}" ++ acc)))
         case C.TRfl{s}:
-          "{\"$\":\"Rfl\"}"
+          "{\"$\":\"Rfl\"}" ++ acc
         case C.TRwt{e, a, b, s}:
-          "{\"$\":\"Rwt\",\"e\":" ++ js.go(f, TjT{e}) ++ ",\"p\":" ++ js.go(f, TjT{a}) ++ ",\"f\":" ++ js.go(f, TjT{b}) ++ "}"
+          "{\"$\":\"Rwt\",\"e\":" ++ js.put(f, TjT{e}, ",\"p\":" ++ js.put(f, TjT{a}, ",\"f\":" ++ js.put(f, TjT{b}, "}" ++ acc)))
         case C.THol{k, s}:
-          "{\"$\":\"Hol\",\"k\":" ++ js.str(k) ++ "}"
+          "{\"$\":\"Hol\",\"k\":" ++ js.str(k) ++ "}" ++ acc
         case C.TAnn{x, A, s}:
-          "{\"$\":\"Ann\",\"x\":" ++ js.go(f, TjT{x}) ++ ",\"T\":" ++ js.go(f, TjT{A}) ++ "}"
+          "{\"$\":\"Ann\",\"x\":" ++ js.put(f, TjT{x}, ",\"T\":" ++ js.put(f, TjT{A}, "}" ++ acc))
+
+def js.go(+fuel: Nat, j: Tj) -> String:
+  js.put(fuel, j, "")
 
 def tkey.go(xs: List<&2, H.H>) -> String:
   match xs:
