@@ -1036,13 +1036,144 @@ def pr.none(p: Pr) -> Bool:
     case Pr{u, f}:
       Bool.and(List.is_empty(&2, String, u), List.is_empty(&2, String, f))
 
-def verdict.at(z: Bool, +tl: Map<&2, W.Td>, evs: List<&2, Ev>, pr: Pr) -> Maybe<&2, String>:
+# The walk alone, in parallel
+# ---------------------------
+# The names the defs outside Base reach (wk.go's seen at its end, the
+# same closure), a level at a time: a level's refs are read at once over a
+# balanced tree of parallel lets (ft.run), then put into seen in order. No
+# uses map is built. When the walk reaches no promise, flood's bad set is
+# the promises alone (a def that names a promise has it in its walk), none
+# of them outside Base's reach, so verdict.go's lists are empty and its
+# answer is None: verdict.at answers None at once then, and asks
+# verdict.go otherwise.
+
+type Ft is Data:
+  FtNil{}
+  FtOne{k: String}
+  FtTwo{l: Ft, r: Ft}
+
+type Fq is Data:
+  FqNil{}
+  FqOne{rs: List<&2, String>}
+  FqTwo{l: Fq, r: Fq}
+
+def ft.ones(ks: List<&2, String>) -> List<&2, Ft>:
+  match ks:
+    case Nil{}:
+      Nil{}
+    case Con{k, t}:
+      FtOne{k} <> ft.ones(t)
+
+# neighbours paired, in order
+def ft.pair(ts: List<&2, Ft>) -> List<&2, Ft>:
+  match ts:
+    case Con{a, Con{b, t}}:
+      FtTwo{a, b} <> ft.pair(t)
+    case ts:
+      ts
+
+# a chain, in order (only if the fuel ran out)
+def ft.chain(ts: List<&2, Ft>) -> Ft:
+  match ts:
+    case Nil{}:
+      FtNil{}
+    case Con{a, t}:
+      FtTwo{a, ft.chain(t)}
+
+# trees paired until one is left: balanced, its leaves in order
+def ft.up(fuel: Nat, ts: List<&2, Ft>) -> Ft:
+  match fuel ts:
+    case _ Nil{}:
+      FtNil{}
+    case _ Con{a, Nil{}}:
+      a
+    case 0n ts:
+      ft.chain(ts)
+    case 1n+f ts:
+      ft.up(f, ft.pair(ts))
+
+# each leaf's refs (td.refs of its entry), the two halves at once
+def ft.run(+tl: Map<&2, W.Td>, t: Ft) -> Fq:
+  match t:
+    case FtNil{}:
+      FqNil{}
+    case FtOne{k}:
+      FqOne{td.refs(W.td.get(tl, k))}
+    case FtTwo{l, r}:
+      a b = ft.run(tl, l) ft.run(tl, r)
+      FqTwo{a, b}
+
+# the walk's names so far, and the next level: the names new to it
+type Fs is Data:
+  Fs{seen: Map<&2, Bool>, next: List<&2, String>}
+
+def fs.at(z: Bool, +r: String, s: Fs) -> Fs:
+  match z s:
+    case True{} s:
+      s
+    case False{} Fs{seen, next}:
+      Fs{Map.set(&2, Bool, seen, r, True{}), r <> next}
+
+def fs.refs(rs: List<&2, String>, s: Fs) -> Fs:
+  match rs s:
+    case Nil{} s:
+      s
+    case Con{+r, t} Fs{+seen, next}:
+      fs.refs(t, fs.at(has(seen, r), r, Fs{seen, next}))
+
+def fq.add(q: Fq, s: Fs) -> Fs:
+  match q:
+    case FqNil{}:
+      s
+    case FqOne{rs}:
+      fs.refs(rs, s)
+    case FqTwo{l, r}:
+      fq.add(r, fq.add(l, s))
+
+def fw.go(fuel: Nat, +tl: Map<&2, W.Td>, s: Fs) -> Map<&2, Bool>:
+  match fuel s:
+    case 0n Fs{seen, next}:
+      seen
+    case 1n+f Fs{seen, Nil{}}:
+      seen
+    case 1n+f Fs{seen, Con{k, t}}:
+      fw.go(f, tl, fq.add(ft.run(tl, ft.up(64n, ft.ones(k <> t))), Fs{seen, Nil{}}))
+
+def any.in(ks: List<&2, String>, +m: Map<&2, Bool>) -> Bool:
+  match ks:
+    case Nil{}:
+      False{}
+    case Con{+k, t}:
+      Bool.or(has(m, k), any.in(t, m))
+
+# whether the walk from own reaches a promise (with a foreign def outside
+# Base, z, the walk is not taken: verdict.go answers)
+def pr.reached(z: Bool, +tl: Map<&2, W.Td>, +own: List<&2, String>, p: Pr) -> Bool:
+  match z p:
+    case True{} p:
+      True{}
+    case False{} Pr{u, f}:
+      any.in(u, fw.go(4294967295n, tl, Fs{seen.of(own, Map.new(&2, Bool)), own}))
+
+def verdict.own(z: Bool, +tl: Map<&2, W.Td>, +own: List<&2, String>, pr: Pr) -> Maybe<&2, String>:
+  match z:
+    case False{}:
+      None{}
+    case True{}:
+      verdict.go(tl, own, wk.go(4294967295n, tl, Wk{seen.of(own, Map.new(&2, Bool)), own, Map.new(&2, List<&2, String>)}), pr)
+
+def pr.f.any(p: Pr) -> Bool:
+  match p:
+    case Pr{u, f}:
+      Bool.not(List.is_empty(&2, String, f))
+
+def verdict.at(z: Bool, +tl: Map<&2, W.Td>, evs: List<&2, Ev>, +pr: Pr) -> Maybe<&2, String>:
   match z:
     case True{}:
       None{}
     case False{}:
       +own = own.go(evs, tl, Map.new(&2, Bool))
-      verdict.go(tl, own, wk.go(4294967295n, tl, Wk{seen.of(own, Map.new(&2, Bool)), own, Map.new(&2, List<&2, String>)}), pr)
+      verdict.own(pr.reached(pr.f.any(pr), tl, own, pr), tl, own, pr)
 
 def verdict(+tl: Map<&2, W.Td>, evs: List<&2, Ev>) -> Maybe<&2, String>:
   +pr = pr.go(tl, Pr{Nil{}, Nil{}})
