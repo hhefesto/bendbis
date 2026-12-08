@@ -20,24 +20,25 @@ import ./Lower.bend as Lw
 # -------------
 
 type Sl is Type:
-  Sl{f: File, acc: List<&2, U32>, more: Bool}
+  Sl{f: File, acc: List<&2, List<&2, U32>>, more: Bool}
 
-# a chunk read: an empty one ends the file (the chunk is walked once)
-def slurp.more(g: File, xs: List<&2, U32>, acc: List<&2, U32>) -> Sl:
+# a chunk read: an empty one ends the file (the chunks are kept as read,
+# newest first, and joined at the end: a file of one chunk is that chunk)
+def slurp.more(g: File, xs: List<&2, U32>, acc: List<&2, List<&2, U32>>) -> Sl:
   match xs:
     case Nil{}:
       Sl{g, acc, False{}}
     case Con{h, t}:
-      Sl{g, List.reverse.go(&2, U32, Con{h, t}, acc), True{}}
+      Sl{g, Con{h, t} <> acc, True{}}
 
-def slurp.res(g: File, x: Result<&1, &1, U32 & String, List<&2, U32>>, acc: List<&2, U32>) -> IO(Sl):
+def slurp.res(g: File, x: Result<&1, &1, U32 & String, List<&2, U32>>, acc: List<&2, List<&2, U32>>) -> IO(Sl):
   match x:
     case Fail{(c, m)}:
       IO.pure(Sl, Sl{g, acc, False{}})
     case Done{xs}:
       IO.pure(Sl, slurp.more(g, xs, acc))
 
-def slurp.got(acc: List<&2, U32>, r: File & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(Sl):
+def slurp.got(acc: List<&2, List<&2, U32>>, r: File & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(Sl):
   (g, x) = r
   slurp.res(g, x, acc)
 
@@ -48,6 +49,16 @@ def slurp.step(s: Sl) -> IO(Sl):
         r : File & Result<&1, &1, U32 & String, List<&2, U32>> <- File.read_bytes(f, 1048576)
         slurp.got(acc, r)
 
+# the chunks (newest first) joined in the order read
+def slurp.cat(cs: List<&2, List<&2, U32>>) -> List<&2, U32>:
+  match cs:
+    case Nil{}:
+      Nil{}
+    case Con{c, Nil{}}:
+      c
+    case cs:
+      List.concat(&2, U32, List.reverse(&2, List<&2, U32>, cs))
+
 def slurp.go(fuel: Nat, s: Sl) -> IO(List<&2, U32>):
   match fuel s:
     case 1n+p Sl{f, acc, True{}}:
@@ -55,7 +66,7 @@ def slurp.go(fuel: Nat, s: Sl) -> IO(List<&2, U32>):
     case _ Sl{f, acc, m}:
       do IO<List<&2, U32>>:
         File.close(f)
-        return List.reverse(&2, U32, acc)
+        return slurp.cat(acc)
 
 def slurp.opened(r: Result<&1, &1, U32 & String, File>) -> IO(Maybe<&2, List<&2, U32>>):
   match r:
@@ -1025,6 +1036,18 @@ def par.then(r: LR, +file: String, +real: String, +ld: Ld) -> IO(LR):
       par.or(par.parse(l), file, real, ld)
     case LErr{e}:
       load.entry(file, real, ld)
+
+# load.par's first pass alone, and its second (pure: None where load.par
+# would read the entry again, one file after another)
+def load.lazy(+file: String, +real: String, ld: Ld) -> IO(LR):
+  load.entry(file, real, ld.lazy.on(ld))
+
+def par.try(r: LR) -> Maybe<&2, Ld>:
+  match r:
+    case LOk{l}:
+      par.parse(l)
+    case LErr{e}:
+      None{}
 
 # load.entry's answer, in two passes
 def load.par(+file: String, +real: String, +ld: Ld) -> IO(LR):

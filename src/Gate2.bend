@@ -161,15 +161,6 @@ def rn.say(r: V.Rn) -> IO(Unit):
     case V.RnFile{+p, t}:
       IO.bind(Result<&1, &1, U32 & String, File>, Unit, File.open(p, "w"), r => file.put(r, p, t))
 
-def check.main.at(p: Pb, act: Act, +f: String, +real: String, +bp: String, +lib: String) -> IO(Unit):
-  match p:
-    case PbErr{m}:
-      IO.die(Unit, 2, m)
-    case PbOk{bk, bc}:
-      do IO<Unit>:
-        r : V.Rn <- entry.rn(act, f, real, bp, bk, lib, bc)
-        rn.say(r)
-
 def is.need(r: Ld.LR) -> Bool:
   match r:
     case Ld.LErr{C.ErRaw{m}}:
@@ -177,12 +168,43 @@ def is.need(r: Ld.LR) -> Bool:
     case _:
       False{}
 
+def lr.bk(r: Ld.LR) -> L.Bk:
+  match r:
+    case Ld.LOk{ld}:
+      Ld.ld.bk(ld)
+    case Ld.LErr{e}:
+      L.bk.nil()
+
+# Base checked (base.prep) and the entry's files parsed (load.par's second
+# pass) at once: neither reads the other
+type Pp is Data:
+  Pp{p: Pb, m: Maybe<&2, Ld.Ld>}
+
+def base.both(br: Ld.LR, rl: Ld.LR, +bp: String, el: W.El) -> Pp:
+  a b = base.prep(br, bp, el) Ld.par.try(rl)
+  Pp{a, b}
+
+# Base's check (or its error), then the entry with its parse in hand (None:
+# read it again, one file after another, as load.par does), checked, and
+# what that check answers
+def check.main.pp(pp: Pp, +le: Ld.Ld, act: Act, +f: String, +real: String, +bp: String) -> IO(Unit):
+  match pp:
+    case Pp{PbErr{m}, mb}:
+      IO.die(Unit, 2, m)
+    case Pp{PbOk{bk, bc}, mb}:
+      do IO<Unit>:
+        r : Ld.LR <- Ld.par.or(mb, f, real, le)
+        o : V.Rn <- check.got(r, act, real, bp, bc)
+        rn.say(o)
+
 def check.main.r(z: Bool, +act: Act, r: Ld.LR, +f: String, +real: String, +bp: String, +lib: String) -> IO(Unit):
   match z:
     case True{}:
       do IO<Unit>:
-        br : Ld.LR <- Ld.base.load(bp, lib)
-        check.main.at(base.prep(br, bp, act.el(act)), act, f, real, bp, lib)
+        +br : Ld.LR <- Ld.base.load(bp, lib)
+        +le : Ld.Ld = Ld.ld.entry(bp, lr.bk(br), lib)
+        rl : Ld.LR <- Ld.load.lazy(f, real, le)
+        check.main.pp(base.both(br, rl, bp, act.el(act)), le, act, f, real, bp)
     case False{}:
       do IO<Unit>:
         o : V.Rn <- check.got(r, act, real, bp, V.bc.nil())
