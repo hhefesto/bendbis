@@ -848,6 +848,19 @@ law nf.nu.keys:
 def nf.nu.keys(x, y, f, b, e):
   {==}
 
+# an entry set before the environment grows is read after it (index 150's
+# key, 49, is in the first 64 cells; index 3's, 196, is past them)
+law nf.nu.grow:
+  for +x: String
+  for +y: String
+  for +f: U32
+  for +b: U32
+  for +e: U32
+  {H.nf.at(C.TLam{x, 150, C.TLam{y, 3, C.TAnn{C.TVar{x, 150, C.Sp{f, b, e}}, C.TVar{y, 3, C.NoSp{}}, C.NoSp{}}, C.NoSp{}, C.QL{}}, C.NoSp{}, C.QL{}}, 200) == H.nf.old(C.TLam{x, 150, C.TLam{y, 3, C.TAnn{C.TVar{x, 150, C.Sp{f, b, e}}, C.TVar{y, 3, C.NoSp{}}, C.NoSp{}}, C.NoSp{}, C.QL{}}, C.NoSp{}, C.QL{}}) : H.HR}
+
+def nf.nu.grow(x, y, f, b, e):
+  {==}
+
 # Book reads (Core's mp.find, read by Map.bit): the value Base's Map.get
 # answers, without its copy of the path. Instances small enough for
 # BendTT's fuel: a node at a character's bits ("b", "c"), one at a

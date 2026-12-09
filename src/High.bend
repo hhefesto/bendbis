@@ -1453,84 +1453,89 @@ type Ne is Data:
   NeH{h: H}
   NeT{t: Tp}
 
-# the environment: em.side's trie (key 0 here, odd left, even right)
-type Nv is Data:
-  NvTip{}
-  NvBin{v: Ne, l: Nv, r: Nv}
+# the environment: an Array of n = 2^d entries, index i's entry at its key
+# below o (nu.key). The parser numbers a file's binders upwards (frs), so
+# a def's keys are its own count below the count after it; a key past the
+# end has no entry, and a set past it doubles the Array until it fits.
+# The Array is one job's at a time and never shared, so a set or a lookup
+# is one cell, in place
+type Nw is Type:
+  Nw{o: U32, d: Nat, n: U32, a: Array<Ne>}
 
-# the environment: the trie, keyed by an index's distance below o (nu.key).
-# The parser numbers a file's binders upwards (frs), so a def's are its
-# own count below the count after it, and the trie is as deep as the
-# def's count needs, not the file's
-type Nw is Data:
-  Nw{o: U32, t: Nv}
-
-# a set's answer: the entry it replaced, and the trie
-type Sw0 is Data:
-  Sw0{old: Ne, t: Nv}
-
-# a lookup's answer: the entry, and the trie
-type Lk0 is Data:
-  Lk0{e: Nl, t: Nv}
-
-# the same, with the environment
-type Sw is Data:
+# a set's answer: the entry it replaced, and the environment
+type Sw is Type:
   Sw{old: Ne, m: Nw}
 
-type Lk is Data:
+# a lookup's answer: the entry, and the environment
+type Lk is Type:
   Lk{e: Nl, m: Nw}
-
-def nv.sw.l(w: Sw0, v: Ne, r: Nv) -> Sw0:
-  match w:
-    case Sw0{o, l}:
-      Sw0{o, NvBin{v, l, r}}
-
-def nv.sw.r(w: Sw0, v: Ne, l: Nv) -> Sw0:
-  match w:
-    case Sw0{o, r}:
-      Sw0{o, NvBin{v, l, r}}
-
-def nv.swap.go(fuel: Nat, m: Nv, side: Nat, +k: U32, x: Ne) -> Sw0:
-  match fuel m:
-    case 0n m:
-      Sw0{NeNo{}, m}
-    case 1n+f NvTip{}:
-      match side:
-        case 0n:
-          Sw0{NeNo{}, NvBin{x, NvTip{}, NvTip{}}}
-        case 1n:
-          +j = em.down(k, 1n)
-          nv.sw.l(nv.swap.go(f, NvTip{}, em.side(j), j, x), NeNo{}, NvTip{})
-        case _:
-          +j = em.down(k, 2n)
-          nv.sw.r(nv.swap.go(f, NvTip{}, em.side(j), j, x), NeNo{}, NvTip{})
-    case 1n+f NvBin{v, l, r}:
-      match side:
-        case 0n:
-          Sw0{v, NvBin{x, l, r}}
-        case 1n:
-          +j = em.down(k, 1n)
-          nv.sw.l(nv.swap.go(f, l, em.side(j), j, x), v, r)
-        case _:
-          +j = em.down(k, 2n)
-          nv.sw.r(nv.swap.go(f, r, em.side(j), j, x), v, l)
 
 # index i's key below o: o - i (mod 2^32, so one to one: the same entries
 # answer the same lookups)
 def nu.key(+o: U32, +i: U32) -> U32:
   (o - i : U32)
 
-def nv.sw.w(+o: U32, w: Sw0) -> Sw:
-  match w:
-    case Sw0{x, t}:
-      Sw{x, Nw{o, t}}
+def nl.of(e: Ne) -> Nl:
+  match e:
+    case NeNo{}:
+      NlNo{}
+    case NeB{k, d}:
+      NlB{k, d}
+    case NeH{h}:
+      NlH{h}
+    case NeT{t}:
+      NlT{t}
+
+# cell i's entry x (w: the Array it left, and x) and the k cells after it
+# moved into b
+def nv.copy(k: Nat, w: Array<Ne> & Ne, b: Array<Ne>, +i: U32) -> Array<Ne>:
+  match k:
+    case 0n:
+      (a, x) = w
+      Array.set(Ne, b, i, x)
+    case 1n+r:
+      (a, x) = w
+      nv.copy(r, Array.swap(Ne, a, (i + 1 : U32), NeNo{}), Array.set(Ne, b, i, x), (i + 1 : U32))
+
+# the least d at or past this one whose 2^d passes j (32 at most)
+def nv.dfor(fuel: Nat, +d: Nat, +n: U32, +j: U32) -> Nat:
+  match fuel:
+    case 0n:
+      d
+    case 1n+f:
+      Bool.pick(Nat, U32.is_lt(j, n), d, nv.dfor(f, Nat.add(d, 1n), (n * 2 : U32), j))
+
+def nv.grow.to(+d2: Nat, +o: U32, +n: U32, a: Array<Ne>) -> Nw:
+  Nw{o, d2, (1 << d2 : U32), nv.copy(Nat.sub(U32.to_nat(n), 1n), Array.swap(Ne, a, 0, NeNo{}), Array.new(Ne, d2, NeNo{}), 0)}
+
+# m with a cell for key j
+def nv.grow(m: Nw, +j: U32) -> Nw:
+  match m:
+    case Nw{+o, +d, +n, a}:
+      nv.grow.to(nv.dfor(32n, d, n, j), o, n, a)
+
+def nv.sw.of(+o: U32, +d: Nat, +n: U32, w: Array<Ne> & Ne) -> Sw:
+  (a, old) = w
+  Sw{old, Nw{o, d, n, a}}
+
+def nv.swap.in(m: Nw, +j: U32, x: Ne) -> Sw:
+  match m:
+    case Nw{o, d, n, a}:
+      nv.sw.of(o, d, n, Array.swap(Ne, a, j, x))
+
+def nv.swap.at(z: Bool, m: Nw, +j: U32, x: Ne) -> Sw:
+  match z:
+    case True{}:
+      nv.swap.in(m, j, x)
+    case False{}:
+      nv.swap.in(nv.grow(m, j), j, x)
 
 # m with index k bound to x, and what k was bound to (NeNo: nothing)
 def nv.swap(m: Nw, +k: U32, x: Ne) -> Sw:
   match m:
-    case Nw{+o, t}:
+    case Nw{+o, d, +n, a}:
       +j = nu.key(o, k)
-      nv.sw.w(o, nv.swap.go(em.fuel(), t, em.side(j), j, x))
+      nv.swap.at(U32.is_lt(j, n), Nw{o, d, n, a}, j, x)
 
 def nv.put.of(w: Sw) -> Nw:
   match w:
@@ -1541,64 +1546,37 @@ def nv.put.of(w: Sw) -> Nw:
 def nv.put(m: Nw, +k: U32, x: Ne) -> Nw:
   nv.put.of(nv.swap(m, k, x))
 
-def nv.lk.here(v: Ne, l: Nv, r: Nv) -> Lk0:
-  match v:
-    case NeNo{}:
-      Lk0{NlNo{}, NvBin{NeNo{}, l, r}}
-    case NeB{+k, +d}:
-      Lk0{NlB{k, d}, NvBin{NeB{k, d}, l, r}}
-    case NeH{+h}:
-      Lk0{NlH{h}, NvBin{NeH{h}, l, r}}
-    case NeT{+t}:
-      Lk0{NlT{t}, NvBin{NeT{t}, l, r}}
+def nv.lk.of(+o: U32, +d: Nat, +n: U32, w: Array<Ne> & Ne) -> Lk:
+  (a, e) = w
+  Lk{nl.of(e), Nw{o, d, n, a}}
 
-def nv.lk.l(w: Lk0, v: Ne, r: Nv) -> Lk0:
-  match w:
-    case Lk0{e, l}:
-      Lk0{e, NvBin{v, l, r}}
+def nv.look.in(m: Nw, +j: U32) -> Lk:
+  match m:
+    case Nw{o, d, n, a}:
+      nv.lk.of(o, d, n, Array.get(Ne, a, j))
 
-def nv.lk.r(w: Lk0, v: Ne, l: Nv) -> Lk0:
-  match w:
-    case Lk0{e, r}:
-      Lk0{e, NvBin{v, l, r}}
-
-def nv.look.go(fuel: Nat, m: Nv, side: Nat, +k: U32) -> Lk0:
-  match fuel m:
-    case 0n m:
-      Lk0{NlNo{}, m}
-    case _ NvTip{}:
-      Lk0{NlNo{}, NvTip{}}
-    case 1n+f NvBin{v, l, r}:
-      match side:
-        case 0n:
-          nv.lk.here(v, l, r)
-        case 1n:
-          +j = em.down(k, 1n)
-          nv.lk.l(nv.look.go(f, l, em.side(j), j), v, r)
-        case _:
-          +j = em.down(k, 2n)
-          nv.lk.r(nv.look.go(f, r, em.side(j), j), v, l)
-
-def nv.lk.w(+o: U32, w: Lk0) -> Lk:
-  match w:
-    case Lk0{e, t}:
-      Lk{e, Nw{o, t}}
+def nv.look.at(z: Bool, m: Nw, +j: U32) -> Lk:
+  match z:
+    case True{}:
+      nv.look.in(m, j)
+    case False{}:
+      Lk{NlNo{}, m}
 
 # index k's entry (em.get's), and m
 def nv.look(m: Nw, +k: U32) -> Lk:
   match m:
-    case Nw{+o, t}:
+    case Nw{+o, d, +n, a}:
       +j = nu.key(o, k)
-      nv.lk.w(o, nv.look.go(em.fuel(), t, em.side(j), j))
+      nv.look.at(U32.is_lt(j, n), Nw{o, d, n, a}, j)
 
 # Templates
 # ---------
 
 # templates of a list of patterns, and the environment
-type Tq is Data:
+type Tq is Type:
   Tq{xs: List<&2, Tp>, m: Nw}
 
-type TJ is Data:
+type TJ is Type:
   TjPs{ps: List<&2, C.Pat>, m: Nw}
   TjVar{lk: Lk, k: String, i: U32, q: C.Q, u: C.Sp, t: List<&2, C.Pat>}
   TjCtr{k: String, u: C.Sp, r: Tq, t: List<&2, C.Pat>}
@@ -1765,7 +1743,7 @@ def ev.of.nl(e: Nl) -> Ev:
       EvP{tp.pat1(tp.pats([x])), tp.em.go(4294967295n, [EjT{x}], EmTip{})}
 
 # the machine's environment for the variables vs, and m
-type Ce is Data:
+type Ce is Type:
   Ce{e: Em, m: Nw}
 
 def nv.em.add(z: Bool, +j: U32, e: Nl, acc: Em) -> Em:
@@ -1800,7 +1778,7 @@ def nu.slow(+t: C.Tm, m: Nw, +d: U32) -> Nr:
 type Sv is Data:
   Sv{i: U32, old: Ne}
 
-type NvL is Data:
+type NvL is Type:
   NvL{olds: List<&2, Sv>, m: Nw}
 
 def nv.sv.add(z: Bool, +j: U32, o: Ne, acc: List<&2, Sv>) -> List<&2, Sv>:
@@ -1829,10 +1807,10 @@ def nv.unlets(olds: List<&2, Sv>, m: Nw) -> Nw:
 # The walk
 # --------
 
-type Nr is Data:
+type Nr is Type:
   Nr{r: HR, m: Nw}
 
-type NU is Data:
+type NU is Type:
   NuT{t: C.Tm, m: Nw, d: U32}
   NuTs{ts: List<&2, C.Tm>, m: Nw, d: U32}
   NuCons{a: Nr, ts: List<&2, C.Tm>, d: U32}
@@ -1856,7 +1834,7 @@ type NU is Data:
   NuLet2{v: HR, b: Nr, ms: List<&2, Bm>, d: U32, s: C.Sp}
 
 def nr.drop(+msg: String, j: NU) -> Nr:
-  Nr{HRE{C.ErRaw{msg}}, Nw{0, NvTip{}}}
+  Nr{HRE{C.ErRaw{msg}}, Nw{0, 0n, 1, Array.new(Ne, 0n, NeNo{})}}
 
 def nu.go(+fuel: Nat, j: NU) -> Nr:
   match fuel j:
@@ -1978,13 +1956,75 @@ def nr.r(r: Nr) -> HR:
     case Nr{h, m}:
       h
 
-# nf(t), its environment keyed below top (any top: the keys are one to one;
-# the parser gives its binder count after the def, P.norm.by)
+# nf(t), its environment keyed below top (any top past t's indices: the
+# keys are one to one, and the Array holds them; the parser gives its
+# binder count after the def, P.norm.by)
 def nf.at(t: C.Tm, +top: U32) -> HR:
-  nr.r(nu.go(4294967295n, NuT{t, Nw{(top - 1 : U32), NvTip{}}, 0}))
+  nr.r(nu.go(4294967295n, NuT{t, Nw{(top - 1 : U32), 6n, 64, Array.new(Ne, 6n, NeNo{})}, 0}))
 
-def nf(t: C.Tm) -> HR:
-  nf.at(t, 0)
+# one past the greatest index t binds or reads (a share cell's aside)
+def ix.max(+i: U32, +acc: U32) -> U32:
+  Bool.pick(U32, Bool.or(U32.is_eq(i, C.MINUS()), U32.is_lt(i, acc)), acc, (i + 1 : U32))
+
+def ix.pats(ps: List<&2, C.Pat>, +acc: U32) -> U32:
+  match ps:
+    case Nil{}:
+      acc
+    case Con{C.PVar{k, +i, q, s}, r}:
+      ix.pats(r, ix.max(i, acc))
+    case Con{C.PCtr{k, xs, s}, r}:
+      ix.pats(r, ix.pats(xs, acc))
+
+def ix.bnds(bs: List<&2, C.Bnd>, +acc: U32) -> U32:
+  match bs:
+    case Nil{}:
+      acc
+    case Con{C.Bnd{k, +i, q, v}, t}:
+      ix.bnds(t, ix.max(i, acc))
+
+def ix.top.go(+fuel: Nat, js: List<&2, C.Tm>, +acc: U32) -> U32:
+  match fuel js:
+    case 0n _:
+      acc
+    case _ Nil{}:
+      acc
+    case 1n+f Con{t, r}:
+      match t:
+        case C.TVar{k, +i, s}:
+          ix.top.go(f, r, ix.max(i, acc))
+        case C.TVr{k, +i, s, q}:
+          ix.top.go(f, r, ix.max(i, acc))
+        case C.TSub{+i, v, g, s}:
+          ix.top.go(f, g <> r, ix.pats([v], ix.max(i, acc)))
+        case C.TLet{+bs, g, s}:
+          ix.top.go(f, List.append(&2, C.Tm, bnd.vals(bs), g <> r), ix.bnds(bs, acc))
+        case C.TTyp{g, s}:
+          ix.top.go(f, g <> r, acc)
+        case C.TMin{a, b, s}:
+          ix.top.go(f, a <> b <> r, acc)
+        case C.TAll{q, k, +i, A, B, s}:
+          ix.top.go(f, A <> B <> r, ix.max(i, acc))
+        case C.TLam{k, +i, g, s, q}:
+          ix.top.go(f, g <> r, ix.max(i, acc))
+        case C.TApp{g, x, s}:
+          ix.top.go(f, g <> x <> r, acc)
+        case C.TAdt{k, xs, rs, s}:
+          ix.top.go(f, List.append(&2, C.Tm, xs, r), acc)
+        case C.TCtr{k, xs, s}:
+          ix.top.go(f, List.append(&2, C.Tm, xs, r), acc)
+        case C.TMat{k, h, m, s}:
+          ix.top.go(f, h <> m <> r, acc)
+        case C.TEql{a, b, T, s}:
+          ix.top.go(f, a <> b <> T <> r, acc)
+        case C.TRwt{e, p, g, s}:
+          ix.top.go(f, e <> p <> g <> r, acc)
+        case C.TAnn{x, T, s}:
+          ix.top.go(f, x <> T <> r, acc)
+        case t:
+          ix.top.go(f, r, acc)
+
+def nf(+t: C.Tm) -> HR:
+  nf.at(t, ix.top.go(4294967295n, [t], 0))
 
 # whether a def body names a bare operator (a Ref is_op holds of) anywhere
 # (then P.norm.by takes the machine, whose error, the first operator in its
