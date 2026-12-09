@@ -230,9 +230,13 @@ s against 1.24 s; the trainer's step on the CPU, 74-86 ms against 78-90 ms
 The pin (commit 4e0efca): this flake's default package, a `bend` laid out
 as bend's own package, taken by ana with `--override-input bend2` (ana's
 flake.nix unchanged, no nixpkgs update); bendbis for checks, runs and -o,
-each with the reference's Base; --verdict to 2.0.39. Evaluated with nix,
-not built (building bendbis is clang -O3 on a 44 MB C file, about 6 GB);
-the same wrapper over this tree's build: ana's 264 files --check-only as
+each with the reference's Base; --verdict to 2.0.39. Built with nix (`nix
+build .#ana-pin --max-jobs 4 --cores 2`; clang -O3 on bendbis's 44 MB C peaks at
+6.3 GB, measured): its bend gives Everything.bend --check-only as 2.0.39
+byte for byte, Dense/Kern.bend --verdict ALL PROOFS CHECK, and TrainDense.bend
+-o BIN a trainer whose dense-identity run (6 steps, AdamW and Muon) writes
+2.0.39's checkpoints and logs byte for byte (abc795e1..., 072d8c35...);
+the same wrapper over this tree's local build: ana's 264 files --check-only as
 2.0.39 byte for byte. So the pin loses nothing in bytes on what was run,
 but is slower on runs, emission and the three biggest checks: not yet a
 pin to ship.

@@ -67,7 +67,8 @@
         pkgs.runCommand "bendbis" { nativeBuildInputs = [ (bendFor pkgs) ]; } ''
           export HOME=$TMPDIR
           cp -r ${./src} src
-          chmod -R u+w src
+          cp -r ${./lib} lib
+          chmod -R u+w src lib
           mkdir -p $out/bin
           bend src/Main.bend -o $out/bin/bendbis
         '';
