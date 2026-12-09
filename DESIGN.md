@@ -381,12 +381,12 @@ pertaining to ana": on every lane ana uses bend for, the same answers as
 only once bendbis dominates it. Measured on olimpo (mugen-ho.slice, 10
 cores), one process at a time, bendbis and 2.0.39 interleaved, unless said:
 
-| lane | bend 2.0.39 | bendbis (e2ac63e) | dominates? | how known |
+| lane | bend 2.0.39 | bendbis | dominates? | how known |
 |---|---|---|---|---|
-| --check-only, ana's 264 files | sum 212.0 s | sum 223.1 s; faster on 167 files, slower on 97 | no | tested: outputs 264/264 byte for byte |
-| (the slowest ratios) | SimDrive 9.3, chain 23.9, CorpusV2 31.6, ops 3.8 s | 13.9 (1.50x), 32.9 (1.37x), 39.1 (1.24x), 4.7 (1.24x) | no | tested |
-| (the best ratios) | AuthLawText 4.2, AuthLaw 4.5, Everything 1.23 s | 1.1 (0.23x), 1.6 (0.29x), 0.90 (0.73x) | yes | tested |
-| check memory peak | e.g. CorpusV2 9.0 GB, chain 6.6 GB | 1.8 GB, 1.4 GB; lower on all 264 | yes | tested |
+| --check-only, ana's 264 files (bendbis-check, eec4914, 12-09) | sum 212.1 s | sum 144.9 s; faster on 258 files, not on 6 (Box/Chain 1.07x, tests/collect 1.06x, Box/RunCfg 1.02x, Box/Watch 1.02x, tests/planwin 1.02x, Box/Evals 1.00x) | no, 6 files short | tested: outputs 264/264 byte for byte, median of 3 |
+| (the biggest) | CorpusV2 35.3, chain 24.4, Sim 24.2, SimDrive 9.4 s (12-09) | 26.2 (0.74x), 20.5 (0.84x), 16.0 (0.66x), 8.4 (0.89x) | yes | tested |
+| --check-only (e2ac63e, 12-08) | sum 212.0 s | sum 223.1 s; faster on 167 files, slower on 97 | no | tested |
+| check memory peak | e.g. CorpusV2 9.2 GB, chain 7.5 GB | 1.8 GB, 1.4 GB; lower on all 264 | yes | tested |
 | --verdict (Kern.bend) | 0.33 s, ALL PROOFS CHECK | none (milestone V not started) | no | |
 | -o X.c, TrainDense.bend | 9.0 s, 651 MB | 46.4 s, 1,188 MB; its C is 0e2f38f7's, not 2.0.39's | no | tested: C byte for byte 0e2f38f7's |
 | -o BIN | 2.0.39's emission + clang | bendbis's emission + clang; the binary 0e2f38f7's byte for byte | no | tested |
@@ -418,7 +418,8 @@ estimates marked):
   linked list (O(1) to extend). Next: an environment for the normal-form
   walk that extends in O(1) (the walk is top-down and binder numbers are a
   def's own, so an entry is never needed after its binder's scope);
-  expected (estimate) chain and ops at or under 2.0.39's time. Then the
+  expected (estimate) chain and ops at or under 2.0.39's time (done
+  12-09, below: chain 0.84x, ops 0.87x). Then the
   checker's rules (Check's ck.go, rs.put, ctr.find: 20-30%).
 - Check, small files: Base's check (about 40 ms of a 60 ms file) could
   go in the image too (its checked book holds closures, H terms and their
@@ -439,6 +440,47 @@ estimates marked):
   (above), since a run pays for emission. Not started.
 - Verdict: milestone V (safe.ts, 1,733 lines, and the elaborated term).
   Not started.
+
+**The check lane, 12-09** (commits 0b6ba79, ec7b29b, e0343b2, eec4914;
+the user, 12-08: the check lane first, faster on every one of ana's 264
+files with the same output and no higher memory):
+
+- The parser's normal form (High's nf, 39% + 20% of a parse of
+  tests/Sim.bend in em.get and em.set on a shared persistent trie) now
+  walks one environment that one job holds at a time (nu.go): a binder or
+  a Sub sets its entry and puts the old one back after its body, a Sub's
+  pattern is read once where it stands (a template), and the environment
+  is an Array of a def's own keys (one cell a set or a lookup). The same
+  normal form: LAWS.bend's nf.nu.* (H.nf.at == H.nf.old on a Sub over a
+  Lam's index, a Sub's pattern under a later Sub, a Let put back,
+  neighbouring keys, an Array that grows) and the six nf laws, under
+  --verdict; five mutants refused; the gates.
+- bendbis-check (flake.nix): upstream's comp.ts counted every type of
+  bendbis as shared (the "open" fact) because Io.bend kept a host Chan in
+  its scheduler's data and asked it again; a Chan is a law it cannot read
+  through. Conn.bend now holds that connect, and bendbis-check is the tree
+  with ConnOff.bend (no TCP.connect in a run) and CompOff.bend (no C
+  emission) in Conn.bend's and Comp.bend's places: 119 types counted as
+  shared instead of 415, no shared-block reads (BLK_SHR 0), half the C.
+  A check runs and emits nothing, so its answers are bendbis's (the
+  gates, both binaries). About a fifth of every check.
+- A book that fails its parallel check (tests/planwin.bend) is checked
+  again in order taking each try that minted no instance (bv.re.go),
+  not from its start; rs.put skips a name it already has (a lent walk).
+
+What is left: the six files are small (0.39-0.59 s), most of their time
+the parse of their imports, and the parse is slower with threads than
+without (Box/Chain: 205-230 ms on 1 thread, 274-301 ms on 8; its check
+184 ms on 1, 101-111 on 8). comp.ts's runtime runs a function that may
+fork ("forky") with its continuations as heap tasks once there is more
+than one thread, and every function that applies a closure is forky,
+since Clo~apply reaches every closure and IO's continuations are
+closures that reach the checker's forks. The parser applies closures at
+every step (Lex's P monad). A parser with no closures (its monad
+defunctionalized into jobs, as nf.go and ck.go are) would run its
+continuations on the stack at any thread count: about 70-90 ms of
+Box/Chain's 0.43 s (estimate, from the 1-thread parse). Not started: it
+is Lex.bend, Parse.bend, PHelp.bend and Res.bend (4,763 lines).
 
 **Emission, this round** (commit f390840): all 112,073 substitutions
 (h.sub, 1.39G of 2.80G work-loop entries on TrainDense.bend) came from
