@@ -83,9 +83,26 @@
         let
           b39 = bend39.packages.${pkgs.stdenv.hostPlatform.system}.default;
           bb = bendbisFor pkgs;
+          # The lanes (DESIGN.md, "ana-fit", the lanes): each goes to bendbis
+          # only once bendbis dominates it on ana (the same answers, faster,
+          # no higher memory peak; the user, 12-08). Today none does, so
+          # every lane is 2.0.39's: check (bendbis faster on 167 of ana's 264
+          # files, slower on 97), verdict (bendbis has none), -o (bendbis's
+          # emission about 5 times slower, and its C is 0e2f38f7's), runs
+          # (bendbis interprets: hours where 2.0.39 takes seconds). Set a
+          # lane to "bb" here when it dominates.
           wrap = pkgs.writeShellScript "bend" ''
             export BEND_NO_TELEMETRY=1 PATH=${pkgs.clang}/bin:$PATH
-            for a in "$@"; do [ "$a" = --verdict ] && exec ${b39}/bin/bend "$@"; done
+            check=39 verdict=39 emit=39 run=39
+            lane=$run
+            for a in "$@"; do
+              case "$a" in
+                --check-only) lane=$check ;;
+                --verdict) lane=$verdict ;;
+                -o) lane=$emit ;;
+              esac
+            done
+            [ "$lane" = 39 ] && exec ${b39}/bin/bend "$@"
             base=${b39}/libexec/bend/bend2/base.bend
             for a in "$@"; do [ "$a" = -o ] && base=${bend-src}/bend2/base.bend; done
             BENDBIS_BASE=$base exec ${bb}/bin/bendbis "$@"

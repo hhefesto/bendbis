@@ -373,6 +373,80 @@ with Lay.cap raised; and ana's offsets past 2^32 would need Nat (or a
 second U32) all the way to bulk.c. A native Arr (one runtime block past
 2^31 cells) is not needed for the leaf-by-leaf design and is not planned.
 
+### The lanes, and what dominating them takes (2026-12-08/09)
+
+The user, 12-08: "Improve bendbis until it is strictly dominant in all
+pertaining to ana": on every lane ana uses bend for, the same answers as
+2.0.39, faster, no higher memory peak; the pin sends a lane to bendbis
+only once bendbis dominates it. Measured on olimpo (mugen-ho.slice, 10
+cores), one process at a time, bendbis and 2.0.39 interleaved, unless said:
+
+| lane | bend 2.0.39 | bendbis (e2ac63e) | dominates? | how known |
+|---|---|---|---|---|
+| --check-only, ana's 264 files | sum 212.0 s | sum 223.1 s; faster on 167 files, slower on 97 | no | tested: outputs 264/264 byte for byte |
+| (the slowest ratios) | SimDrive 9.3, chain 23.9, CorpusV2 31.6, ops 3.8 s | 13.9 (1.50x), 32.9 (1.37x), 39.1 (1.24x), 4.7 (1.24x) | no | tested |
+| (the best ratios) | AuthLawText 4.2, AuthLaw 4.5, Everything 1.23 s | 1.1 (0.23x), 1.6 (0.29x), 0.90 (0.73x) | yes | tested |
+| check memory peak | e.g. CorpusV2 9.0 GB, chain 6.6 GB | 1.8 GB, 1.4 GB; lower on all 264 | yes | tested |
+| --verdict (Kern.bend) | 0.33 s, ALL PROOFS CHECK | none (milestone V not started) | no | |
+| -o X.c, TrainDense.bend | 9.0 s, 651 MB | 46.4 s, 1,188 MB; its C is 0e2f38f7's, not 2.0.39's | no | tested: C byte for byte 0e2f38f7's |
+| -o BIN | 2.0.39's emission + clang | bendbis's emission + clang; the binary 0e2f38f7's byte for byte | no | tested |
+| the binaries (trainer step, small4, CPU) | 78-90 ms | 74-86 ms (0e2f38f7's runtime) | not shown | 3 runs each: noise-sized |
+| runs, tests/train.bend | 2.74 s, 356 MB | no output in 7,200 s | no | tested (timeout) |
+
+Earlier claims of a faster check lane (Everything.bend 1.029 s against
+1.265 s; ana's 264 files' sums with 12 files at a time) were true for
+those measurements, but not file by file: with 12 processes at once, bun's
+own threads compete and 2.0.39 slows more. One file at a time, the first
+measurement of this round (bendbis at f390840) had bendbis slower on 254 of
+264 files. Most of a small file's cost was reading base.bend; with Base's
+read in the binary (src/Img.bend, src/BaseImg.bend, commit e2ac63e) a file
+importing only Base takes 0.06 s against 2.0.39's 0.13-0.17 s, and the
+picture is the table's.
+
+So the pin (flake.nix, packages.ana-pin) sends every lane to 2.0.39 today;
+its lane table says so, lane by lane.
+
+**Where each lane's time goes, and the next steps** (counted with the
+work-loop entry counters of diag/, per function and inclusive per caller;
+estimates marked):
+
+- Check, mid-size and big files. PHelp's P.norm.by, the parser's normal
+  form of each def body (bend.ts's term_lower(term_higher(t))), is 21% of
+  Box/Guard's work and 35% of tests/ops's, and High's environment (em.set's
+  path copies in a trie keyed by binder number, about 17 levels for big
+  defs) 24% of tests/chain's. bend.ts keeps the same environment as a
+  linked list (O(1) to extend). Next: an environment for the normal-form
+  walk that extends in O(1) (the walk is top-down and binder numbers are a
+  def's own, so an entry is never needed after its binder's scope);
+  expected (estimate) chain and ops at or under 2.0.39's time. Then the
+  checker's rules (Check's ck.go, rs.put, ctr.find: 20-30%).
+- Check, small files: Base's check (about 40 ms of a 60 ms file) could
+  go in the image too (its checked book holds closures, H terms and their
+  environments; a bigger printer). A file that fails its check is checked
+  again one event after another (tests/planwin.bend 0.44 s against 0.25 s).
+- Emission: 67.0 -> 47 s this round (commit f390840, below); what is left
+  is spread (term keys, about a quarter of the work, comp.ts memoizes them
+  by object; uses; tables). Five times faster needs the units emitted in
+  parallel: each unit of a pass tried at once from the pass's start, then
+  kept in order when the facts, names and slots it read were not changed
+  by an earlier unit, else emitted again (the parallel check's way, R3).
+  Not started; a large change.
+- Runs: bendbis interprets a run (src/Io.bend over its own evaluator);
+  2.0.39 compiles the book to JavaScript (comp.ts's js_lib) and runs it
+  under bun's JIT. No interpreter closes that; a run needs a compiled
+  lane: comp.ts's JS emitter (about 310 lines and its 490-line runtime
+  text) ported to Bend and its output run by bun, then the emitter's speed
+  (above), since a run pays for emission. Not started.
+- Verdict: milestone V (safe.ts, 1,733 lines, and the elaborated term).
+  Not started.
+
+**Emission, this round** (commit f390840): all 112,073 substitutions
+(h.sub, 1.39G of 2.80G work-loop entries on TrainDense.bend) came from
+term_open under term_uses meeting pre-opened binders (ClO) with no os
+entry; such a binder now opens to its own probes and body, as comp.ts's
+FL.opens answers it. TrainDense.bend -o X.c 67.0 -> 47.0 s, the C byte for
+byte as before; m5 1,037/1,037; the goldens.
+
 ## bend and bendbis: the adjunction (the user's goal, 2026-11-27)
 
 The user, 11-27: "apply what you've learned in cata to ~/src/bendbis. I
