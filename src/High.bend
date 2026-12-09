@@ -311,6 +311,92 @@ def em.set.go(fuel: Nat, m: Em, side: Nat, +k: U32, x: Ev) -> Em:
 def em.set(m: Em, +k: U32, x: Ev) -> Em:
   em.set.go(em.fuel(), m, em.side(k), k, x)
 
+# The indices a body reads its environment at: every TVar's, every
+# pattern variable's (a TSub's pattern is read in the environment it is
+# bound in), each once. A closure means λx. ⟦b⟧(ev[i ↦ x]), and the machine
+# reads ev only at these, so a closure whose environment keeps only them
+# means the same (the law sb.keep, below); substitution walks only those.
+# whether i is in xs (z: whether the entry before was it)
+def tv.hz(xs: List<&2, U32>, z: Bool, +i: U32) -> Bool:
+  match xs z:
+    case _ True{}:
+      True{}
+    case Nil{} False{}:
+      False{}
+    case Con{+x, t} False{}:
+      tv.hz(t, U32.is_eq(x, i), i)
+
+def tv.has(xs: List<&2, U32>, +i: U32) -> Bool:
+  tv.hz(xs, False{}, i)
+
+def tv.add.at(z: Bool, +i: U32, acc: List<&2, U32>) -> List<&2, U32>:
+  match z:
+    case True{}:
+      acc
+    case False{}:
+      i <> acc
+
+def tv.add(+i: U32, +acc: List<&2, U32>) -> List<&2, U32>:
+  tv.add.at(tv.has(acc, i), i, acc)
+
+def tv.bnds(bs: List<&2, C.Bnd>, acc: List<&2, C.Tm>) -> List<&2, C.Tm>:
+  match bs:
+    case Nil{}:
+      acc
+    case Con{C.Bnd{k, i, q, v}, r}:
+      tv.bnds(r, v <> acc)
+
+def tv.pats(ps: List<&2, C.Pat>, acc: List<&2, U32>) -> List<&2, U32>:
+  match ps:
+    case Nil{}:
+      acc
+    case Con{C.PVar{k, +i, q, s}, r}:
+      tv.pats(r, tv.add(i, acc))
+    case Con{C.PCtr{k, xs, s}, r}:
+      tv.pats(r, tv.pats(xs, acc))
+
+def tv.go(+fuel: Nat, js: List<&2, C.Tm>, acc: List<&2, U32>) -> List<&2, U32>:
+  match fuel js:
+    case 0n _:
+      acc
+    case _ Nil{}:
+      acc
+    case 1n+f Con{t, r}:
+      match t:
+        case C.TVar{k, +i, s}:
+          tv.go(f, r, tv.add(i, acc))
+        case C.TSub{i, v, g, s}:
+          tv.go(f, g <> r, tv.pats([v], acc))
+        case C.TLet{bs, g, s}:
+          tv.go(f, tv.bnds(bs, g <> r), acc)
+        case C.TTyp{g, s}:
+          tv.go(f, g <> r, acc)
+        case C.TMin{a, b, s}:
+          tv.go(f, a <> b <> r, acc)
+        case C.TAll{q, k, i, A, B, s}:
+          tv.go(f, A <> B <> r, acc)
+        case C.TLam{k, i, g, s, q}:
+          tv.go(f, g <> r, acc)
+        case C.TApp{g, x, s}:
+          tv.go(f, g <> x <> r, acc)
+        case C.TAdt{k, xs, rs, s}:
+          tv.go(f, List.append(&2, C.Tm, xs, r), acc)
+        case C.TCtr{k, xs, s}:
+          tv.go(f, List.append(&2, C.Tm, xs, r), acc)
+        case C.TMat{k, h, m, s}:
+          tv.go(f, h <> m <> r, acc)
+        case C.TEql{a, b, T, s}:
+          tv.go(f, a <> b <> T <> r, acc)
+        case C.TRwt{e, p, g, s}:
+          tv.go(f, e <> p <> g <> r, acc)
+        case C.TAnn{x, T, s}:
+          tv.go(f, x <> T <> r, acc)
+        case t:
+          tv.go(f, r, acc)
+
+def tm.vars(t: C.Tm) -> List<&2, U32>:
+  tv.go(4294967295n, [t], Nil{})
+
 # Substitution (ClO): each probe numbered in ps (a variable whose index is
 # that number) replaced by its term in xs, everywhere in a term, closures'
 # environments included (a probe is a free variable: no closure binds it)
@@ -321,6 +407,8 @@ type Sb is Data:
   SbEm{e: Em}
   SbEv{v: Ev}
   SbBs{bs: List<&2, HB>}
+  SbPick{ks: List<&2, U32>, ev: Em, acc: Em}
+  SbPk{k: U32, ks: List<&2, U32>, ev: Em, v: Ev, acc: Em}
 
 def sb.h(r: Sb) -> H:
   match r:
@@ -431,14 +519,14 @@ def sb.go(+fuel: Nat, x: Sb, +ps: List<&2, U32>, +xs: List<&2, H>) -> Sb:
           SbEv{EvNo{}}
         case EvH{h}:
           SbEv{EvH{sb.h(sb.go(f, SbH{h}, ps, xs))}}
-        case EvP{p, m}:
-          SbEv{EvP{p, sb.em(sb.go(f, SbEm{m}, ps, xs))}}
+        case EvP{+p, m}:
+          SbEv{EvP{p, sb.em(sb.go(f, SbPick{tv.pats([p], Nil{}), m, EmTip{}}, ps, xs))}}
     case 1n+f SbCl{c}:
       match c:
-        case ClH{ev, i, b}:
-          SbCl{ClH{sb.em(sb.go(f, SbEm{ev}, ps, xs)), i, b}}
-        case ClL{ev, ms, b}:
-          SbCl{ClL{sb.em(sb.go(f, SbEm{ev}, ps, xs)), ms, b}}
+        case ClH{ev, i, +b}:
+          SbCl{ClH{sb.em(sb.go(f, SbPick{tm.vars(b), ev, EmTip{}}, ps, xs)), i, b}}
+        case ClL{ev, ms, +b}:
+          SbCl{ClL{sb.em(sb.go(f, SbPick{tm.vars(b), ev, EmTip{}}, ps, xs)), ms, b}}
         case ClExt{t, k, n, ys}:
           SbCl{ClExt{sb.h(sb.go(f, SbH{t}, ps, xs)), k, n, sb.hs(sb.go(f, SbHs{ys}, ps, xs))}}
         case ClRwt{a, T, s}:
@@ -451,6 +539,20 @@ def sb.go(+fuel: Nat, x: Sb, +ps: List<&2, U32>, +xs: List<&2, H>) -> Sb:
           SbCl{ClO{qs, sb.h(sb.go(f, SbH{b}, ps, xs))}}
         case ClEta{t, B, n}:
           SbCl{ClEta{sb.h(sb.go(f, SbH{t}, ps, xs)), sb.cl(sb.go(f, SbCl{B}, ps, xs)), n}}
+
+    # only the entries the body reads (tm.vars), each substituted once
+    case 1n+f SbPick{ks, +ev, acc}:
+      match ks:
+        case Nil{}:
+          SbEm{acc}
+        case Con{+k, r}:
+          sb.go(f, SbPk{k, r, ev, em.get(ev, k), acc}, ps, xs)
+    case 1n+f SbPk{+k, r, ev, v, acc}:
+      match v:
+        case EvNo{}:
+          sb.go(f, SbPick{r, ev, acc}, ps, xs)
+        case v:
+          sb.go(f, SbPick{r, ev, em.set(acc, k, sb.ev(sb.go(f, SbEv{v}, ps, xs)))}, ps, xs)
 
 def h.sub(t: H, ps: List<&2, U32>, xs: List<&2, H>) -> H:
   sb.h(sb.go(4294967295n, SbH{t}, ps, xs))
