@@ -14,8 +14,16 @@
     flake = false;
   };
 
+  # bend 2.0.39, the release ana pins (ana's flake.lock: bendlang/bend
+  # 0ba4e5ec): ana-fit's pin answers --verdict with it, and checks and runs
+  # read its base.bend (DESIGN.md, "ana-fit")
+  inputs.bend39 = {
+    url = "github:bendlang/bend/0ba4e5ec0d3c9e93d653883b9184488468040001";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
   outputs =
-    { self, nixpkgs, bend-src }:
+    { self, nixpkgs, bend-src, bend39 }:
     let
       systems = [
         "x86_64-linux"
@@ -51,6 +59,43 @@
         '';
       # comp.ts's C runtime with its four holes a NUL each (lib/runtime_c.txt
       # is this file; gate/runtime_c.sh checks they agree)
+      # bendbis itself: src/Main.bend built by upstream bend at the pin, as
+      # `bend FILE -o BIN` builds a binary (upstream's comp.ts emits the C,
+      # clang 21 -O3 builds it; the clang step peaks at several GB)
+      bendbisFor =
+        pkgs:
+        pkgs.runCommand "bendbis" { nativeBuildInputs = [ (bendFor pkgs) ]; } ''
+          export HOME=$TMPDIR
+          cp -r ${./src} src
+          chmod -R u+w src
+          mkdir -p $out/bin
+          bend src/Main.bend -o $out/bin/bendbis
+        '';
+      # ana's pin (DESIGN.md, "ana-fit"): a `bend` laid out as bend's own
+      # package (bin/bend; libexec/bend/bend2 with 2.0.39's bendtt.lean and
+      # base.bend), so ana takes it with `--override-input bend2 THIS`.
+      # bendbis answers checks, runs and -o, each with the reference's Base
+      # (2.0.39's for checks and runs, 0e2f38f7's for -o, the C lane's
+      # oracle); --verdict, which bendbis does not have yet, is 2.0.39's own
+      anaPinFor =
+        pkgs:
+        let
+          b39 = bend39.packages.${pkgs.stdenv.hostPlatform.system}.default;
+          bb = bendbisFor pkgs;
+          wrap = pkgs.writeShellScript "bend" ''
+            export BEND_NO_TELEMETRY=1 PATH=${pkgs.clang}/bin:$PATH
+            for a in "$@"; do [ "$a" = --verdict ] && exec ${b39}/bin/bend "$@"; done
+            base=${b39}/libexec/bend/bend2/base.bend
+            for a in "$@"; do [ "$a" = -o ] && base=${bend-src}/bend2/base.bend; done
+            BENDBIS_BASE=$base exec ${bb}/bin/bendbis "$@"
+          '';
+        in
+        pkgs.runCommand "bend-ana-fit" { } ''
+          mkdir -p $out/bin $out/libexec/bend/bend2
+          cp ${wrap} $out/bin/bend
+          ln -s ${b39}/libexec/bend/bend2/bendtt.lean $out/libexec/bend/bend2/bendtt.lean
+          ln -s ${b39}/libexec/bend/bend2/base.bend $out/libexec/bend/bend2/base.bend
+        '';
       runtimeCFor =
         pkgs:
         pkgs.runCommand "runtime-c" { nativeBuildInputs = [ pkgs.bun ]; } ''
@@ -69,7 +114,11 @@
         bend = bendFor pkgs;
         lean4 = leanFor pkgs;
         bendtt = bendttFor pkgs;
-        default = bendFor pkgs;
+        bendbis = bendbisFor pkgs;
+        ana-pin = anaPinFor pkgs;
+        # the ana-fit branch: the pin is the default, so ana takes it with
+        # `nix ... --override-input bend2 PATH-OF-THIS-TREE`
+        default = anaPinFor pkgs;
       });
 
       # `nix develop`: bend (upstream, the pinned commit) with $BENDTT, so
