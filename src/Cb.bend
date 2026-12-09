@@ -856,9 +856,27 @@ def op.store(z: Bool, +key: String, +o: Op, st: St) -> OpS:
 def op.fin(+ps: List<&2, H.H>, +key: String, z: Bool, +r: Hs, +pn: U32, +lid: U32, os: Map<&2, Op>, fs: Map<&2, Fn>, ls: Map<&2, Lay>, nd: Map<&2, Lay>, um: Map<&2, Map<&2, U32>>) -> OpS:
   op.store(z, key, Op{ps, hs.head(hs.hs(r))}, St{pn, hs.n(r), lid, os, fs, ls, nd, um})
 
-# a binder's first opening: fresh probes, the body read on them, tagged
+# a pre-opened binder's probes: its closure's own probe numbers (ClO's
+# ps), under its binders' names (probe.of)
+def clo.probes(bs: List<&2, H.HB>, ns: List<&2, U32>) -> List<&2, H.H>:
+  match bs ns:
+    case Con{H.HB{k, i, q, v}, t} Con{+n, r}:
+      probe.of(k, n) <> clo.probes(t, r)
+    case _ _:
+      Nil{}
+
+# a binder's first opening: fresh probes, the body read on them, tagged.
+# A pre-opened binder (ClO: comp.ts's let_open and arm_self, whose opening
+# is stored in FL.opens when it is built) opens to its own probes and body,
+# as comp.ts's term_open answers it from FL.opens: no fresh probe, no
+# substitution. (bendbis met such binders missing from os, so each was
+# substituted afresh: 112,073 times on TrainDense.bend, half its emission.)
 def op.new(+bk: Bk, t: H.H, st: St) -> OpS:
   match t st:
+    case H.HLam{+k, +i, H.ClO{Con{+n, Nil{}}, b}, s, q} st:
+      op.store(U32.is_ge(i, TAG()), U32.show(i), Op{[probe.of(k, n)], b}, st)
+    case H.HLet{+bs, H.ClO{ns, b}, s} st:
+      op.store(U32.is_ge(hb.tag(bs), TAG()), U32.show(hb.tag(bs)), Op{clo.probes(bs, ns), b}, st)
     case H.HLam{+k, +i, cl, s, q} St{+pn, +tg, +lid, os, fs, ls, nd, um}:
       +p = probe.of(k, pn)
       op.fin([p], U32.show(i), U32.is_ge(i, TAG()), rt.one(W.apc(bk.real(bk), cl, p), tg), (pn + 1 : U32), lid, os, fs, ls, nd, um)
