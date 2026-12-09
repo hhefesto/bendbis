@@ -8,6 +8,9 @@ import ./Err.bend as E
 import ./Load.bend as Ld
 import ./Wnf.bend as W
 import ./Check.bend as K
+import ./Img.bend as I
+import ./ImgH.bend as J
+import ./BaseChk.bend as BC
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -801,6 +804,100 @@ def base.got(r: K.KR<Unit>, +bb: Bb, bf: List<&2, Ld.Fr>) -> Br:
 def base.check(+frs: List<&2, Ld.Fr>, +base: String, el: W.El) -> Br:
   +bb = bb.frs(List.reverse(&2, Ld.Fr, frs), base, bb.nil())
   base.got(book.valid.seq(bb.evs(bb), bb.tl(bb), bc.nil(), ks.of(bb.th(bb), bb.ct(bb), bb.fs(bb), el)), bb, frs)
+
+# Base's check from its image (ImgH.bend): with no elaboration kept (a
+# check's and a run's), a Base whose text has an image's fingerprint is that
+# image's th, ct, fin and tp, with the file records and the frames as
+# base.check makes them; any other Base, or a check that keeps the
+# elaboration (C), is base.check's
+def el.is.off(e: W.El) -> Bool:
+  match e:
+    case W.ElOff{}:
+      True{}
+    case _:
+      False{}
+
+def fr.fp(frs: List<&2, Ld.Fr>, f: I.Fp) -> I.Fp:
+  match frs f:
+    case Nil{} f:
+      f
+    case Con{Ld.Fr{p, ns, al, ds, txt, fid}, t} I.Fp{n, h1, h2}:
+      fr.fp(t, I.fp.go(txt, n, h1, h2))
+
+# the fingerprint of Base's files' texts, in order
+def base.fp(frs: List<&2, Ld.Fr>) -> I.Fp:
+  fr.fp(frs, I.Fp{0, 2166136261, 7})
+
+# bb.frs's file records (the last file first), as base.check makes them
+# (Base's place, a file of no path, has none)
+def base.fis.at(none: Bool, fi: K.Fi, rest: List<&2, K.Fi>) -> List<&2, K.Fi>:
+  match none:
+    case True{}:
+      rest
+    case False{}:
+      fi <> rest
+
+def base.fis(frs: List<&2, Ld.Fr>) -> List<&2, K.Fi>:
+  match frs:
+    case Nil{}:
+      Nil{}
+    case Con{Ld.Fr{+p, ns, al, ds, txt, fid}, t}:
+      base.fis.at(String.is_empty(p), K.Fi{fid, txt, S.Fl{ns, al2.of(al)}}, base.fis(t))
+
+def base.chk.found(m: Maybe<&2, J.BChk>, +frs: List<&2, Ld.Fr>, +base: String, el: W.El) -> Br:
+  match m:
+    case Some{J.BChk{n, h1, h2, th, ct, fin, tp}}:
+      BrOk{Bc{th, ct, fin, tp, base.fis(frs), frs}}
+    case None{}:
+      base.check(frs, base, el)
+
+def base.check.at(off: Bool, +frs: List<&2, Ld.Fr>, +base: String, el: W.El) -> Br:
+  match off:
+    case True{}:
+      base.chk.found(J.find(base.fp(frs), BC.chks()), frs, base, el)
+    case False{}:
+      base.check(frs, base, el)
+
+def base.check.img(+frs: List<&2, Ld.Fr>, +base: String, +el: W.El) -> Br:
+  base.check.at(el.is.off(el), frs, base, el)
+
+# a check of Base, printed in full (basechk-check compares base.check's
+# and base.check.img's)
+def p.al2s(xs: List<&2, S.Al2>, acc: String) -> String:
+  match xs:
+    case Nil{}:
+      acc
+    case Con{S.Al2{a, ns}, t}:
+      "Al2{" ++ I.p.str(a, ", " ++ I.p.str(ns, "} " ++ p.al2s(t, acc)))
+
+def p.fl(f: S.Fl, acc: String) -> String:
+  match f:
+    case S.NoFl{}:
+      "NoFl{}" ++ acc
+    case S.Fl{ns, al}:
+      "Fl{" ++ I.p.str(ns, " " ++ p.al2s(al, "}" ++ acc))
+
+def p.fis(fs: List<&2, K.Fi>, acc: String) -> String:
+  match fs:
+    case Nil{}:
+      acc
+    case Con{K.Fi{+fid, txt, fl}, t}:
+      "Fi{" ++ I.p.u32(fid, " [" ++ I.p.u32s(txt, True{}, " " ++ p.fl(fl, "} " ++ p.fis(t, acc))))
+
+def br.text(r: Br) -> String:
+  match r:
+    case BrOk{Bc{th, ct, fin, tp, fi, bf}}:
+      "th " ++ J.p.mtd(th, "\nct " ++ J.p.mcr(ct, "\nfin " ++ J.p.mtd(fin, "\ntp " ++ J.p.mms(tp, "\nfi " ++ p.fis(fi, "\nbf " ++ Ld.p.frs(bf, "\n"))))))
+    case BrErr{e, fs}:
+      "BrErr"
+
+# BaseChk.bend's entry for a Base whose check passes, from its check
+def chk.of(r: Br, f: I.Fp) -> Maybe<&2, J.BChk>:
+  match r f:
+    case BrOk{Bc{th, ct, fin, tp, fi, bf}} I.Fp{n, h1, h2}:
+      Some{J.BChk{n, h1, h2, th, ct, fin, tp}}
+    case _ _:
+      None{}
 
 # book_promises
 # -------------

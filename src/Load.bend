@@ -85,6 +85,16 @@ def slurp(path: String) -> IO(Maybe<&2, List<&2, U32>>):
     r : Result<&1, &1, U32 & String, File> <- File.open(path, "r")
     slurp.opened(r)
 
+# an import's file, read only when the loader has not seen it: bend.ts's
+# book_load checks seen before it reads, and a seen file's bytes are never
+# looked at (LjSeen answers its cycle error or the loader as it is)
+def slurp.if(z: Bool, path: String) -> IO(Maybe<&2, List<&2, U32>>):
+  match z:
+    case True{}:
+      slurp(path)
+    case False{}:
+      IO.pure(Maybe<&2, List<&2, U32>>, Some{Nil{}})
+
 # The loader's state
 # ------------------
 
@@ -673,7 +683,7 @@ def ld.go(+fuel: Nat, j: LJ, +ld: Ld) -> IO(LR):
           +sp = imp.err("", None{}, fc.txt(fc), ld.fid(ld), (at + index.of.go(l, m1, 0) : U32))
           ic.then(imp.check(fc, ms, as, T.str(line), sp), +path =>
             (do IO<LR>:
-              mb : Maybe<&2, List<&2, U32>> <- slurp(path)
+              mb : Maybe<&2, List<&2, U32>> <- slurp.if(Nat.is_eq(ld.seen(path, ld), 0n), path)
               mb.then(mb, sp.with(sp, "no such file: " ++ path, None{}), bytes =>
                 ic.then(imp.sub(fc, path, ms, sp, ld.lib(ld)), +sub =>
                   (do IO<LR>:

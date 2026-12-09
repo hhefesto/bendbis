@@ -36,7 +36,7 @@ def base.prep.got(r: V.Br, bk: L.Bk) -> Pb:
 def base.prep(r: Ld.LR, +bp: String, el: W.El) -> Pb:
   match r:
     case Ld.LOk{+ld}:
-      base.prep.got(V.base.check(Ld.ld.files(ld), bp, el), Ld.ld.bk(ld))
+      base.prep.got(V.base.check.img(Ld.ld.files(ld), bp, el), Ld.ld.bk(ld))
     case Ld.LErr{e}:
       PbErr{"bendbis: Base did not parse:\n" ++ E.Err.show(e)}
 

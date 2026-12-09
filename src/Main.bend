@@ -10,6 +10,10 @@ import ./Gate2.bend as G2
 import ./Lower.bend as Lw
 import ./Img.bend as I
 import ./BaseImg.bend as BI
+import ./Valid.bend as V
+import ./Wnf.bend as W
+import ./ImgH.bend as J
+import ./BaseChk.bend as BCk
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -155,7 +159,7 @@ def main.gate1(fs: List<String>, c: Cfg) -> IO(Unit):
         gate1.base(base.err(br), fs, Cfg{cwd, bp, lib}, base.of(br), Maybe.default(&2, U32, U32.read(cs), 2000000))
 
 def main.code(+cmd: String) -> Nat:
-  Bool.pick(Nat, String.eq(cmd, "parse"), 1n, Bool.pick(Nat, String.eq(cmd, "gate1"), 2n, Bool.pick(Nat, String.eq(cmd, "blocks"), 3n, Bool.pick(Nat, String.eq(cmd, "gate2"), 4n, Bool.pick(Nat, String.eq(cmd, "lower"), 5n, Bool.pick(Nat, String.eq(cmd, "baseimg"), 6n, Bool.pick(Nat, String.eq(cmd, "baseimg-check"), 7n, 0n)))))))
+  Bool.pick(Nat, String.eq(cmd, "parse"), 1n, Bool.pick(Nat, String.eq(cmd, "gate1"), 2n, Bool.pick(Nat, String.eq(cmd, "blocks"), 3n, Bool.pick(Nat, String.eq(cmd, "gate2"), 4n, Bool.pick(Nat, String.eq(cmd, "lower"), 5n, Bool.pick(Nat, String.eq(cmd, "baseimg"), 6n, Bool.pick(Nat, String.eq(cmd, "baseimg-check"), 7n, Bool.pick(Nat, String.eq(cmd, "basechk"), 8n, Bool.pick(Nat, String.eq(cmd, "basechk-check"), 9n, 0n)))))))))
 
 # G(FILE) on stdout
 def main.lower.out(mb: Maybe<&2, List<&2, U32>>, +real: String, lib: String) -> IO(Unit):
@@ -258,6 +262,70 @@ def main.imgcheck(fs: List<String>, c: Cfg) -> IO(Unit):
     case _ _:
       IO.die(Unit, 2, USAGE())
 
+# bendbis basechk FILE..: src/BaseChk.bend for these base.bend files (each
+# read as Base, then checked as Valid's base.check checks it, with no
+# elaboration kept)
+def chk.img.text(m: Maybe<&2, J.BChk>, +f: String) -> String:
+  match m:
+    case Some{c}:
+      J.p.chk(c, "")
+    case None{}:
+      "bendbis: no check of " ++ f
+
+def chk.text(r: Ld.LR, +p: String, +f: String) -> String:
+  match r:
+    case Ld.LOk{ld}:
+      +frs = Ld.ld.files(ld)
+      chk.img.text(V.chk.of(V.base.check(frs, p, W.el.off()), V.base.fp(frs)), f)
+    case Ld.LErr{e}:
+      "bendbis: no check of " ++ f
+
+def chk.one(+f: String, +c: Cfg) -> IO(String):
+  match c:
+    case Cfg{+cwd, bp, +lib}:
+      +p = Pa.p.resolve(cwd, f)
+      do IO<String>:
+        r : Ld.LR <- Ld.base.load(p, lib)
+        return chk.text(r, p, f)
+
+def chk.all(fs: List<String>, +c: Cfg, acc: List<&2, String>) -> IO(List<&2, String>):
+  match fs:
+    case Nil{}:
+      IO.pure(List<&2, String>, List.reverse(&2, String, acc))
+    case Con{+f, t}:
+      do IO<List<&2, String>>:
+        s : String <- chk.one(f, c)
+        chk.all(t, c, s <> acc)
+
+def CHK_HEAD() -> String:
+  "import Base\nimport ./Core.bend as C\nimport ./High.bend as H\nimport ./Wnf.bend as W\nimport ./ImgH.bend as J\n\n# made by gate/basechk.sh (`bendbis basechk FILE..`): Base's check, for\n# each base.bend bendbis knows (ImgH.bend); edit nothing here by hand\ndef chks() -> List<&2, J.BChk>:\n  ["
+
+def main.basechk(fs: List<String>, c: Cfg) -> IO(Unit):
+  do IO<Unit>:
+    xs : List<&2, String> <- chk.all(fs, c, Nil{})
+    IO.print(CHK_HEAD() ++ String.join(xs, ",\n   ") ++ "]")
+
+# bendbis basechk-check FILE: FILE read as Base, checked as base.check
+# checks it and as bendbis's build answers it (its image when it has one),
+# both printed in full, compared
+def chk.cmp(r: Ld.LR, +p: String) -> IO(Unit):
+  match r:
+    case Ld.LOk{ld}:
+      +frs = Ld.ld.files(ld)
+      img.cmp(Maybe.is_some(&2, J.BChk, J.find(V.base.fp(frs), BCk.chks())), V.br.text(V.base.check(frs, p, W.el.off())), V.br.text(V.base.check.img(frs, p, W.el.off())))
+    case Ld.LErr{e}:
+      IO.die(Unit, 1, "bendbis: Base did not load")
+
+def main.chkcheck(fs: List<String>, c: Cfg) -> IO(Unit):
+  match fs c:
+    case Con{f, Nil{}} Cfg{cwd, bp, lib}:
+      +p = Pa.p.resolve(cwd, f)
+      do IO<Unit>:
+        r : Ld.LR <- Ld.base.load(p, lib)
+        chk.cmp(r, p)
+    case _ _:
+      IO.die(Unit, 2, USAGE())
+
 # a command, or (k = 0) `bendbis FILE [args]`: check FILE, then run main
 def main.cmd(k: Nat, +f: String, fs: List<String>, c: Cfg) -> IO(Unit):
   match k:
@@ -275,6 +343,10 @@ def main.cmd(k: Nat, +f: String, fs: List<String>, c: Cfg) -> IO(Unit):
       main.baseimg(fs, c)
     case 7n:
       main.imgcheck(fs, c)
+    case 8n:
+      main.basechk(fs, c)
+    case 9n:
+      main.chkcheck(fs, c)
     case _:
       main.check(G2.ActRun{}, f, c)
 
