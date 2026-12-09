@@ -7,6 +7,8 @@ import ./Err.bend as E
 import ./Parse.bend as Ps
 import ./PHelp.bend as X
 import ./Lower.bend as Lw
+import ./Img.bend as I
+import ./BaseImg.bend as BI
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -707,12 +709,152 @@ def ld.new(+base: String, bk: L.Bk, lib: String) -> Ld:
 def BASE_FID() -> U32:
   1000000
 
-# load base.bend (at its real path) into an empty book: the Base layer
+# A foreign def's imports are paths from base.bend's directory, joined to
+# it as the parser joins them (Path's p.dir, which ends in /, then the
+# import's text), so an image holds each one without the directory
+# (ffi.cut) and a read of the image joins it to the directory of the file
+# it stands for (ffi.put): two copies of one base.bend in two places read
+# as each file would.
+def ffi.put.go(fs: List<&2, String>, +dir: String) -> List<&2, String>:
+  match fs:
+    case Nil{}:
+      Nil{}
+    case Con{f, t}:
+      (dir ++ f) <> ffi.put.go(t, dir)
+
+def ffi.put(ds: List<&2, C.Dcl>, +dir: String) -> List<&2, C.Dcl>:
+  match ds:
+    case Nil{}:
+      Nil{}
+    case Con{C.DDef{k, n, x, T, v, u, fs, l, fl}, t}:
+      C.DDef{k, n, x, T, v, u, ffi.put.go(fs, dir), l, fl} <> ffi.put(t, dir)
+    case Con{d, t}:
+      d <> ffi.put(t, dir)
+
+# s without its prefix p, if it has it
+def cut.pre(p: String, s: String) -> Maybe<&2, String>:
+  match p s:
+    case SNil{} s:
+      Some{s}
+    case SCon{Chr{+a}, pt} SCon{Chr{+b}, st}:
+      Bool.pick(Maybe<&2, String>, U32.is_eq(a, b), cut.pre(pt, st), None{})
+    case _ _:
+      None{}
+
+def ffi.cut.add(+s: String, r: List<&2, String> & Bool) -> List<&2, String> & Bool:
+  (xs, ok) = r
+  (s <> xs, ok)
+
+def ffi.cut.bad(r: List<&2, String> & Bool) -> List<&2, String> & Bool:
+  (xs, ok) = r
+  (xs, False{})
+
+def ffi.cut.one(m: Maybe<&2, String>, r: List<&2, String> & Bool) -> List<&2, String> & Bool:
+  match m:
+    case Some{s}:
+      ffi.cut.add(s, r)
+    case None{}:
+      ffi.cut.bad(r)
+
+def ffi.cut.go(fs: List<&2, String>, +pre: String, ok: Bool) -> List<&2, String> & Bool:
+  match fs:
+    case Nil{}:
+      (Nil{}, ok)
+    case Con{f, t}:
+      ffi.cut.one(cut.pre(pre, f), ffi.cut.go(t, pre, ok))
+
+def ffi.cut.def(k: String, n: U32, x: U32, T: C.Tm, v: Maybe<&2, C.Tm>, u: Bool, r: List<&2, String> & Bool, l: Bool, fl: Bool, rest: List<&2, C.Dcl> & Bool) -> List<&2, C.Dcl> & Bool:
+  (fs, ok1) = r
+  (ds, ok2) = rest
+  (C.DDef{k, n, x, T, v, u, fs, l, fl} <> ds, Bool.and(ok1, ok2))
+
+def ffi.cons(d: C.Dcl, rest: List<&2, C.Dcl> & Bool) -> List<&2, C.Dcl> & Bool:
+  (ds, ok) = rest
+  (d <> ds, ok)
+
+# the declarations with each foreign import's directory cut, and whether
+# every import had it
+def ffi.cut(ds: List<&2, C.Dcl>, +pre: String) -> List<&2, C.Dcl> & Bool:
+  match ds:
+    case Nil{}:
+      (Nil{}, True{})
+    case Con{C.DDef{k, n, x, T, v, u, fs, l, fl}, t}:
+      ffi.cut.def(k, n, x, T, v, u, ffi.cut.go(fs, pre, True{}), l, fl, ffi.cut(t, pre))
+    case Con{d, t}:
+      ffi.cons(d, ffi.cut(t, pre))
+
+# base.bend's bytes read as a file (the read an image stands for)
+def base.read(+bytes: List<&2, U32>, +path: String, lib: String) -> IO(LR):
+  ld.go(4294967295n, LjRead{bytes, path, "", None{}, None{}}, Ld{L.bk.nil(), Nil{}, Nil{}, BASE_FID(), path, lib, False{}})
+
+# an image's read: what base.read leaves on the bytes it was made from (the
+# image holds all of it but the path, the library and the text)
+def base.of.img(i: I.BImg, +bytes: List<&2, U32>, +path: String, lib: String) -> LR:
+  match i:
+    case I.BImg{n, h1, h2, bk, ns, al, ds}:
+      LOk{Ld{bk, [Sn{path, True{}}], [Fr{path, ns, al, ffi.put(ds, Pa.p.dir(path)), T.of_bytes(bytes), BASE_FID()}], (BASE_FID() + 1 : U32), path, lib, False{}}}
+
+def base.img(m: Maybe<&2, I.BImg>, +bytes: List<&2, U32>, +path: String, lib: String) -> IO(LR):
+  match m:
+    case Some{i}:
+      IO.pure(LR, base.of.img(i, bytes, path, lib))
+    case None{}:
+      base.read(bytes, path, lib)
+
+def base.got(+bytes: List<&2, U32>, +path: String, lib: String) -> IO(LR):
+  base.img(I.find(I.fp(bytes), BI.imgs()), bytes, path, lib)
+
+# load base.bend (at its real path) into an empty book: the Base layer; a
+# base.bend with an image's fingerprint is that image (Img.bend)
 def base.load(+path: String, lib: String) -> IO(LR):
   do IO<LR>:
     mb : Maybe<&2, List<&2, U32>> <- slurp(path)
     mb.then(mb, C.ErRaw{"bendbis: cannot read Base at " ++ path}, bytes =>
-      ld.go(4294967295n, LjRead{bytes, path, "", None{}, None{}}, Ld{L.bk.nil(), Nil{}, Nil{}, BASE_FID(), path, lib, False{}}))
+      base.got(bytes, path, lib))
+
+# Images: made, and held to the read
+# ----------------------------------
+
+def img.ok(z: Bool, f: I.Fp, bk: L.Bk, ns: String, al: List<&2, L.Al>, ds: List<&2, C.Dcl>) -> Maybe<&2, I.BImg>:
+  match z f:
+    case True{} I.Fp{n, h1, h2}:
+      Some{I.BImg{n, h1, h2, bk, ns, al, ds}}
+    case _ _:
+      None{}
+
+def img.at(z: Bool, f: I.Fp, bk: L.Bk, ns: String, al: List<&2, L.Al>, r: List<&2, C.Dcl> & Bool) -> Maybe<&2, I.BImg>:
+  (ds, ok) = r
+  img.ok(Bool.and(z, ok), f, bk, ns, al, ds)
+
+# an image of a read, if the read has the shape base.of.img rebuilds
+def img.of(r: LR, +bytes: List<&2, U32>) -> Maybe<&2, I.BImg>:
+  match r:
+    case LOk{Ld{bk, Con{Sn{p, True{}}, Nil{}}, Con{Fr{q, ns, al, ds, txt, fid}, Nil{}}, n, b, l, False{}}}:
+      img.at(Bool.and(T.eq(txt, T.of_bytes(bytes)), Bool.and(U32.is_eq(fid, BASE_FID()), U32.is_eq(n, (BASE_FID() + 1 : U32)))), I.fp(bytes), bk, ns, al, ffi.cut(ds, Pa.p.dir(q)))
+    case _:
+      None{}
+
+def p.sn(xs: List<&2, Sn>, acc: String) -> String:
+  match xs:
+    case Nil{}:
+      acc
+    case Con{Sn{p, d}, t}:
+      "Sn{" ++ I.p.str(p, ", " ++ I.p.bool(d, "} " ++ p.sn(t, acc)))
+
+def p.frs(xs: List<&2, Fr>, acc: String) -> String:
+  match xs:
+    case Nil{}:
+      acc
+    case Con{Fr{p, ns, al, ds, txt, +fid}, t}:
+      "Fr{" ++ I.p.str(p, ", " ++ I.p.str(ns, ", [" ++ I.p.als(al, True{}, ", [" ++ I.p.dcls(ds, True{}, ", [" ++ I.p.u32s(txt, True{}, ", " ++ I.p.u32(fid, "} " ++ p.frs(t, acc)))))))
+
+# a read, printed in full (the gate compares an image's to the read's)
+def lr.text(r: LR) -> String:
+  match r:
+    case LOk{Ld{bk, seen, files, +fid, base, lib, lazy}}:
+      "Ld{" ++ I.p.bk(bk, " " ++ p.sn(seen, p.frs(files, I.p.u32(fid, " " ++ I.p.str(base, " " ++ I.p.str(lib, " " ++ I.p.bool(lazy, "}")))))))
+    case LErr{e}:
+      "LErr"
 
 # the loader state for a new entry over the Base layer
 def ld.entry(+base: String, bk: L.Bk, lib: String) -> Ld:

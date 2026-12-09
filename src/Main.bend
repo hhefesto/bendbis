@@ -8,6 +8,8 @@ import ./Load.bend as Ld
 import ./Gate.bend as G
 import ./Gate2.bend as G2
 import ./Lower.bend as Lw
+import ./Img.bend as I
+import ./BaseImg.bend as BI
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -153,7 +155,7 @@ def main.gate1(fs: List<String>, c: Cfg) -> IO(Unit):
         gate1.base(base.err(br), fs, Cfg{cwd, bp, lib}, base.of(br), Maybe.default(&2, U32, U32.read(cs), 2000000))
 
 def main.code(+cmd: String) -> Nat:
-  Bool.pick(Nat, String.eq(cmd, "parse"), 1n, Bool.pick(Nat, String.eq(cmd, "gate1"), 2n, Bool.pick(Nat, String.eq(cmd, "blocks"), 3n, Bool.pick(Nat, String.eq(cmd, "gate2"), 4n, Bool.pick(Nat, String.eq(cmd, "lower"), 5n, 0n)))))
+  Bool.pick(Nat, String.eq(cmd, "parse"), 1n, Bool.pick(Nat, String.eq(cmd, "gate1"), 2n, Bool.pick(Nat, String.eq(cmd, "blocks"), 3n, Bool.pick(Nat, String.eq(cmd, "gate2"), 4n, Bool.pick(Nat, String.eq(cmd, "lower"), 5n, Bool.pick(Nat, String.eq(cmd, "baseimg"), 6n, Bool.pick(Nat, String.eq(cmd, "baseimg-check"), 7n, 0n)))))))
 
 # G(FILE) on stdout
 def main.lower.out(mb: Maybe<&2, List<&2, U32>>, +real: String, lib: String) -> IO(Unit):
@@ -195,6 +197,67 @@ def main.gate2(fs: List<String>, c: Cfg) -> IO(Unit):
     case _ _:
       IO.die(Unit, 2, USAGE())
 
+# bendbis baseimg FILE..: src/BaseImg.bend for these base.bend files (Img.bend)
+def img.text(m: Maybe<&2, I.BImg>, +f: String) -> String:
+  match m:
+    case Some{i}:
+      I.p.img(i, "")
+    case None{}:
+      "bendbis: no image of " ++ f
+
+def img.one(+f: String, +c: Cfg) -> IO(String):
+  match c:
+    case Cfg{+cwd, bp, +lib}:
+      +p = Pa.p.resolve(cwd, f)
+      do IO<String>:
+        mb : Maybe<&2, List<&2, U32>> <- Ld.slurp(p)
+        +bytes : List<&2, U32> = Maybe.default(&2, List<&2, U32>, mb, Nil{})
+        r : Ld.LR <- Ld.base.read(bytes, p, lib)
+        return img.text(Ld.img.of(r, bytes), f)
+
+def img.all(fs: List<String>, +c: Cfg, acc: List<&2, String>) -> IO(List<&2, String>):
+  match fs:
+    case Nil{}:
+      IO.pure(List<&2, String>, List.reverse(&2, String, acc))
+    case Con{+f, t}:
+      do IO<List<&2, String>>:
+        s : String <- img.one(f, c)
+        img.all(t, c, s <> acc)
+
+def IMG_HEAD() -> String:
+  "import Base\nimport ./Core.bend as C\nimport ./Lex.bend as L\nimport ./Img.bend as I\n\n# made by gate/baseimg.sh (`bendbis baseimg FILE..`): Base's read, for each\n# base.bend bendbis knows (Img.bend); edit nothing here by hand\ndef imgs() -> List<&2, I.BImg>:\n  ["
+
+def main.baseimg(fs: List<String>, c: Cfg) -> IO(Unit):
+  do IO<Unit>:
+    xs : List<&2, String> <- img.all(fs, c, Nil{})
+    IO.print(IMG_HEAD() ++ String.join(xs, ",\n   ") ++ "]")
+
+# bendbis baseimg-check FILE: FILE read as a file and as bendbis's build
+# answers it (its image when it has one), both printed in full, compared
+def img.say(z: Bool, same: Bool, +n: Nat) -> IO(Unit):
+  match same:
+    case True{}:
+      IO.print(Bool.pick(String, z, "image: ", "no image: ") ++ "same (" ++ Nat.show(n) ++ " characters)")
+    case False{}:
+      IO.die(Unit, 1, Bool.pick(String, z, "image: ", "no image: ") ++ "DIFF")
+
+def img.cmp(z: Bool, +a: String, b: String) -> IO(Unit):
+  img.say(z, String.eq(a, b), String.length(a))
+
+def main.imgcheck(fs: List<String>, c: Cfg) -> IO(Unit):
+  match fs c:
+    case Con{f, Nil{}} Cfg{cwd, bp, lib}:
+      +p = Pa.p.resolve(cwd, f)
+      +l = lib
+      do IO<Unit>:
+        mb : Maybe<&2, List<&2, U32>> <- Ld.slurp(p)
+        +bytes : List<&2, U32> = Maybe.default(&2, List<&2, U32>, mb, Nil{})
+        r1 : Ld.LR <- Ld.base.read(bytes, p, l)
+        r2 : Ld.LR <- Ld.base.got(bytes, p, l)
+        img.cmp(Maybe.is_some(&2, I.BImg, I.find(I.fp(bytes), BI.imgs())), Ld.lr.text(r1), Ld.lr.text(r2))
+    case _ _:
+      IO.die(Unit, 2, USAGE())
+
 # a command, or (k = 0) `bendbis FILE [args]`: check FILE, then run main
 def main.cmd(k: Nat, +f: String, fs: List<String>, c: Cfg) -> IO(Unit):
   match k:
@@ -208,6 +271,10 @@ def main.cmd(k: Nat, +f: String, fs: List<String>, c: Cfg) -> IO(Unit):
       main.gate2(fs, c)
     case 5n:
       main.lower(fs, c)
+    case 6n:
+      main.baseimg(fs, c)
+    case 7n:
+      main.imgcheck(fs, c)
     case _:
       main.check(G2.ActRun{}, f, c)
 
