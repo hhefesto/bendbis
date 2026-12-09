@@ -272,6 +272,107 @@ Cost: one RTX 5090 on vast.ai, $0.34-0.45 an hour at the cheapest, $0.60-
 0.86 median (trackers, December 2026); the session under an hour, under
 $1. Renting waits on the user's OK.
 
+### The array type, Arr (the user, 2026-12-08)
+
+The user, 12-08, asked how ana should store more than 2^31 floats: "A new
+bendbis array type with its own meaning. Bendbis should have simple
+denotationa that naturally fit to ana. The array type of bendbis should be
+able to handle ana's use cases and still be as fast (and correct) as
+vanilla bend." And of the pin: "Improve bendbis until it is strictly
+dominant in all pertaining to ana".
+
+**What ana does with its store** (ana b52eebe, grep of bend/): one
+Array<F32> holds the model, gradients and optimizer state. It is made once
+(Array.new(F32, Lay.depth(ly), 0.0), TrainDense.bend; Lay.cap() = 2^31,
+checked in Nat by Lay.fits), read and written cell by cell by U32 offset
+(Dense/Io.bend's put and get, Decode, Dual, Kern; 46 Array.get and 26
+Array.set calls), copied (Array.clone, Dense/Dual.bend), listed in tests
+(Array.to_list), and handed whole to the bulk effects (bk.gemm, bk.mm,
+bk.einsum, ..., bk.read_f32be, bk.write_f32be), each working on regions
+given by U32 offsets. Array.fork and join appear only in Bang/ (GPU
+experiments, @unsafe).
+
+**The meaning.** An Arr<T> of n = 2^d cells, any depth d, means the list
+of its cells; an index i, a Nat of any size, names cell i mod n:
+
+    get.n(x, i)           = (x, cell i mod n of list(x))        List.get
+    list(set.n(x, i, v))  = list(x), cell i mod n now v          List.set
+    list(new(d, l, v))    = 2^d copies of v
+    clone(x)              = two Arrs, each list(x)
+
+and get(x, u), set(x, u, v) take a U32, as ana's offsets are: get.n and
+set.n at U32.to_nat(u). Base's Array<T> of depth d <= 31 means the same
+list with U32 indices mod 2^d, so the two agree wherever both exist: an
+Arr that fits one leaf is a Base array, One{a}, and its get and set are
+Array.get and Array.set themselves. Past 2^31 cells Base's Array has no
+meaning to keep (its size is a U32: at depth 32 Array.size is 0 and index
+0 aliases index 5, lib/ana/STORE.bend's wall laws); an Arr's size is a
+Nat. ana's bulk ops are homomorphisms in the leaf: Arr.on.io(x, i, f)
+runs f on the leaf holding cell i, and an op whose cells lie in one leaf
+leaves the Arr's list what it leaves in one Base array of the same
+cells. Since a leaf's size is a power of two at most 2^31, it divides
+2^32, so the op can even keep its global U32 offsets: the leaf's own
+wrap makes them local (tested below).
+
+**Representation** (lib/Arr.bend, plain Bend: it runs on upstream bend as
+it is, so G is the identity and no runtime changes). One{a}; or Big{n,
+hs, t}: a perfect binary tree t of Br nodes over leaves Lf{a} of one
+depth, hs each Br level's half size. A read or write past one leaf goes
+down to its leaf (down: the low half when the index is below the half
+size, else the high half at the index minus it), keeping the way back
+(Up), and rebuilds on the way up (up); both are a tail call a level, so
+the compiled descent is a loop and Arr.get on One stays Array.get,
+inlined. The operations are templates (~T): the compiler needs a closed
+element type for an Array ("an open Array element type" otherwise).
+
+**Laws** (lib/ana/ARR.bend; `bend lib/ana/ARR.bend --verdict`: ALL PROOFS
+CHECK under 0e2f38f7 and 2.0.39; 12 laws). Proven for every input:
+get.app and set.app (an append's cell i is the left list's when i is below
+its length, else the right list's at i minus it: what down decides at
+each level), two.get and two.set (the same for a Br node whose low half has
+h cells), down.up (going down to a leaf and back up rebuilds the tree,
+whatever the index: a read leaves the store as it found it, a write
+changes only its leaf), one.get, one.set and one.new (one leaf is Base's
+Array, read, write and allocation), with helpers pick.con, snd.one,
+min.self, sub.self. Not proven: that hs holds the halves' true sizes (it
+is built so by new and never changed; tested), and the leaves' own law
+(Base's Array.get as the list's cell: lib/ana/STORE.bend proves it at
+depths 0-2 and tests it to 27).
+
+**Tests** (compiled; each the same output built by 2.0.39 and by
+bendbis, whose C is 0e2f38f7's). lib/tests/arr.bend: 16 configurations
+(depths 0-26, leaves from 1 cell to the whole array), 1,500 writes each
+(by Nat index up to 2^40 and by U32), 4,500 reads against a log of the
+writes (the list meaning), half through a clone; where the Arr is one
+leaf, a Base Array beside it, bit for bit: 0 differ everywhere. ana's
+tests/arrstore.bend (in ana's branch bendbis-pin): 24 cases, an einsum and
+a product in a random leaf of a 4-leaf Arr of 2^16 cells against a Base
+array of the same cells: 0 cells differ, with Bulk.bend's definitions and
+with bulk.c's effects; the ops run on the wrong leaf differ (3,274 cells);
+the ops run on the leaf at their global offsets: 0 differ. Mutants
+(tools/arrmut.zsh in the scratch dir): 8 changed laws or helpers, each
+refused by --verdict at its law; 8 changed implementations (the compare
+<= for <, the high half without the shift, the half sizes reversed, one
+leaf read one off, no mod, the halves swapped going up or down, a clone
+whose copy has its halves swapped), each caught by arr.bend.
+
+**Speed** (lib/tests/arrbench.bend: 2^24 cells set one after another, then
+read and summed, one thread; built by 2.0.39; median of 9, interleaved,
+olimpo): Base's Array 0.093 s; Arr of one leaf 0.099 s (+6%); by Nat index
+0.107 s; Arr of four leaves 0.433 s (4.7 times: the descent, a Nat mod and
+the rebuild a cell). An earlier shape with the counts in a record around
+every leaf was 2.2 times Base's on one leaf; One{a} as its own constructor
+and the descent as tail calls brought it here. So at ana's sizes today (one
+leaf) the Arr costs a few percent on cell-by-cell loops and nothing on the
+bulk ops (one unwrap an op); past one leaf, cell-by-cell loops (ana's
+initial Io.put of the weights) pay the descent.
+
+**Not done.** ana does not use Arr yet: its store type, Io's put and get,
+Dual's clone, Run's effect calls (through on.io) and Ckpt would move to it,
+with Lay.cap raised; and ana's offsets past 2^32 would need Nat (or a
+second U32) all the way to bulk.c. A native Arr (one runtime block past
+2^31 cells) is not needed for the leaf-by-leaf design and is not planned.
+
 ## bend and bendbis: the adjunction (the user's goal, 2026-11-27)
 
 The user, 11-27: "apply what you've learned in cata to ~/src/bendbis. I
