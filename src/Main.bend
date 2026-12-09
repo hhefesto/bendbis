@@ -218,7 +218,8 @@ def main.two(z: Bool, +f: String, +o: String, c: Cfg) -> IO(Unit):
     case False{}:
       main.cmd(main.code(f), f, [o], c)
 
-# `bendbis FILE -o OUT` (milestone 5: OUT a .c file), else a command with
+# `bendbis FILE -o OUT` (OUT a .c file: the C; any other name: the binary
+# built from it, Build.bend), else a command with
 # two arguments
 def main.three(z: Bool, +f: String, +o: String, +out: String, c: Cfg) -> IO(Unit):
   match z:

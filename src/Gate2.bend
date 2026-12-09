@@ -11,6 +11,7 @@ import ./Valid.bend as V
 import ./Io.bend as Io
 import ./Comp.bend as Cp
 import ./Wnf.bend as W
+import ./Build.bend as Bd
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -159,6 +160,14 @@ def keep.end(k: V.Kp) -> IO(Unit):
 def keep.hold(k: V.Kp) -> IO(Unit):
   IO.bind(Unit, Unit, IO.sleep(4294967295), u => keep.end(k))
 
+# -o OUT: C text to OUT, or (OUT names a binary) the binary built from it
+def rn.file(bin: Bool, +p: String, t: String) -> IO(Unit):
+  match bin:
+    case True{}:
+      Bd.bin.say(p, t)
+    case False{}:
+      IO.bind(Result<&1, &1, U32 & String, File>, Unit, File.open(p, "w"), r => file.put(r, p, t))
+
 # a run's answer: its text and exit code, or an IO program to run
 def rn.say(r: V.Rn) -> IO(Unit):
   match r:
@@ -173,7 +182,7 @@ def rn.say(r: V.Rn) -> IO(Unit):
         +rc : U32 <- Io.run(w, m)
         IO.exit(rc)
     case V.RnFile{+p, t}:
-      IO.bind(Result<&1, &1, U32 & String, File>, Unit, File.open(p, "w"), r => file.put(r, p, t))
+      rn.file(Bd.is.bin(p), p, t)
 
 def is.need(r: Ld.LR) -> Bool:
   match r:
