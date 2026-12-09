@@ -68,6 +68,125 @@ depth wall, open element types and @unsafe aliasing (the runtime's arrays
 are mutable, Base's meaning is not), the stack-fault trap, and the speed
 of long loops and long strings (S: 6 timeouts).
 
+## ana-fit: the bendbis ana can pin (the user, 2026-12-08)
+
+The user, 2026-12-08: "on a subagent work on bendbis. I want a bendbis
+version that would be a good fit for ana. I also want correctness: use
+Conal Elliott's Denotational Design."
+
+The version is the branch `ana-fit`. What "a good fit" means, made
+precise below: ana pins bendbis ana-fit instead of bend 2.0.39 and loses
+nothing (every command ana runs gives the same bytes, none slower, none
+using more memory), and gets what ana needs that 2.0.39 cannot give, each
+addition given its meaning in plain Bend before it is built. Denotational
+design, as applied here: for each thing ana relies on, (1) a simple
+semantic model written in plain Bend (this is G, the reference); (2) the
+meaning function from the implementation to it; (3) the implementation a
+homomorphism of it (the meaning of an operation is the operation on
+meanings), its laws in Bend files; (4) the implementation proven against
+the laws where the checker can (`--verdict`: upstream 0e2f38f7's, and
+2.0.39's for ana's files) and tested where it cannot, with mutants that
+must fail. `ALL PROOFS CHECK` from `--check-only` is not a proof.
+
+**What ana does with bend** (ana b52eebe: flake.nix's packages and checks,
+bend/Box, run/ and tools/), the commands C_ana:
+
+1. check: `bend --check-only FILE` (the check `bend-spec` on
+   Everything.bend; Dense/Zero.bend and Dense/Live.bend in their checks;
+   each of the 264 files, ana's own practice);
+2. verdict: `bend Dense/Kern.bend --verdict` (the check `bend-kern`);
+3. build: `bend ENTRY -o BIN` (about 35 packages, the trainer
+   TrainDense.bend among them, and the checks' tests), and `bend
+   Box/BoxMain.bend -o box.c` (C carried to a rented box, built there);
+4. run: `bend FILE [ARGS]`, IO programs under upstream's io_run
+   (`Checks.bend suite`, `tests/train.bend`, `Checks.bend dense-run` and
+   `train-run`);
+5. the binaries' runs: the trainer and the golden tests (12: kern, zero,
+   live, batch, seq, small, bulk-cpu, dense, dualgrad, decode-dense,
+   prefill-dense, bradley), the dense-identity checkpoints.
+
+**(a) The toolchain, a refinement.** The model of a command c (its argv,
+the tree it reads, its environment and stdin) is what it shows: Obs =
+(stdout bytes, stderr bytes, exit code, the files it writes). A toolchain
+T means ⟦T⟧ : Cmd → Obs, and ana-fit must refine the reference on C_ana:
+
+    for every c in C_ana:  ⟦bendbis ana-fit⟧(c) = ⟦ref⟧(c)
+
+ref is bend 2.0.39 for checks, verdicts and runs. For a C text (`-o X.c`,
+and the C inside `-o BIN`) ref is upstream 0e2f38f7, the commit bendbis's
+emitter ports and is gated against: 2.0.39's C is not 0e2f38f7's
+(TrainDense.bend: 7,630,279 against 7,551,227 bytes, 177,100 diff lines,
+nearly all the runtime's text and its allocation calls), so under the pin
+ana's binaries are 0e2f38f7's binaries, and their runs are held to
+2.0.39's (the goldens' outputs, the dense-identity checkpoints). That is
+the one place the pin changes bytes ana ships: the user's call. Cost is
+part of the refinement: for each c, bendbis's wall time at most ref's
+(median of interleaved runs, the same machine and inputs) and its peak
+memory at most ref's. The meaning of upstream's bend is a JS program, not
+a Bend term, so (a) is tested by gates (tools/*.zsh, thin shims that run
+both and compare bytes), never proven.
+
+**(b) The store.** ana keeps its model, gradients and optimizer state in
+one Array<F32> and reads it by U32 offsets. Model (lib/ana/STORE.bend):
+an array means the total function from paths (the directions from the
+root, high half True) to cells, `at`; `put` updates it at one path; Base's
+index i at depth d is the path of i's d low bits, high bit first (`bits`),
+so indices wrap mod 2^d. Laws: `at(put(a, p, v), q)` is v where p and q
+reach the same cell and `at(a, q)` elsewhere; `at(new(d, v), p) = v`;
+`get(a, i) = (a, at(a, bits(d, i)))`; `set(a, i, v) = put(a, bits(d, i),
+v)`. The last two say Base's Array is a homomorphism into the model.
+
+**The wall** (the same file): at depth 32 Base's `Array.size` answers 0 (a
+U32 holds 2^32 as 0) and Base's get and set then walk the high half at
+every node, so a write to index 0 is read at index 5. So Base's own
+definition, the reference G, is not the model past 2^31 cells, and the
+runtime's cap (depth + log2 words a cell ≤ 31) cannot be lifted to 32 as
+a refinement: a compiled depth-32 array would disagree with G. A store
+past 2^31 F32 cells needs an addition with its own definition (an array
+whose size is not a U32, or a store of two arrays), specified before it
+is built; it is not a lifted cap.
+
+**(c) ana's bulk ops.** The meaning of each of the 9 foreign defs in
+ana's bend/BulkIo.bend (bk.gemm, bk.mm, bk.mm.q, bk.einsum, bk.einsum.q,
+bk.einsum.seq.q, bk.sync, bk.read_f32be, bk.write_f32be) is its plain-Bend
+definition in bend/Bulk.bend (B.gemm, B.mm, B.einsum.prim, ...): the law
+is `bk.op(x) = IO.pure(B.op(x))`, cell for cell, bit for bit. A foreign
+body is opaque to the checker, so the law is a promise, tested by ana's
+tests/bulk-cpu.bend (both lanes, every output's bits) on each executor.
+The float semantics it rests on: Bulk.bend's sums are an F32 add after an
+F32 multiply (two roundings), so no executor may contract them into an
+FMA (clang's default for C on x86-64 has no FMA to contract into; NVRTC
+contracts unless given `--fmad=false`, which one of bulk.c's two NVRTC
+programs is not given); exp and log are the double's rounded to F32 on
+the CPU and `expf`/`logf` on the GPU, so the GPU's bits differ until one
+definition (in the emitted source) serves both.
+
+**(d) Compiling ana's programs.** ana's Kern.bend states and proves that
+its compiler keeps the meaning: `run ∘ C = ⟦·⟧` (run.C, with run.app,
+low.app, low.C, C.hom, join.low). Any fusion ana-fit adds must be a `C`
+there, so the same laws hold; bendbis's own compile step (C text) is held
+by (a).
+
+**What ana-fit lacks today** (each a gap in "loses nothing"): `--verdict`
+(milestone V, not started; the check `bend-kern` needs it); `-o BIN`
+(bendbis writes C, not a binary: upstream's cli_build, clang -std=c11 -O3
+X.c -lpthread -lm, is not ported); C emission's speed (TrainDense.bend
+about 23 times upstream's time); the run lane on ana's IO programs
+(neither timed nor gated on them).
+
+**Status, 2026-12-08 (olimpo).**
+
+| item | status | what was run |
+|---|---|---|
+| (b) at.put, same.refl, at.put.same, at.new | proved | `bend lib/ana/STORE.bend --verdict`: ALL PROOFS CHECK under 0e2f38f7 (4.9 s) and 2.0.39 |
+| (b) get and set as the model, depths 0-2, every index and a wrapped one, symbolic cells | proved by computation | the same run (17 laws) |
+| (b) get and set as the model, depths 3-27 | tested | lib/ana/tests/store.bend (3,000 writes, 6,000 reads a depth, 10 depths at once): 0 differ, built by 2.0.39 and by bendbis (bendbis's C = 0e2f38f7's), the same output; a mutant model that ignores the wrap differs at every depth up to 20 |
+| (b) the wall: Base past depth 31 is not the model | proved by computation | wall.size, wall.model, wall.base in the same run |
+| (b) mutants | refused | put writing the high half low; bits low bit first; the wall claiming the model's answer; same true for parted paths; set at index 5 claimed at bits(4): each SOME PROOFS FAIL at its law |
+| (c) bk.op = B.op | tested | ana's tests/bulk-cpu.bend built by 2.0.39 and by bendbis: the same reference and effect outputs (2026-12-07) |
+| (d) run ∘ C = ⟦·⟧ | proved | `bend Dense/Kern.bend --verdict` under 2.0.39 and 0e2f38f7: ALL PROOFS CHECK |
+| (a) checks, C text, runs | tested | the gates of 2026-12-07 (56308a7): 264/264 checks as 2.0.39; 12 goldens and TrainDense's C as 0e2f38f7's; goldens' runs and dense-identity as 2.0.39's |
+
 ## bend and bendbis: the adjunction (the user's goal, 2026-11-27)
 
 The user, 11-27: "apply what you've learned in cata to ~/src/bendbis. I
