@@ -1411,8 +1411,580 @@ def nf.go(+fuel: Nat, j: NJ) -> HR:
         case C.TAnn{x, A, s}:
           nf.k2(nf.go(p, NjT{x, ev, d}), nf.go(p, NjT{A, ev, d}), LAnn{s})
 
-def nf(t: C.Tm) -> HR:
+def nf.old(t: C.Tm) -> HR:
   nf.go(4294967295n, NjT{t, EmTip{}, 0})
+
+# The normal form on one environment, threaded
+# --------------------------------------------
+# nf.go's environment is a persistent trie that every job holding it
+# shares: each Var's lookup walks shared nodes (each step counts its
+# fields up and its node down) and each binder copies a path. nu.go means
+# the same (nf, below, is nf.old's answer on every term) on one
+# environment that only one job holds at a time: a binder or a Sub sets
+# its entry, the body is normalized, the entry the binder found is put
+# back, and the environment goes on to the next part. Its nodes are never
+# shared, so a lookup or a set takes and rebuilds them in place. An entry
+# is a binder's Var(k, d) (NeB: nf.go's EvH{HVar{k, d}}), an HTerm (NeH),
+# or a Sub's pattern already read in the environment the Sub saw (NeT, a
+# template: each pattern variable with its entry there, Tp). nf.go reads a
+# Sub's pattern in that environment at each occurrence (EvP{v, ev}); the
+# entries it reads there are the template's, so the terms are the same.
+# An App whose head may become a Lam is the machine's (nf.slow), on an Em
+# made of the entries of the App's variables (the same answer: the machine
+# reads its environment only at the term's variables, and reads a Sub's
+# pattern only at the pattern's).
+
+# a Sub's pattern, each variable with its entry where the Sub was
+type Tp is Data:
+  TpVar{k: String, i: U32, q: C.Q, u: C.Sp, e: Nl}
+  TpCtr{k: String, xs: List<&2, Tp>, u: C.Sp}
+
+# an entry as a lookup answers it
+type Nl is Data:
+  NlNo{}
+  NlB{k: String, d: U32}
+  NlH{h: H}
+  NlT{t: Tp}
+
+# an entry as the environment holds it
+type Ne is Data:
+  NeNo{}
+  NeB{k: String, d: U32}
+  NeH{h: H}
+  NeT{t: Tp}
+
+# the environment: em.side's trie (key 0 here, odd left, even right)
+type Nv is Data:
+  NvTip{}
+  NvBin{v: Ne, l: Nv, r: Nv}
+
+# the environment: the trie, keyed by an index's distance below o (nu.key).
+# The parser numbers a file's binders upwards (frs), so a def's are its
+# own count below the count after it, and the trie is as deep as the
+# def's count needs, not the file's
+type Nw is Data:
+  Nw{o: U32, t: Nv}
+
+# a set's answer: the entry it replaced, and the trie
+type Sw0 is Data:
+  Sw0{old: Ne, t: Nv}
+
+# a lookup's answer: the entry, and the trie
+type Lk0 is Data:
+  Lk0{e: Nl, t: Nv}
+
+# the same, with the environment
+type Sw is Data:
+  Sw{old: Ne, m: Nw}
+
+type Lk is Data:
+  Lk{e: Nl, m: Nw}
+
+def nv.sw.l(w: Sw0, v: Ne, r: Nv) -> Sw0:
+  match w:
+    case Sw0{o, l}:
+      Sw0{o, NvBin{v, l, r}}
+
+def nv.sw.r(w: Sw0, v: Ne, l: Nv) -> Sw0:
+  match w:
+    case Sw0{o, r}:
+      Sw0{o, NvBin{v, l, r}}
+
+def nv.swap.go(fuel: Nat, m: Nv, side: Nat, +k: U32, x: Ne) -> Sw0:
+  match fuel m:
+    case 0n m:
+      Sw0{NeNo{}, m}
+    case 1n+f NvTip{}:
+      match side:
+        case 0n:
+          Sw0{NeNo{}, NvBin{x, NvTip{}, NvTip{}}}
+        case 1n:
+          +j = em.down(k, 1n)
+          nv.sw.l(nv.swap.go(f, NvTip{}, em.side(j), j, x), NeNo{}, NvTip{})
+        case _:
+          +j = em.down(k, 2n)
+          nv.sw.r(nv.swap.go(f, NvTip{}, em.side(j), j, x), NeNo{}, NvTip{})
+    case 1n+f NvBin{v, l, r}:
+      match side:
+        case 0n:
+          Sw0{v, NvBin{x, l, r}}
+        case 1n:
+          +j = em.down(k, 1n)
+          nv.sw.l(nv.swap.go(f, l, em.side(j), j, x), v, r)
+        case _:
+          +j = em.down(k, 2n)
+          nv.sw.r(nv.swap.go(f, r, em.side(j), j, x), v, l)
+
+# index i's key below o: o - i (mod 2^32, so one to one: the same entries
+# answer the same lookups)
+def nu.key(+o: U32, +i: U32) -> U32:
+  (o - i : U32)
+
+def nv.sw.w(+o: U32, w: Sw0) -> Sw:
+  match w:
+    case Sw0{x, t}:
+      Sw{x, Nw{o, t}}
+
+# m with index k bound to x, and what k was bound to (NeNo: nothing)
+def nv.swap(m: Nw, +k: U32, x: Ne) -> Sw:
+  match m:
+    case Nw{+o, t}:
+      +j = nu.key(o, k)
+      nv.sw.w(o, nv.swap.go(em.fuel(), t, em.side(j), j, x))
+
+def nv.put.of(w: Sw) -> Nw:
+  match w:
+    case Sw{o, m}:
+      m
+
+# m with index k bound to x
+def nv.put(m: Nw, +k: U32, x: Ne) -> Nw:
+  nv.put.of(nv.swap(m, k, x))
+
+def nv.lk.here(v: Ne, l: Nv, r: Nv) -> Lk0:
+  match v:
+    case NeNo{}:
+      Lk0{NlNo{}, NvBin{NeNo{}, l, r}}
+    case NeB{+k, +d}:
+      Lk0{NlB{k, d}, NvBin{NeB{k, d}, l, r}}
+    case NeH{+h}:
+      Lk0{NlH{h}, NvBin{NeH{h}, l, r}}
+    case NeT{+t}:
+      Lk0{NlT{t}, NvBin{NeT{t}, l, r}}
+
+def nv.lk.l(w: Lk0, v: Ne, r: Nv) -> Lk0:
+  match w:
+    case Lk0{e, l}:
+      Lk0{e, NvBin{v, l, r}}
+
+def nv.lk.r(w: Lk0, v: Ne, l: Nv) -> Lk0:
+  match w:
+    case Lk0{e, r}:
+      Lk0{e, NvBin{v, l, r}}
+
+def nv.look.go(fuel: Nat, m: Nv, side: Nat, +k: U32) -> Lk0:
+  match fuel m:
+    case 0n m:
+      Lk0{NlNo{}, m}
+    case _ NvTip{}:
+      Lk0{NlNo{}, NvTip{}}
+    case 1n+f NvBin{v, l, r}:
+      match side:
+        case 0n:
+          nv.lk.here(v, l, r)
+        case 1n:
+          +j = em.down(k, 1n)
+          nv.lk.l(nv.look.go(f, l, em.side(j), j), v, r)
+        case _:
+          +j = em.down(k, 2n)
+          nv.lk.r(nv.look.go(f, r, em.side(j), j), v, l)
+
+def nv.lk.w(+o: U32, w: Lk0) -> Lk:
+  match w:
+    case Lk0{e, t}:
+      Lk{e, Nw{o, t}}
+
+# index k's entry (em.get's), and m
+def nv.look(m: Nw, +k: U32) -> Lk:
+  match m:
+    case Nw{+o, t}:
+      +j = nu.key(o, k)
+      nv.lk.w(o, nv.look.go(em.fuel(), t, em.side(j), j))
+
+# Templates
+# ---------
+
+# templates of a list of patterns, and the environment
+type Tq is Data:
+  Tq{xs: List<&2, Tp>, m: Nw}
+
+type TJ is Data:
+  TjPs{ps: List<&2, C.Pat>, m: Nw}
+  TjVar{lk: Lk, k: String, i: U32, q: C.Q, u: C.Sp, t: List<&2, C.Pat>}
+  TjCtr{k: String, u: C.Sp, r: Tq, t: List<&2, C.Pat>}
+  TjCons{x: Tp, r: Tq}
+
+# a pattern variable's entry: a share cell's is not read (nf.vj)
+def tp.vj(cell: Bool, +i: U32, m: Nw) -> Lk:
+  match cell:
+    case True{}:
+      Lk{NlNo{}, m}
+    case False{}:
+      nv.look(m, i)
+
+def tp.go(+fuel: Nat, j: TJ) -> Tq:
+  match fuel j:
+    case 0n TjPs{ps, m}:
+      Tq{Nil{}, m}
+    case 0n TjVar{Lk{e, m}, k, i, q, u, t}:
+      Tq{Nil{}, m}
+    case 0n TjCtr{k, u, Tq{xs, m}, t}:
+      Tq{Nil{}, m}
+    case 0n TjCons{x, r}:
+      r
+    case 1n+p TjPs{ps, m}:
+      match ps:
+        case Nil{}:
+          Tq{Nil{}, m}
+        case Con{C.PVar{k, +i, q, u}, t}:
+          tp.go(p, TjVar{tp.vj(U32.is_eq(i, C.MINUS()), i, m), k, i, q, u, t})
+        case Con{C.PCtr{k, ys, u}, t}:
+          tp.go(p, TjCtr{k, u, tp.go(p, TjPs{ys, m}), t})
+    case 1n+p TjVar{Lk{e, m}, k, i, q, u, t}:
+      tp.go(p, TjCons{TpVar{k, i, q, u, e}, tp.go(p, TjPs{t, m})})
+    case 1n+p TjCtr{k, u, Tq{xs, m}, t}:
+      tp.go(p, TjCons{TpCtr{k, xs, u}, tp.go(p, TjPs{t, m})})
+    case 1n+p TjCons{x, Tq{xs, m}}:
+      Tq{x <> xs, m}
+
+def tp.first(xs: List<&2, Tp>) -> Tp:
+  match xs:
+    case Con{x, t}:
+      x
+    case Nil{}:
+      TpCtr{"", Nil{}, C.NoSp{}}
+
+# a Sub's pattern read in m
+def tp.of(v: C.Pat, m: Nw) -> Tq:
+  tp.go(4294967295n, TjPs{[v], m})
+
+# a binder's Var as nf.go answers it: Var(k, d) adopting the occurrence's
+# span (h.adopt), lowered (nf.h)
+def nu.bv.at(z: Bool, k: String, +d: U32, s: C.Sp) -> HR:
+  match z:
+    case True{}:
+      nf.h(h.adopt(HVar{k, d, C.NoSp{}}, s), d)
+    case False{}:
+      HRT{C.TVar{k, d, s}}
+
+def nu.bv(k: String, +d: U32, s: C.Sp) -> HR:
+  nu.bv.at(U32.is_eq(d, C.MINUS()), k, d, s)
+
+type XJ is Data:
+  XjT{t: Tp, s: C.Sp, d: U32}
+  XjTs{ts: List<&2, Tp>, s: C.Sp, d: U32}
+  XjV{cell: Bool, k: String, i: U32, s: C.Sp, e: Nl, d: U32}
+
+# a template at an occurrence of span s, at depth d: nf.go's answer for
+# the Sub's pattern as a term (patt.term(v, s)) in the Sub's environment
+def tp.ex(+fuel: Nat, j: XJ) -> HR:
+  match fuel j:
+    case 0n _:
+      HRE{C.ErRaw{"bendbis: term_higher ran out of fuel"}}
+    case 1n+p XjTs{ts, +s, +d}:
+      match ts:
+        case Nil{}:
+          HRTs{Nil{}}
+        case Con{t, r}:
+          nf.cons(tp.ex(p, XjT{t, s, d}), tp.ex(p, XjTs{r, s, d}))
+    case 1n+p XjT{t, +s, +d}:
+      match t:
+        case TpCtr{k, xs, u}:
+          nf.ks(tp.ex(p, XjTs{xs, s, d}), LCtr{k, C.sp.or(s, u)})
+        case TpVar{k, +i, q, u, e}:
+          tp.ex(p, XjV{U32.is_eq(i, C.MINUS()), k, i, C.sp.or(s, u), e, d})
+    case 1n+p XjV{cell, k, i, +s, e, +d}:
+      match cell:
+        case True{}:
+          HRT{C.TVar{k, i, s}}
+        case False{}:
+          match e:
+            case NlNo{}:
+              HRT{C.TRef{k, s, False{}}}
+            case NlB{kb, db}:
+              nu.bv(kb, db, s)
+            case NlH{h}:
+              nf.h(h.adopt(h, s), d)
+            case NlT{t}:
+              tp.ex(p, XjT{t, s, d})
+
+# Back to the machine's environment (nf.slow)
+# -------------------------------------------
+
+# the patterns of templates
+def tp.pats(xs: List<&2, Tp>) -> List<&2, C.Pat>:
+  match xs:
+    case Nil{}:
+      Nil{}
+    case Con{TpVar{k, i, q, u, e}, t}:
+      C.PVar{k, i, q, u} <> tp.pats(t)
+    case Con{TpCtr{k, ys, u}, t}:
+      C.PCtr{k, tp.pats(ys), u} <> tp.pats(t)
+
+def tp.pat1(ps: List<&2, C.Pat>) -> C.Pat:
+  match ps:
+    case Con{p, t}:
+      p
+    case Nil{}:
+      C.PCtr{"", Nil{}, C.NoSp{}}
+
+# the environment a template's pattern is read in: each variable's entry
+# (a share cell's is never read), a template's as EvP{its pattern, its
+# environment}
+type Ej is Data:
+  EjT{t: Tp}
+  EjV{cell: Bool, i: U32, e: Nl}
+
+def ej.ts(xs: List<&2, Tp>, r: List<&2, Ej>) -> List<&2, Ej>:
+  match xs:
+    case Nil{}:
+      r
+    case Con{x, t}:
+      EjT{x} <> ej.ts(t, r)
+
+def tp.em.go(+fuel: Nat, xs: List<&2, Ej>, acc: Em) -> Em:
+  match fuel xs:
+    case 0n _:
+      acc
+    case _ Nil{}:
+      acc
+    case 1n+f Con{EjT{TpCtr{k, ys, u}}, t}:
+      tp.em.go(f, ej.ts(ys, t), acc)
+    case 1n+f Con{EjT{TpVar{k, +i, q, u, e}}, t}:
+      tp.em.go(f, EjV{U32.is_eq(i, C.MINUS()), i, e} <> t, acc)
+    case 1n+f Con{EjV{True{}, i, e}, t}:
+      tp.em.go(f, t, acc)
+    case 1n+f Con{EjV{False{}, i, NlNo{}}, t}:
+      tp.em.go(f, t, acc)
+    case 1n+f Con{EjV{False{}, +i, NlB{kb, db}}, t}:
+      tp.em.go(f, t, em.set(acc, i, EvH{HVar{kb, db, C.NoSp{}}}))
+    case 1n+f Con{EjV{False{}, +i, NlH{h}}, t}:
+      tp.em.go(f, t, em.set(acc, i, EvH{h}))
+    case 1n+f Con{EjV{False{}, +i, NlT{+x}}, t}:
+      tp.em.go(f, t, em.set(acc, i, EvP{tp.pat1(tp.pats([x])), tp.em.go(f, [EjT{x}], EmTip{})}))
+
+def ev.of.nl(e: Nl) -> Ev:
+  match e:
+    case NlNo{}:
+      EvNo{}
+    case NlB{k, d}:
+      EvH{HVar{k, d, C.NoSp{}}}
+    case NlH{h}:
+      EvH{h}
+    case NlT{+x}:
+      EvP{tp.pat1(tp.pats([x])), tp.em.go(4294967295n, [EjT{x}], EmTip{})}
+
+# the machine's environment for the variables vs, and m
+type Ce is Data:
+  Ce{e: Em, m: Nw}
+
+def nv.em.add(z: Bool, +j: U32, e: Nl, acc: Em) -> Em:
+  match z e:
+    case True{} _:
+      acc
+    case False{} NlNo{}:
+      acc
+    case False{} e:
+      em.set(acc, j, ev.of.nl(e))
+
+def nv.em.go(vs: List<&2, U32>, w: Lk, +j: U32, z: Bool, acc: Em) -> Ce:
+  match vs w:
+    case Nil{} Lk{e, m}:
+      Ce{nv.em.add(z, j, e, acc), m}
+    case Con{+i, r} Lk{e, m}:
+      nv.em.go(r, nv.look(m, i), i, False{}, nv.em.add(z, j, e, acc))
+
+# the machine on an App whose head may become a Lam (nf.aj's)
+def nu.slow.of(+t: C.Tm, c: Ce, +d: U32) -> Nr:
+  match c:
+    case Ce{e, m}:
+      Nr{nf.slow(t, e, d), m}
+
+def nu.slow(+t: C.Tm, m: Nw, +d: U32) -> Nr:
+  nu.slow.of(t, nv.em.go(tm.vars(t), Lk{NlNo{}, m}, 0, True{}, EmTip{}), d)
+
+# A Let's bindings
+# ----------------
+
+# an entry a binder replaced, to put back
+type Sv is Data:
+  Sv{i: U32, old: Ne}
+
+type NvL is Data:
+  NvL{olds: List<&2, Sv>, m: Nw}
+
+def nv.sv.add(z: Bool, +j: U32, o: Ne, acc: List<&2, Sv>) -> List<&2, Sv>:
+  match z:
+    case True{}:
+      acc
+    case False{}:
+      Sv{j, o} <> acc
+
+# a Let's bindings set as let.bind sets them (Var(k_j, d + j)), the
+# entries they replaced newest first
+def nv.lets.go(ms: List<&2, Bm>, +d: U32, w: Sw, +j: U32, z: Bool, acc: List<&2, Sv>) -> NvL:
+  match ms w:
+    case Nil{} Sw{o, m}:
+      NvL{nv.sv.add(z, j, o, acc), m}
+    case Con{Bm{k, +i, q}, r} Sw{o, m}:
+      nv.lets.go(r, (d + 1 : U32), nv.swap(m, i, NeB{k, d}), i, False{}, nv.sv.add(z, j, o, acc))
+
+def nv.unlets(olds: List<&2, Sv>, m: Nw) -> Nw:
+  match olds:
+    case Nil{}:
+      m
+    case Con{Sv{+i, o}, r}:
+      nv.unlets(r, nv.put(m, i, o))
+
+# The walk
+# --------
+
+type Nr is Data:
+  Nr{r: HR, m: Nw}
+
+type NU is Data:
+  NuT{t: C.Tm, m: Nw, d: U32}
+  NuTs{ts: List<&2, C.Tm>, m: Nw, d: U32}
+  NuCons{a: Nr, ts: List<&2, C.Tm>, d: U32}
+  NuCons2{a: HR, b: Nr}
+  NuK1{a: Nr, sh: Lsh}
+  NuK2{a: Nr, b: C.Tm, d: U32, sh: Lsh}
+  NuK2b{a: HR, b: Nr, sh: Lsh}
+  NuK3{a: Nr, b: C.Tm, c: C.Tm, d: U32, sh: Lsh}
+  NuK3b{a: HR, b: Nr, c: C.Tm, d: U32, sh: Lsh}
+  NuK3c{a: HR, b: HR, c: Nr, sh: Lsh}
+  NuKs{a: Nr, sh: Lsh}
+  NuAll{a: Nr, k: String, i: U32, B: C.Tm, d: U32, sh: Lsh}
+  NuSw{w: Sw, t: C.Tm, d: U32, i: U32}
+  NuRst{a: Nr, i: U32, old: Ne}
+  NuSub{q: Tq, i: U32, f: C.Tm, d: U32}
+  NuVar{cell: Bool, lk: Lk, k: String, i: U32, s: C.Sp, d: U32}
+  NuApp{z: Bool, f: C.Tm, x: C.Tm, s: C.Sp, m: Nw, d: U32}
+  NuLet{a: Nr, ms: List<&2, Bm>, f: C.Tm, d: U32, s: C.Sp}
+  NuLb{l: NvL, f: C.Tm, d: U32}
+  NuUnl{a: Nr, olds: List<&2, Sv>}
+  NuLet2{v: HR, b: Nr, ms: List<&2, Bm>, d: U32, s: C.Sp}
+
+def nr.drop(+msg: String, j: NU) -> Nr:
+  Nr{HRE{C.ErRaw{msg}}, Nw{0, NvTip{}}}
+
+def nu.go(+fuel: Nat, j: NU) -> Nr:
+  match fuel j:
+    case 0n j:
+      nr.drop("bendbis: term_higher ran out of fuel", j)
+    case 1n+p NuTs{ts, m, +d}:
+      match ts:
+        case Nil{}:
+          Nr{HRTs{Nil{}}, m}
+        case Con{t, r}:
+          nu.go(p, NuCons{nu.go(p, NuT{t, m, d}), r, d})
+    case 1n+p NuCons{Nr{a, m}, r, +d}:
+      nu.go(p, NuCons2{a, nu.go(p, NuTs{r, m, d})})
+    case 1n+p NuCons2{a, Nr{b, m}}:
+      Nr{nf.cons(a, b), m}
+    case 1n+p NuK1{Nr{a, m}, sh}:
+      Nr{nf.k1(a, sh), m}
+    case 1n+p NuK2{Nr{a, m}, b, +d, sh}:
+      nu.go(p, NuK2b{a, nu.go(p, NuT{b, m, d}), sh})
+    case 1n+p NuK2b{a, Nr{b, m}, sh}:
+      Nr{nf.k2(a, b, sh), m}
+    case 1n+p NuK3{Nr{a, m}, b, c, +d, sh}:
+      nu.go(p, NuK3b{a, nu.go(p, NuT{b, m, d}), c, d, sh})
+    case 1n+p NuK3b{a, Nr{b, m}, c, +d, sh}:
+      nu.go(p, NuK3c{a, b, nu.go(p, NuT{c, m, d}), sh})
+    case 1n+p NuK3c{a, b, Nr{c, m}, sh}:
+      Nr{nf.k3(a, b, c, sh), m}
+    case 1n+p NuKs{Nr{a, m}, sh}:
+      Nr{nf.ks(a, sh), m}
+    case 1n+p NuAll{Nr{a, m}, +k, +i, B, +d, sh}:
+      nu.go(p, NuK2b{a, nu.go(p, NuSw{nv.swap(m, i, NeB{k, d}), B, (d + 1 : U32), i}), sh})
+    case 1n+p NuSw{Sw{old, m}, t, +d, +i}:
+      nu.go(p, NuRst{nu.go(p, NuT{t, m, d}), i, old})
+    case 1n+p NuRst{Nr{a, m}, +i, old}:
+      Nr{a, nv.put(m, i, old)}
+    case 1n+p NuSub{Tq{xs, m}, +i, f, +d}:
+      nu.go(p, NuSw{nv.swap(m, i, NeT{tp.first(xs)}), f, d, i})
+    case 1n+p NuVar{True{}, Lk{e, m}, k, i, s, d}:
+      Nr{HRT{C.TVar{k, i, s}}, m}
+    case 1n+p NuVar{False{}, Lk{NlNo{}, m}, k, i, s, d}:
+      Nr{HRT{C.TRef{k, s, False{}}}, m}
+    case 1n+p NuVar{False{}, Lk{NlB{kb, db}, m}, k, i, s, d}:
+      Nr{nu.bv(kb, db, s), m}
+    case 1n+p NuVar{False{}, Lk{NlH{h}, m}, k, i, +s, +d}:
+      Nr{nf.h(h.adopt(h, s), d), m}
+    case 1n+p NuVar{False{}, Lk{NlT{t}, m}, k, i, +s, +d}:
+      Nr{tp.ex(4294967295n, XjT{t, s, d}), m}
+    case 1n+p NuApp{z, f, x, s, m, +d}:
+      match z:
+        case True{}:
+          nu.slow(C.TApp{f, x, s}, m, d)
+        case False{}:
+          nu.go(p, NuK2{nu.go(p, NuT{f, m, d}), x, d, LApp{s}})
+    case 1n+p NuLet{Nr{v, m}, +ms, f, +d, s}:
+      +n = U32.from_nat(List.length(&2, Bm, ms))
+      nu.go(p, NuLet2{v, nu.go(p, NuLb{nv.lets.go(ms, d, Sw{NeNo{}, m}, 0, True{}, Nil{}), f, (d + n : U32)}), ms, d, s})
+    case 1n+p NuLb{NvL{olds, m}, f, +d}:
+      nu.go(p, NuUnl{nu.go(p, NuT{f, m, d}), olds})
+    case 1n+p NuUnl{Nr{a, m}, olds}:
+      Nr{a, nv.unlets(olds, m)}
+    case 1n+p NuLet2{v, Nr{b, m}, ms, +d, s}:
+      Nr{nf.let(v, b, ms, d, s), m}
+    case 1n+p NuT{t, m, +d}:
+      match t:
+        case C.TVar{k, +i, s}:
+          +cell = U32.is_eq(i, C.MINUS())
+          nu.go(p, NuVar{cell, tp.vj(cell, i, m), k, i, s, d})
+        case C.TVr{k, i, s, r}:
+          Nr{HRT{C.TRef{r, s, False{}}}, m}
+        case C.TRef{+k, s, b}:
+          Nr{nf.ref(is_op(k), k, s, b), m}
+        case C.TSub{+i, v, f, s}:
+          nu.go(p, NuSub{tp.of(v, m), i, f, d})
+        case C.TLet{+bs, f, s}:
+          nu.go(p, NuLet{nu.go(p, NuTs{bnd.vals(bs), m, d}), bnd.metas(bs), f, d, s})
+        case C.TTyp{g, s}:
+          nu.go(p, NuK1{nu.go(p, NuT{g, m, d}), LTyp{s}})
+        case C.TQnt{s}:
+          Nr{HRT{C.TQnt{s}}, m}
+        case C.TQua{q, s}:
+          Nr{HRT{C.TQua{q, s}}, m}
+        case C.TMin{a, b, s}:
+          nu.go(p, NuK2{nu.go(p, NuT{a, m, d}), b, d, LMin{s}})
+        case C.TAll{q, +k, +i, A, B, s}:
+          nu.go(p, NuAll{nu.go(p, NuT{A, m, d}), k, i, B, d, LAll{q, k, d, s}})
+        case C.TLam{+k, +i, f, s, q}:
+          nu.go(p, NuK1{nu.go(p, NuSw{nv.swap(m, i, NeB{k, d}), f, (d + 1 : U32), i}), LLam{k, d, s, q}})
+        case C.TApp{+f, x, s}:
+          nu.go(p, NuApp{may.lam(f), f, x, s, m, d})
+        case C.TAdt{k, xs, r, s}:
+          nu.go(p, NuKs{nu.go(p, NuTs{xs, m, d}), LAdt{k, r, s}})
+        case C.TCtr{k, xs, s}:
+          nu.go(p, NuKs{nu.go(p, NuTs{xs, m, d}), LCtr{k, s}})
+        case C.TNat{v, s}:
+          Nr{HRT{C.TNat{v, s}}, m}
+        case C.TU32{v, s}:
+          Nr{HRT{C.TU32{v, s}}, m}
+        case C.TF32{v, s}:
+          Nr{HRT{C.TF32{v, s}}, m}
+        case C.TStr{v, s}:
+          Nr{HRT{C.TStr{v, s}}, m}
+        case C.TMat{k, h, g, s}:
+          nu.go(p, NuK2{nu.go(p, NuT{h, m, d}), g, d, LMat{k, s}})
+        case C.TEfq{s}:
+          Nr{HRT{C.TEfq{s}}, m}
+        case C.TEql{a, b, A, s}:
+          nu.go(p, NuK3{nu.go(p, NuT{a, m, d}), b, A, d, LEql{s}})
+        case C.TRfl{s}:
+          Nr{HRT{C.TRfl{s}}, m}
+        case C.TRwt{e, g, f, s}:
+          nu.go(p, NuK3{nu.go(p, NuT{e, m, d}), g, f, d, LRwt{s}})
+        case C.THol{k, s}:
+          Nr{HRT{C.THol{k, s}}, m}
+        case C.TAnn{x, A, s}:
+          nu.go(p, NuK2{nu.go(p, NuT{x, m, d}), A, d, LAnn{s}})
+
+def nr.r(r: Nr) -> HR:
+  match r:
+    case Nr{h, m}:
+      h
+
+# nf(t), its environment keyed below top (any top: the keys are one to one;
+# the parser gives its binder count after the def, P.norm.by)
+def nf.at(t: C.Tm, +top: U32) -> HR:
+  nr.r(nu.go(4294967295n, NuT{t, Nw{(top - 1 : U32), NvTip{}}, 0}))
+
+def nf(t: C.Tm) -> HR:
+  nf.at(t, 0)
 
 # whether a def body names a bare operator (a Ref is_op holds of) anywhere
 # (then P.norm.by takes the machine, whose error, the first operator in its

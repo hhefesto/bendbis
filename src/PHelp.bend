@@ -770,7 +770,9 @@ def P.norm.by(ops: Bool, t: C.Tm) -> L.P(C.Tm):
     case True{}:
       P.norm(t)
     case False{}:
-      norm.got(H.nf(t))
+      do L.P<C.Tm>:
+        +e : L.Env <- L.P.env()
+        norm.got(H.nf.at(t, L.env.frs(e)))
 
 # tele_bind(tele, end)
 def tele.bind(te: List<&2, Te>, end: C.Tm) -> C.Tm:

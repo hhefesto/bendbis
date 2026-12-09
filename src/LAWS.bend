@@ -793,6 +793,61 @@ law nf.beta:
 def nf.beta(x, n, f, b, e, q):
   {==}
 
+# nf on its threaded environment (nu.go) against nf.go's persistent one
+# (nf.old), where they could part: a Sub over a Lam's index, whose entry
+# the Lam's is put back after (the second part reads the Lam's Var); a
+# Sub's pattern read where the Sub stands, not under a later Sub of one
+# of its variables (Var 3 is Con{Var 7, Var 8}, not Con{Var 7, Nil}); a
+# Let's binding put back after its body (the second part's Var 4 is
+# free). Each at the keys below 50 (nf.at, as the parser calls it) and
+# below 0
+law nf.nu.shadow:
+  for +h: String
+  for +x: String
+  for +f: U32
+  for +b: U32
+  for +e: U32
+  {H.nf.at(C.TLam{x, 3, C.TAnn{C.TSub{3, C.PCtr{"Con", [C.PVar{h, 7, C.QL{}, C.NoSp{}}], C.NoSp{}}, C.TVar{x, 3, C.Sp{f, b, e}}, C.NoSp{}}, C.TVar{x, 3, C.NoSp{}}, C.NoSp{}}, C.NoSp{}, C.QL{}}, 50) == H.nf.old(C.TLam{x, 3, C.TAnn{C.TSub{3, C.PCtr{"Con", [C.PVar{h, 7, C.QL{}, C.NoSp{}}], C.NoSp{}}, C.TVar{x, 3, C.Sp{f, b, e}}, C.NoSp{}}, C.TVar{x, 3, C.NoSp{}}, C.NoSp{}}, C.NoSp{}, C.QL{}}) : H.HR}
+
+def nf.nu.shadow(h, x, f, b, e):
+  {==}
+
+law nf.nu.nested:
+  for +h: String
+  for +t: String
+  for +x: String
+  for +f: U32
+  for +b: U32
+  for +e: U32
+  {H.nf.at(C.TLam{h, 7, C.TLam{t, 8, C.TSub{3, C.PCtr{"Con", [C.PVar{h, 7, C.QL{}, C.NoSp{}}, C.PVar{t, 8, C.QL{}, C.NoSp{}}], C.NoSp{}}, C.TSub{8, C.PCtr{"Nil", [], C.NoSp{}}, C.TVar{x, 3, C.Sp{f, b, e}}, C.NoSp{}}, C.NoSp{}}, C.NoSp{}, C.QL{}}, C.NoSp{}, C.QL{}}, 50) == H.nf.old(C.TLam{h, 7, C.TLam{t, 8, C.TSub{3, C.PCtr{"Con", [C.PVar{h, 7, C.QL{}, C.NoSp{}}, C.PVar{t, 8, C.QL{}, C.NoSp{}}], C.NoSp{}}, C.TSub{8, C.PCtr{"Nil", [], C.NoSp{}}, C.TVar{x, 3, C.Sp{f, b, e}}, C.NoSp{}}, C.NoSp{}}, C.NoSp{}, C.QL{}}, C.NoSp{}, C.QL{}}) : H.HR}
+
+def nf.nu.nested(h, t, x, f, b, e):
+  {==}
+
+law nf.nu.let:
+  for +x: String
+  for +y: String
+  for +n: U32
+  for +f: U32
+  for +b: U32
+  for +e: U32
+  {H.nf(C.TAnn{C.TLet{[C.Bnd{x, 4, C.QL{}, C.TU32{n, C.NoSp{}}}], C.TVar{y, 4, C.Sp{f, b, e}}, C.NoSp{}}, C.TVar{y, 4, C.NoSp{}}, C.NoSp{}}) == H.nf.old(C.TAnn{C.TLet{[C.Bnd{x, 4, C.QL{}, C.TU32{n, C.NoSp{}}}], C.TVar{y, 4, C.Sp{f, b, e}}, C.NoSp{}}, C.TVar{y, 4, C.NoSp{}}, C.NoSp{}}) : H.HR}
+
+def nf.nu.let(x, y, n, f, b, e):
+  {==}
+
+# neighbouring indices keep their own entries (nu.key one to one)
+law nf.nu.keys:
+  for +x: String
+  for +y: String
+  for +f: U32
+  for +b: U32
+  for +e: U32
+  {H.nf.at(C.TLam{x, 6, C.TLam{y, 7, C.TAnn{C.TVar{x, 6, C.Sp{f, b, e}}, C.TVar{y, 7, C.NoSp{}}, C.NoSp{}}, C.NoSp{}, C.QL{}}, C.NoSp{}, C.QL{}}, 50) == H.nf.old(C.TLam{x, 6, C.TLam{y, 7, C.TAnn{C.TVar{x, 6, C.Sp{f, b, e}}, C.TVar{y, 7, C.NoSp{}}, C.NoSp{}}, C.NoSp{}, C.QL{}}, C.NoSp{}, C.QL{}}) : H.HR}
+
+def nf.nu.keys(x, y, f, b, e):
+  {==}
+
 # Book reads (Core's mp.find, read by Map.bit): the value Base's Map.get
 # answers, without its copy of the path. Instances small enough for
 # BendTT's fuel: a node at a character's bits ("b", "c"), one at a
