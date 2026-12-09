@@ -3,6 +3,7 @@ import ./Core.bend as C
 import ./High.bend as H
 import ./Show.bend as S
 import ./Wnf.bend as W
+import ./Conn.bend as Cn
 
 # Io: `bendbis FILE` on an IO main (main.ts's book_run, comp.ts's io_run)
 # =======================================================================
@@ -305,7 +306,7 @@ type Mo is Data:
   MoUnit{}
   MoLate{row: U32, wr: U32, rest: H.H}
   MoFd{op: No, tr: Bool, hand: H.H}
-  MoConn{ch: Chan(Result<&1, &1, U32 & String, Socket>)}
+  MoConn{c: Cn.Cc}
 
 type Wt is Data:
   Wt{at: Nat, k: H.H, mo: Mo}
@@ -1471,23 +1472,8 @@ def aq.go(cs: List<&2, U32>, m: Maybe<&2, Aq>) -> Bool:
 def addr.ok(cs: List<&2, U32>, +port: U32) -> Bool:
   Bool.and(U32.is_le(port, 65535), aq.go(cs, Some{Aq{0, 0, 0, False{}}}))
 
-# a connect under way: the host's own TCP.connect, in a computation of the
-# host's own (it parks on the socket until the handshake ends, as the
-# runtime parks the program's), its answer sent on ch
-def conn.end(r: Result<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit>) -> IO(Unit):
-  match r:
-    case Done{u}:
-      IO.pure(Unit, Unit{})
-    case Fail{Done{s}}:
-      Socket.close(s)
-    case Fail{Fail{e}}:
-      IO.pure(Unit, Unit{})
-
-def conn.go(ch: Chan(Result<&1, &1, U32 & String, Socket>), +host: String, +port: U32) -> IO(Unit):
-  do IO<Unit>:
-    r : Result<&1, &1, U32 & String, Socket> <- TCP.connect(host, port)
-    x : Result<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit> <- Chan.send(Result<&1, &1, U32 & String, Socket>, ch, r)
-    conn.end(x)
+# a connect under way: Conn.bend's (the host's own TCP.connect, in a
+# computation of the host's own, its answer on a channel)
 
 # TCP.connect (effs/tcp_connect.js): a bad address fails at once with
 # EINVAL; else the connect parks its computation (on Linux even loopback's
@@ -1498,9 +1484,8 @@ def net.connect(z: Bool, +host: String, +port: U32, kont: H.H, st: St, rs: Rs) -
       er.go(h.fail(22, "Invalid argument"), st, rs)
     case True{}:
       do IO<Er>:
-        +ch : Chan(Result<&1, &1, U32 & String, Socket>) <- Chan.new(Result<&1, &1, U32 & String, Socket>, 1)
-        IO.spawn(Unit, conn.go(ch, host, port))
-        return Er{EfPark{st.timer(st, Wt{INF(), kont, MoConn{ch}})}, rs}
+        c : Cn.Cc <- Cn.cc.open(host, port)
+        return Er{EfPark{st.timer(st, Wt{INF(), kont, MoConn{c}})}, rs}
 
 # n: 130 TCP.listen, 133 TCP.connect, else (150) UDP.bind
 def net.open.at(+n: U32, +cs: List<&2, U32>, +port: U32, kont: H.H, st: St, rs: Rs) -> IO(Er):
@@ -1946,8 +1931,8 @@ def due.one(t: Wt, +st: St) -> St:
       st.push(due.drop(st.row(st, rid), wid, st), W.ap(k, h.ctr1("Wait", rest), C.NoSp{}), 0)
     case Wt{+at, k, MoFd{op, +tr, +hand}}:
       st.timer(st, Wt{at, k, MoFd{op, tr, hand}})
-    case Wt{+at, k, MoConn{+ch}}:
-      st.timer(st, Wt{at, k, MoConn{ch}})
+    case Wt{+at, k, MoConn{c}}:
+      st.timer(st, Wt{at, k, MoConn{c}})
 
 def st.waits(st: St) -> List<&2, Wt>:
   match st:
@@ -2011,24 +1996,22 @@ def sc.sock(r: U32 & Rs, k: H.H, ks: List<&2, Wt>, st: St) -> Sk:
   (j, rs) = r
   Sk{ks, st.push(st, W.ap(k, h.done(h.hand(SOCK(), j)), C.NoSp{}), 0), rs}
 
-def sc.conn(p: Poll<&1, &1, Maybe<&1, Result<&1, &1, U32 & String, Socket>>, Unit>, +at: Nat, k: H.H, +ch: Chan(Result<&1, &1, U32 & String, Socket>), ks: List<&2, Wt>, st: St, rs: Rs) -> Sk:
-  match p:
-    case Ready{Some{Done{s}}}:
+def sc.conn(r: Cn.Cr, +at: Nat, k: H.H, ks: List<&2, Wt>, st: St, rs: Rs) -> Sk:
+  match r:
+    case Cn.CrSock{s}:
       sc.sock(rs.add(rs, HrSock{s}), k, ks, st)
-    case Ready{Some{Fail{(c, m)}}}:
+    case Cn.CrFail{c, m}:
       Sk{ks, st.push(st, W.ap(k, h.fail(c, m), C.NoSp{}), 0), rs}
-    case Ready{None{}}:
-      Sk{Wt{at, k, MoConn{ch}} <> ks, st, rs}
-    case Wait{u}:
-      Sk{Wt{at, k, MoConn{ch}} <> ks, st, rs}
+    case Cn.CrWait{cc}:
+      Sk{Wt{at, k, MoConn{cc}} <> ks, st, rs}
 
 # one wait asked
 def sc.step(t: Wt, ks: List<&2, Wt>, +now: Nat, st: St, rs: Rs) -> IO(Sk):
   match t:
-    case Wt{+at, k, MoConn{+ch}}:
+    case Wt{+at, k, MoConn{c}}:
       do IO<Sk>:
-        p : Poll<&1, &1, Maybe<&1, Result<&1, &1, U32 & String, Socket>>, Unit> <- Chan.try_recv(Result<&1, &1, U32 & String, Socket>, ch, 0)
-        return sc.conn(p, at, k, ch, ks, st, rs)
+        r : Cn.Cr <- Cn.cc.poll(c)
+        return sc.conn(r, at, k, ks, st, rs)
     case Wt{+at, k, MoFd{op, +tr, +hand}}:
       do IO<Sk>:
         a : At <- attempt(op, rs)
@@ -2056,7 +2039,7 @@ def wt.fd(t: Wt) -> Bool:
   match t:
     case Wt{at, k, MoFd{op, tr, hand}}:
       True{}
-    case Wt{at, k, MoConn{ch}}:
+    case Wt{at, k, MoConn{c}}:
       True{}
     case Wt{at, k, mo}:
       False{}

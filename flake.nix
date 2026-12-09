@@ -72,6 +72,26 @@
           mkdir -p $out/bin
           bend src/Main.bend -o $out/bin/bendbis
         '';
+      # bendbis-check, the check lane's binary: the same tree with Io.bend
+      # importing ConnOff.bend (no TCP.connect in a run) and Gate2.bend
+      # CompOff.bend (no C emission) in Conn.bend's and Comp.bend's places.
+      # A check runs and emits nothing, so its answers are bendbis's; and
+      # with no channel kept, comp.ts's type facts read every type, so far
+      # fewer are counted as shared (Conn.bend, DESIGN.md "ana-fit")
+      bendbisCheckFor =
+        pkgs:
+        pkgs.runCommand "bendbis-check" { nativeBuildInputs = [ (bendFor pkgs) ]; } ''
+          export HOME=$TMPDIR
+          cp -r ${./src} src
+          cp -r ${./lib} lib
+          chmod -R u+w src lib
+          sed -i 's|^import ./Conn.bend as Cn$|import ./ConnOff.bend as Cn|' src/Io.bend
+          sed -i 's|^import ./Comp.bend as Cp$|import ./CompOff.bend as Cp|' src/Gate2.bend
+          grep -q '^import ./ConnOff.bend as Cn$' src/Io.bend
+          grep -q '^import ./CompOff.bend as Cp$' src/Gate2.bend
+          mkdir -p $out/bin
+          bend src/Main.bend -o $out/bin/bendbis-check
+        '';
       # ana's pin (DESIGN.md, "ana-fit"): a `bend` laid out as bend's own
       # package (bin/bend; libexec/bend/bend2 with 2.0.39's bendtt.lean and
       # base.bend), so ana takes it with `--override-input bend2 THIS`.
@@ -133,6 +153,7 @@
         lean4 = leanFor pkgs;
         bendtt = bendttFor pkgs;
         bendbis = bendbisFor pkgs;
+        bendbis-check = bendbisCheckFor pkgs;
         ana-pin = anaPinFor pkgs;
         # the ana-fit branch: the pin is the default, so ana takes it with
         # `nix ... --override-input bend2 PATH-OF-THIS-TREE`
