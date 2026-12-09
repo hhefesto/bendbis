@@ -763,13 +763,41 @@ def bv.par.go(evs: List<&2, Ev>, qs: List<&2, Pq>, +i: U32, +last: Map<&2, U32>,
     case evs Nil{}:
       bv.go(evs, i, last, tl, bc)
 
-# a book the parallel pass failed, checked again one event after another
-def bv.par.or(r: K.KR<Unit>, +evs: List<&2, Ev>, tl: Map<&2, W.Td>, bc: Bc, st: K.Ks) -> K.KR<Unit>:
+# a book the parallel pass failed, checked again in order on the state
+# with no mark (bend.ts's instance names, as book.valid.seq checks it): an
+# event whose try minted no instance takes its try (took, as bv.par.go
+# keeps it: a try that minted nothing names no instance, so the mark is
+# nothing to it, and it is the event's answer on this state), every other
+# event is checked again (bv.ev). The answer is book.valid.seq's, its
+# error and its instances' names included, without checking again the
+# events the parallel pass answered
+def bv.re.go(evs: List<&2, Ev>, qs: List<&2, Pq>, +i: U32, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc) -> K.K(Unit):
+  match evs qs:
+    case Nil{} _:
+      k.nop()
+    case Con{EvBase{}, t} Con{q, qt}:
+      do K.K<Unit>:
+        bv.base(bc.fin(bc), bc.tp(bc))
+        bv.re.go(t, qt, (i + 1 : U32), last, tl, bc)
+    case Con{EvK{+k}, t} Con{PqOk{td, +dg, +dh, Nil{}, es}, qt}:
+      +fin = U32.is_eq(last.of(last, k), i)
+      do K.K<Unit>:
+        z : Bool <- took(fin, k, td, dg, dh, Nil{}, es)
+        K.K.if(Unit, z, k.nop(), bv.ev(k, fin, W.td.get(tl, k)))
+        bv.re.go(t, qt, (i + 1 : U32), last, tl, bc)
+    case Con{EvK{+k}, t} Con{q, qt}:
+      do K.K<Unit>:
+        bv.ev(k, U32.is_eq(last.of(last, k), i), W.td.get(tl, k))
+        bv.re.go(t, qt, (i + 1 : U32), last, tl, bc)
+    case evs Nil{}:
+      bv.go(evs, i, last, tl, bc)
+
+def bv.par.or(r: K.KR<Unit>, +evs: List<&2, Ev>, qs: List<&2, Pq>, +last: Map<&2, U32>, tl: Map<&2, W.Td>, bc: Bc, st: K.Ks) -> K.KR<Unit>:
   match r:
     case K.KOk{v, s}:
       K.KOk{v, s}
     case K.KErr{e}:
-      book.valid.seq(evs, tl, bc)(st)
+      bv.re.go(evs, qs, 0, last, tl, bc)(st)
 
 def bv.par(+evs: List<&2, Ev>, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc, st: K.Ks) -> K.KR<Unit>:
   match st:
@@ -777,7 +805,7 @@ def bv.par(+evs: List<&2, Ev>, +last: Map<&2, U32>, +tl: Map<&2, W.Td>, +bc: Bc,
       +tpm = Map.set(&2, Map<&2, String>, tp0, "~", tp.mark())
       +js = pj.go(evs, 0, last, tl, bc, ct, fs, tl0, tpm, tp.count(tpm, 0), W.el.fresh(el))
       +qs = qt.list(pt.run(pt.up(64n, pt.ones(js))), Nil{})
-      bv.par.or(bv.par.go(evs, qs, 0, last, tl, bc)(K.Ks{tl0, ct, tpm, rs, g, fs, hols, el}), evs, tl, bc, K.Ks{tl0, ct, tp0, rs, g, fs, hols, el})
+      bv.par.or(bv.par.go(evs, qs, 0, last, tl, bc)(K.Ks{tl0, ct, tpm, rs, g, fs, hols, el}), evs, qs, last, tl, bc, K.Ks{tl0, ct, tp0, rs, g, fs, hols, el})
 
 def book.valid(+evs: List<&2, Ev>, tl: Map<&2, W.Td>, bc: Bc) -> K.K(Unit):
   st => bv.par(evs, last.go(evs, 0, Map.new(&2, U32)), tl, bc, st)
@@ -970,8 +998,9 @@ def td.refs(t: W.Td) -> List<&2, String>:
     case W.TdDef{n, x, T, v, b, u, ffi, l, rs}:
       trs(T, rs.keys(rs, Nil{}))
 
+# Map.has's answer, a lent walk (mp.mem): every caller reads m again after
 def has(+m: Map<&2, Bool>, +k: String) -> Bool:
-  C.mp.has(Bool, m, k)
+  C.mp.mem(Bool, m, k)
 
 def uses.get(+m: Map<&2, List<&2, String>>, +k: String) -> List<&2, String>:
   C.mp.get(List<&2, String>, Nil{}, m, k)

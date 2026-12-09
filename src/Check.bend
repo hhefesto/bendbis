@@ -678,8 +678,19 @@ def hb.vals(bs: List<&2, H.HB>) -> List<&2, H.H>:
     case Con{H.HB{k, i, q, v}, t}:
       v <> hb.vals(t)
 
-def rs.put(m: Map<&2, Bool>, k: String) -> Map<&2, Bool>:
-  Map.set(&2, Bool, m, k, True{})
+def rs.put.at(z: Bool, m: Map<&2, Bool>, k: String) -> Map<&2, Bool>:
+  match z:
+    case True{}:
+      m
+    case False{}:
+      Map.set(&2, Bool, m, k, True{})
+
+# m with k in it: a key already there is left as it is (rs holds only
+# True, so Map.set would answer the same map), found by a lent walk
+# (mp.mem) instead of a set's walk that takes the path apart and builds it
+# again: most of a check's names are its types' few, met at every node
+def rs.put(+m: Map<&2, Bool>, +k: String) -> Map<&2, Bool>:
+  rs.put.at(C.mp.mem(Bool, m, k), m, k)
 
 # the names in the first-order part of the terms hs (a binder's closure is
 # a JS function there, which term_refs does not enter)
