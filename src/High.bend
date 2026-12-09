@@ -459,7 +459,7 @@ def sb.var(ps: List<&2, U32>, xs: List<&2, H>, k: String, +i: U32, s: C.Sp) -> H
     case _ _:
       HVar{k, i, s}
 
-def sb.go(+fuel: Nat, x: Sb, +ps: List<&2, U32>, +xs: List<&2, H>) -> Sb:
+def sb.go(+fuel: Nat, x: Sb, +ps: List<&2, U32>, +xs: List<&2, H>, +md: Bool) -> Sb:
   match fuel x:
     case 0n x:
       x
@@ -468,31 +468,31 @@ def sb.go(+fuel: Nat, x: Sb, +ps: List<&2, U32>, +xs: List<&2, H>) -> Sb:
         case HVar{k, i, s}:
           SbH{sb.var(ps, xs, k, i, s)}
         case HVal{k, i, s, v}:
-          SbH{HVal{k, i, s, sb.h(sb.go(f, SbH{v}, ps, xs))}}
+          SbH{HVal{k, i, s, sb.h(sb.go(f, SbH{v}, ps, xs, md))}}
         case HLet{bs, cl, s}:
-          SbH{HLet{sb.bs(sb.go(f, SbBs{bs}, ps, xs)), sb.cl(sb.go(f, SbCl{cl}, ps, xs)), s}}
+          SbH{HLet{sb.bs(sb.go(f, SbBs{bs}, ps, xs, md)), sb.cl(sb.go(f, SbCl{cl}, ps, xs, md)), s}}
         case HTyp{g, s}:
-          SbH{HTyp{sb.h(sb.go(f, SbH{g}, ps, xs)), s}}
+          SbH{HTyp{sb.h(sb.go(f, SbH{g}, ps, xs, md)), s}}
         case HMin{a, b, s}:
-          SbH{HMin{sb.h(sb.go(f, SbH{a}, ps, xs)), sb.h(sb.go(f, SbH{b}, ps, xs)), s}}
+          SbH{HMin{sb.h(sb.go(f, SbH{a}, ps, xs, md)), sb.h(sb.go(f, SbH{b}, ps, xs, md)), s}}
         case HAll{q, k, i, A, cl, s}:
-          SbH{HAll{q, k, i, sb.h(sb.go(f, SbH{A}, ps, xs)), sb.cl(sb.go(f, SbCl{cl}, ps, xs)), s}}
+          SbH{HAll{q, k, i, sb.h(sb.go(f, SbH{A}, ps, xs, md)), sb.cl(sb.go(f, SbCl{cl}, ps, xs, md)), s}}
         case HLam{k, i, cl, s, q}:
-          SbH{HLam{k, i, sb.cl(sb.go(f, SbCl{cl}, ps, xs)), s, q}}
+          SbH{HLam{k, i, sb.cl(sb.go(f, SbCl{cl}, ps, xs, md)), s, q}}
         case HApp{g, y, s}:
-          SbH{HApp{sb.h(sb.go(f, SbH{g}, ps, xs)), sb.h(sb.go(f, SbH{y}, ps, xs)), s}}
+          SbH{HApp{sb.h(sb.go(f, SbH{g}, ps, xs, md)), sb.h(sb.go(f, SbH{y}, ps, xs, md)), s}}
         case HAdt{k, y, r, s}:
-          SbH{HAdt{k, sb.hs(sb.go(f, SbHs{y}, ps, xs)), r, s}}
+          SbH{HAdt{k, sb.hs(sb.go(f, SbHs{y}, ps, xs, md)), r, s}}
         case HCtr{k, y, s}:
-          SbH{HCtr{k, sb.hs(sb.go(f, SbHs{y}, ps, xs)), s}}
+          SbH{HCtr{k, sb.hs(sb.go(f, SbHs{y}, ps, xs, md)), s}}
         case HMat{k, a, m, s}:
-          SbH{HMat{k, sb.h(sb.go(f, SbH{a}, ps, xs)), sb.h(sb.go(f, SbH{m}, ps, xs)), s}}
+          SbH{HMat{k, sb.h(sb.go(f, SbH{a}, ps, xs, md)), sb.h(sb.go(f, SbH{m}, ps, xs, md)), s}}
         case HEql{a, b, T, s}:
-          SbH{HEql{sb.h(sb.go(f, SbH{a}, ps, xs)), sb.h(sb.go(f, SbH{b}, ps, xs)), sb.h(sb.go(f, SbH{T}, ps, xs)), s}}
+          SbH{HEql{sb.h(sb.go(f, SbH{a}, ps, xs, md)), sb.h(sb.go(f, SbH{b}, ps, xs, md)), sb.h(sb.go(f, SbH{T}, ps, xs, md)), s}}
         case HRwt{e, p, g, s}:
-          SbH{HRwt{sb.h(sb.go(f, SbH{e}, ps, xs)), sb.h(sb.go(f, SbH{p}, ps, xs)), sb.h(sb.go(f, SbH{g}, ps, xs)), s}}
+          SbH{HRwt{sb.h(sb.go(f, SbH{e}, ps, xs, md)), sb.h(sb.go(f, SbH{p}, ps, xs, md)), sb.h(sb.go(f, SbH{g}, ps, xs, md)), s}}
         case HAnn{y, T, s}:
-          SbH{HAnn{sb.h(sb.go(f, SbH{y}, ps, xs)), sb.h(sb.go(f, SbH{T}, ps, xs)), s}}
+          SbH{HAnn{sb.h(sb.go(f, SbH{y}, ps, xs, md)), sb.h(sb.go(f, SbH{T}, ps, xs, md)), s}}
         case h:
           SbH{h}
     case 1n+f SbHs{hs}:
@@ -500,45 +500,57 @@ def sb.go(+fuel: Nat, x: Sb, +ps: List<&2, U32>, +xs: List<&2, H>) -> Sb:
         case Nil{}:
           SbHs{Nil{}}
         case Con{h, r}:
-          SbHs{sb.h(sb.go(f, SbH{h}, ps, xs)) <> sb.hs(sb.go(f, SbHs{r}, ps, xs))}
+          SbHs{sb.h(sb.go(f, SbH{h}, ps, xs, md)) <> sb.hs(sb.go(f, SbHs{r}, ps, xs, md))}
     case 1n+f SbBs{bs}:
       match bs:
         case Nil{}:
           SbBs{Nil{}}
         case Con{HB{k, i, q, v}, r}:
-          SbBs{HB{k, i, q, sb.h(sb.go(f, SbH{v}, ps, xs))} <> sb.bs(sb.go(f, SbBs{r}, ps, xs))}
+          SbBs{HB{k, i, q, sb.h(sb.go(f, SbH{v}, ps, xs, md))} <> sb.bs(sb.go(f, SbBs{r}, ps, xs, md))}
     case 1n+f SbEm{m}:
       match m:
         case EmTip{}:
           SbEm{EmTip{}}
         case EmBin{v, l, r}:
-          SbEm{EmBin{sb.ev(sb.go(f, SbEv{v}, ps, xs)), sb.em(sb.go(f, SbEm{l}, ps, xs)), sb.em(sb.go(f, SbEm{r}, ps, xs))}}
+          SbEm{EmBin{sb.ev(sb.go(f, SbEv{v}, ps, xs, md)), sb.em(sb.go(f, SbEm{l}, ps, xs, md)), sb.em(sb.go(f, SbEm{r}, ps, xs, md))}}
     case 1n+f SbEv{v}:
       match v:
         case EvNo{}:
           SbEv{EvNo{}}
         case EvH{h}:
-          SbEv{EvH{sb.h(sb.go(f, SbH{h}, ps, xs))}}
+          SbEv{EvH{sb.h(sb.go(f, SbH{h}, ps, xs, md))}}
         case EvP{+p, m}:
-          SbEv{EvP{p, sb.em(sb.go(f, SbPick{tv.pats([p], Nil{}), m, EmTip{}}, ps, xs))}}
+          match md:
+            case True{}:
+              SbEv{EvP{p, sb.em(sb.go(f, SbPick{tv.pats([p], Nil{}), m, EmTip{}}, ps, xs, md))}}
+            case False{}:
+              SbEv{EvP{p, sb.em(sb.go(f, SbEm{m}, ps, xs, md))}}
     case 1n+f SbCl{c}:
       match c:
         case ClH{ev, i, +b}:
-          SbCl{ClH{sb.em(sb.go(f, SbPick{tm.vars(b), ev, EmTip{}}, ps, xs)), i, b}}
+          match md:
+            case True{}:
+              SbCl{ClH{sb.em(sb.go(f, SbPick{tm.vars(b), ev, EmTip{}}, ps, xs, md)), i, b}}
+            case False{}:
+              SbCl{ClH{sb.em(sb.go(f, SbEm{ev}, ps, xs, md)), i, b}}
         case ClL{ev, ms, +b}:
-          SbCl{ClL{sb.em(sb.go(f, SbPick{tm.vars(b), ev, EmTip{}}, ps, xs)), ms, b}}
+          match md:
+            case True{}:
+              SbCl{ClL{sb.em(sb.go(f, SbPick{tm.vars(b), ev, EmTip{}}, ps, xs, md)), ms, b}}
+            case False{}:
+              SbCl{ClL{sb.em(sb.go(f, SbEm{ev}, ps, xs, md)), ms, b}}
         case ClExt{t, k, n, ys}:
-          SbCl{ClExt{sb.h(sb.go(f, SbH{t}, ps, xs)), k, n, sb.hs(sb.go(f, SbHs{ys}, ps, xs))}}
+          SbCl{ClExt{sb.h(sb.go(f, SbH{t}, ps, xs, md)), k, n, sb.hs(sb.go(f, SbHs{ys}, ps, xs, md))}}
         case ClRwt{a, T, s}:
-          SbCl{ClRwt{sb.h(sb.go(f, SbH{a}, ps, xs)), sb.h(sb.go(f, SbH{T}, ps, xs)), s}}
+          SbCl{ClRwt{sb.h(sb.go(f, SbH{a}, ps, xs, md)), sb.h(sb.go(f, SbH{T}, ps, xs, md)), s}}
         case ClK{t}:
-          SbCl{ClK{sb.h(sb.go(f, SbH{t}, ps, xs))}}
+          SbCl{ClK{sb.h(sb.go(f, SbH{t}, ps, xs, md))}}
         case ClMat{tq, tb, cb, n, ys, k, s}:
-          SbCl{ClMat{tq, sb.cl(sb.go(f, SbCl{tb}, ps, xs)), sb.cl(sb.go(f, SbCl{cb}, ps, xs)), n, sb.hs(sb.go(f, SbHs{ys}, ps, xs)), k, s}}
+          SbCl{ClMat{tq, sb.cl(sb.go(f, SbCl{tb}, ps, xs, md)), sb.cl(sb.go(f, SbCl{cb}, ps, xs, md)), n, sb.hs(sb.go(f, SbHs{ys}, ps, xs, md)), k, s}}
         case ClO{qs, b}:
-          SbCl{ClO{qs, sb.h(sb.go(f, SbH{b}, ps, xs))}}
+          SbCl{ClO{qs, sb.h(sb.go(f, SbH{b}, ps, xs, md))}}
         case ClEta{t, B, n}:
-          SbCl{ClEta{sb.h(sb.go(f, SbH{t}, ps, xs)), sb.cl(sb.go(f, SbCl{B}, ps, xs)), n}}
+          SbCl{ClEta{sb.h(sb.go(f, SbH{t}, ps, xs, md)), sb.cl(sb.go(f, SbCl{B}, ps, xs, md)), n}}
 
     # only the entries the body reads (tm.vars), each substituted once
     case 1n+f SbPick{ks, +ev, acc}:
@@ -546,16 +558,22 @@ def sb.go(+fuel: Nat, x: Sb, +ps: List<&2, U32>, +xs: List<&2, H>) -> Sb:
         case Nil{}:
           SbEm{acc}
         case Con{+k, r}:
-          sb.go(f, SbPk{k, r, ev, em.get(ev, k), acc}, ps, xs)
+          sb.go(f, SbPk{k, r, ev, em.get(ev, k), acc}, ps, xs, md)
     case 1n+f SbPk{+k, r, ev, v, acc}:
       match v:
         case EvNo{}:
-          sb.go(f, SbPick{r, ev, acc}, ps, xs)
+          sb.go(f, SbPick{r, ev, acc}, ps, xs, md)
         case v:
-          sb.go(f, SbPick{r, ev, em.set(acc, k, sb.ev(sb.go(f, SbEv{v}, ps, xs)))}, ps, xs)
+          sb.go(f, SbPick{r, ev, em.set(acc, k, sb.ev(sb.go(f, SbEv{v}, ps, xs, md)))}, ps, xs, md)
 
 def h.sub(t: H, ps: List<&2, U32>, xs: List<&2, H>) -> H:
-  sb.h(sb.go(4294967295n, SbH{t}, ps, xs))
+  sb.h(sb.go(4294967295n, SbH{t}, ps, xs, False{}))
+
+# t with every closure's environment cut to the entries its body reads (each
+# value cut the same way): the same meaning (sb.keep), and what h.sub then
+# walks; the compiler cuts each ClO body once, when it builds it
+def h.keep(t: H) -> H:
+  sb.h(sb.go(4294967295n, SbH{t}, Nil{}, Nil{}, True{}))
 
 type Fd is Data:
   FdNo{}

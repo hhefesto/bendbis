@@ -2999,20 +2999,20 @@ def hb.open(ps: List<&2, H.H>, vs: List<&2, H.H>, qs: List<&2, C.Q>, +tg: U32, +
 def let.open(+ps: List<&2, H.H>, vs: List<&2, H.H>, +b: H.H, qs: List<&2, C.Q>, st: St) -> H.H & St:
   match st:
     case St{pn, +tg, lid, os, fs, ls, nd, um}:
-      +l : H.H = H.HLet{hb.open(ps, vs, qs, tg, True{}), H.ClO{ps.ids(ps), b}, C.NoSp{}}
+      +l : H.H = H.HLet{hb.open(ps, vs, qs, tg, True{}), H.ClO{ps.ids(ps), H.h.keep(b)}, C.NoSp{}}
       (l, St{pn, (tg + TAGW() : U32), lid, Map.set(&2, Op, os, U32.show(tg), Op{ps, b}), fs, ls, nd, um})
 
 def rebind.lam(k: String, +i: U32, s: C.Sp, q: C.Q, +ps: List<&2, H.H>, +b: H.H, st: St) -> H.H & St:
   match st:
     case St{pn, +tg, lid, os, fs, ls, nd, um}:
       +ti = tag.lam(tg, lam.i0(i))
-      +l : H.H = H.HLam{k, ti, H.ClO{ps.ids(ps), b}, s, q}
+      +l : H.H = H.HLam{k, ti, H.ClO{ps.ids(ps), H.h.keep(b)}, s, q}
       (l, St{pn, (tg + TAGW() : U32), lid, Map.set(&2, Op, os, U32.show(ti), Op{ps, b}), fs, ls, nd, um})
 
 def rebind.let(bs: List<&2, H.HB>, vs: List<&2, H.H>, s: C.Sp, +ps: List<&2, H.H>, +b: H.H, st: St) -> H.H & St:
   match st:
     case St{pn, +tg, lid, os, fs, ls, nd, um}:
-      +l : H.H = H.HLet{hb.put(bs, tg, vs, True{}), H.ClO{ps.ids(ps), b}, s}
+      +l : H.H = H.HLet{hb.put(bs, tg, vs, True{}), H.ClO{ps.ids(ps), H.h.keep(b)}, s}
       (l, St{pn, (tg + TAGW() : U32), lid, Map.set(&2, Op, os, U32.show(tg), Op{ps, b}), fs, ls, nd, um})
 
 def term.eta.at(z: Bool, +bk: Bk, t: H.H, +T: H.H, +n: U32, st: St) -> H.H & St:
