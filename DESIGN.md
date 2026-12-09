@@ -187,6 +187,87 @@ about 23 times upstream's time); the run lane on ana's IO programs
 | (d) run ∘ C = ⟦·⟧ | proved | `bend Dense/Kern.bend --verdict` under 2.0.39 and 0e2f38f7: ALL PROOFS CHECK |
 | (a) checks, C text, runs | tested | the gates of 2026-12-07 (56308a7): 264/264 checks as 2.0.39; 12 goldens and TrainDense's C as 0e2f38f7's; goldens' runs and dense-identity as 2.0.39's |
 
+**Speed and the pin, 2026-12-08 (olimpo, mugen-ho.slice: 11 cores, 18 GB).**
+
+C emission. Counted (every work-loop entry of the C, by function) on
+TrainDense.bend -o X.c: substitution (High's sb.go, a ClO binder applied)
+was 3.95G of 5.32G entries, almost all of it rebuilding closures' whole
+environments. A closure means λx. ⟦b⟧(ev[i ↦ x]) and the machine reads ev
+only at b's variables, so a closure whose environment keeps only those
+means the same: h.keep cuts them once, when the compiler builds a ClO body
+(Cb's let.open, rebind.lam, rebind.let), and h.sub walks what is left
+(commits 0d1ed0f, c3da9b1). TrainDense.bend -o X.c: about 105 s → 65.8 s
+(8 threads; 2.0.39 9.2 s, 0e2f38f7 3.8 s, both measured the same minutes),
+the C byte for byte; the 12 goldens and m5's 1,037 C-lane tests byte for
+byte (1,037 same before and after). What is left, by entries (2.80G):
+sb.go 1.42G (the cut environments' tries: keys are binder tags past 2^31,
+so each is a 32-node path), String.append 0.38G (term keys: comp.ts keys
+FL.folds and FL.keys by object identity, bendbis by the lowered term's
+JSON, Check's tkey and Cb's same.key, 0.49M of them), Map's updates and
+diffs (string-keyed FL tables) about 0.2G. Not closed: emitting stays about
+7 times 2.0.39's time. Next, in order: environments as short lists where
+they hold few entries (the sb.go walk), term keys memoized by binder tag,
+the emitter's state held to the exit as the checker's is.
+
+`-o BIN` (Build.bend, commit d610031): the C written to a fresh directory,
+then clang -std=c11 -O3 ... as main.ts's cli_build does for a CPU build;
+TrainDense.bend, tests/seq.bend and tests/bulk-cpu.bend give upstream
+0e2f38f7's binary byte for byte (same clang, same output name), the same
+stderr (the CUDA warning) and exit code. The GPU build is refused, not
+ported.
+
+Where bendbis is still slower than 2.0.39, measured (the same minutes,
+interleaved): ana's three biggest checks, tests/chain.bend 33.4-33.6 s
+against 25.2-26.8 s, tests/Sim.bend 28.3-29.9 s against 25.3-25.6 s,
+CorpusV2.bend 39.3 s against 31.7 s (with a quarter or less of the
+memory: 1.4-1.8 GB against 5.7-8.1 GB); runs: tests/train.bend (`bend
+FILE`, the flake check bend-train) gave no output in 600 s against 2.0.39's
+2.8 s (the run lane interprets in Bend; upstream compiles to JS under
+bun); emission (above). Faster or even: Everything.bend --check-only 1.05
+s against 1.24 s; the trainer's step on the CPU, 74-86 ms against 78-90 ms
+(the same checkpoint; bendbis's binary is 0e2f38f7's).
+
+The pin (commit 4e0efca): this flake's default package, a `bend` laid out
+as bend's own package, taken by ana with `--override-input bend2` (ana's
+flake.nix unchanged, no nixpkgs update); bendbis for checks, runs and -o,
+each with the reference's Base; --verdict to 2.0.39. Evaluated with nix,
+not built (building bendbis is clang -O3 on a 44 MB C file, about 6 GB);
+the same wrapper over this tree's build: ana's 264 files --check-only as
+2.0.39 byte for byte. So the pin loses nothing in bytes on what was run,
+but is slower on runs, emission and the three biggest checks: not yet a
+pin to ship.
+
+**Item 4, the store past 2^31 cells: specified, refused as a lift.** The
+wall laws above (proven) show Base's own Array is not the store model at
+depth 32, so a lifted runtime cap is not a refinement of G. What would be:
+(i) in ana, a store of two arrays, its meaning the concatenation of two
+models (plain Bend, no bendbis change; ana's bulk effects would take two
+arrays); (ii) in bendbis, an addition (a type whose size is a Nat or a
+U64, with its own Bend definition, laws and gates), which the user would
+have to ask for. Neither is built. ana's own estimate (not measured):
+keeping the backward's recomputed activations needs about 3.4G more floats
+on 1.77G in use, past even 2^32.
+
+**Item 5, the GPU lane: planned, nothing rented.** The build: bendbis's C
+for the trainer is 0e2f38f7's byte for byte, so a box builds it as
+upstream's cli_build builds a GPU program (`clang -DBEND_CUDA=1
+-I$CUDA/include -L$CUDA/lib64 -std=c11 -O3 X.c -lpthread -lm -lcuda
+-lnvrtc`, then `BIN +RTS --gpu-build`). The dry run, gate/gpu_dryrun.sh:
+emits TrainDense.bend's C with bendbis, 0e2f38f7 and 2.0.39, checks the
+first two agree (they do: af23e148...), writes box.sh (the box's build of
+both trainers); it rents and contacts nothing. The measurement: run 9's
+step (fp100m, batch 16, micro 4, ctx 2048, Muon, tf32) timed with ana's
+own harness (run/v9/speed), steps 12-18, the 2.0.39 build and the bendbis
+build interleaved in one session, the first 18 losses compared. Expected:
+the two binaries differ only by the runtime's 2.0.39 → 0e2f38f7 changes,
+so the same step time within noise; the 2x goal is ana's K4 and K5 (fusion,
+BF16 operands), not the toolchain. Before any GPU gate: bulk.c's first
+NVRTC program (bulk.c:273) is compiled without --fmad=false, so its kernels
+may contract a·b + c into an FMA and leave Bulk.bend's two roundings.
+Cost: one RTX 5090 on vast.ai, $0.34-0.45 an hour at the cheapest, $0.60-
+0.86 median (trackers, December 2026); the session under an hour, under
+$1. Renting waits on the user's OK.
+
 ## bend and bendbis: the adjunction (the user's goal, 2026-11-27)
 
 The user, 11-27: "apply what you've learned in cata to ~/src/bendbis. I
