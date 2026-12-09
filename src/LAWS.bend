@@ -861,6 +861,224 @@ law nf.nu.grow:
 def nf.nu.grow(x, y, f, b, e):
   {==}
 
+# The lexer's steps (Lex.bend's P.eat.go, P.at_word.go, P.word.go and
+# P.name.go: the state passed by hand, no closure applied) against their
+# do-block forms in the parser's monad (P.eat.old, P.at_word.old,
+# P.word.old, P.name.old, run on the same state): the same answer and the
+# same state after, or the same error. Instances, one where each could
+# part: blanks and a comment skipped first, a hit, a miss, half a token,
+# the end of the input, a name unit after a word, a keyword (its error's
+# span), no name at all, a name with a bad dot. The cursor's position,
+# column, newline flag and previous unit are any, and so is the rest of
+# the state (the file's text, its tables, the scope)
+def lx.st(s: String, pos: U32, col: U32, nl: Bool, prev: U32, e: L.Env) -> L.St:
+  L.St{L.Cur{T.units(s), pos, col, nl, prev}, e}
+
+law lex.eat.hit:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.eat.go(":", lx.st("  :x", pos, col, nl, prev, e)) == L.P.eat.old(":")(lx.st("  :x", pos, col, nl, prev, e)) : L.R<Unit>}
+
+def lex.eat.hit(pos, col, nl, prev, e):
+  {==}
+
+law lex.eat.comment:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.eat.go("->", lx.st(" # a -> b\n\t->T", pos, col, nl, prev, e)) == L.P.eat.old("->")(lx.st(" # a -> b\n\t->T", pos, col, nl, prev, e)) : L.R<Unit>}
+
+def lex.eat.comment(pos, col, nl, prev, e):
+  {==}
+
+law lex.eat.miss:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.eat.go(":", lx.st(" x:", pos, col, nl, prev, e)) == L.P.eat.old(":")(lx.st(" x:", pos, col, nl, prev, e)) : L.R<Unit>}
+
+def lex.eat.miss(pos, col, nl, prev, e):
+  {==}
+
+law lex.eat.half:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.eat.go("->", lx.st("-x", pos, col, nl, prev, e)) == L.P.eat.old("->")(lx.st("-x", pos, col, nl, prev, e)) : L.R<Unit>}
+
+def lex.eat.half(pos, col, nl, prev, e):
+  {==}
+
+law lex.eat.end:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.eat.go(")", lx.st("  ", pos, col, nl, prev, e)) == L.P.eat.old(")")(lx.st("  ", pos, col, nl, prev, e)) : L.R<Unit>}
+
+def lex.eat.end(pos, col, nl, prev, e):
+  {==}
+
+law lex.at_word.hit:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.at_word.go("case", lx.st("\n  case x", pos, col, nl, prev, e)) == L.P.at_word.old("case")(lx.st("\n  case x", pos, col, nl, prev, e)) : L.R<Bool>}
+
+def lex.at_word.hit(pos, col, nl, prev, e):
+  {==}
+
+law lex.at_word.longer:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.at_word.go("case", lx.st(" case.x", pos, col, nl, prev, e)) == L.P.at_word.old("case")(lx.st(" case.x", pos, col, nl, prev, e)) : L.R<Bool>}
+
+def lex.at_word.longer(pos, col, nl, prev, e):
+  {==}
+
+law lex.at_word.miss:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.at_word.go("case", lx.st("cat", pos, col, nl, prev, e)) == L.P.at_word.old("case")(lx.st("cat", pos, col, nl, prev, e)) : L.R<Bool>}
+
+def lex.at_word.miss(pos, col, nl, prev, e):
+  {==}
+
+law lex.at_word.end:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.at_word.go("is", lx.st(" is", pos, col, nl, prev, e)) == L.P.at_word.old("is")(lx.st(" is", pos, col, nl, prev, e)) : L.R<Bool>}
+
+def lex.at_word.end(pos, col, nl, prev, e):
+  {==}
+
+law lex.word.hit:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.word.go("return", lx.st("  return(x)", pos, col, nl, prev, e)) == L.P.word.old("return")(lx.st("  return(x)", pos, col, nl, prev, e)) : L.R<Bool>}
+
+def lex.word.hit(pos, col, nl, prev, e):
+  {==}
+
+law lex.word.longer:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.word.go("is", lx.st(" is_x", pos, col, nl, prev, e)) == L.P.word.old("is")(lx.st(" is_x", pos, col, nl, prev, e)) : L.R<Bool>}
+
+def lex.word.longer(pos, col, nl, prev, e):
+  {==}
+
+law lex.word.miss:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.word.go("def", lx.st(" # def\n de f", pos, col, nl, prev, e)) == L.P.word.old("def")(lx.st(" # def\n de f", pos, col, nl, prev, e)) : L.R<Bool>}
+
+def lex.word.miss(pos, col, nl, prev, e):
+  {==}
+
+law lex.word.end:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.word.go("for", lx.st("for", pos, col, nl, prev, e)) == L.P.word.old("for")(lx.st("for", pos, col, nl, prev, e)) : L.R<Bool>}
+
+def lex.word.end(pos, col, nl, prev, e):
+  {==}
+
+law lex.name.plain:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.name.go(lx.st(" \n Nat.add(x)", pos, col, nl, prev, e)) == L.P.name.old()(lx.st(" \n Nat.add(x)", pos, col, nl, prev, e)) : L.R<String>}
+
+def lex.name.plain(pos, col, nl, prev, e):
+  {==}
+
+law lex.name.kw:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.name.go(lx.st("  match x", pos, col, nl, prev, e)) == L.P.name.old()(lx.st("  match x", pos, col, nl, prev, e)) : L.R<String>}
+
+def lex.name.kw(pos, col, nl, prev, e):
+  {==}
+
+law lex.name.kw_at:
+  for +e: L.Env
+  {L.P.name.go(lx.st(" is", 7, 3, False{}, 32, e)) == L.P.name.old()(lx.st(" is", 7, 3, False{}, 32, e)) : L.R<String>}
+
+def lex.name.kw_at(e):
+  {==}
+
+law lex.name.longer:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.name.go(lx.st("matches ", pos, col, nl, prev, e)) == L.P.name.old()(lx.st("matches ", pos, col, nl, prev, e)) : L.R<String>}
+
+def lex.name.longer(pos, col, nl, prev, e):
+  {==}
+
+law lex.name.none:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.name.go(lx.st(" (x)", pos, col, nl, prev, e)) == L.P.name.old()(lx.st(" (x)", pos, col, nl, prev, e)) : L.R<String>}
+
+def lex.name.none(pos, col, nl, prev, e):
+  {==}
+
+law lex.name.dot:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {L.P.name.go(lx.st(" a..b", pos, col, nl, prev, e)) == L.P.name.old()(lx.st(" a..b", pos, col, nl, prev, e)) : L.R<String>}
+
+def lex.name.dot(pos, col, nl, prev, e):
+  {==}
+
 # Book reads (Core's mp.find, read by Map.bit): the value Base's Map.get
 # answers, without its copy of the path. Instances small enough for
 # BendTT's fuel: a node at a character's bits ("b", "c"), one at a

@@ -383,6 +383,7 @@ cores), one process at a time, bendbis and 2.0.39 interleaved, unless said:
 
 | lane | bend 2.0.39 | bendbis | dominates? | how known |
 |---|---|---|---|---|
+| --check-only, ana's 264 files (bendbis-check, the lexer as steps, 12-09) | sum 220.7 s (load 2-5: another task's evaluation) | sum 144.0 s (4f638a1's 146.8 s, the same series); faster on all 264 in that series, but so was 4f638a1's; paired, 15 rounds, load about 2: Box/Chain +11 ms (faster in 4 of 15), Box/RunCfg +1 ms (7 of 15), the other four 11-14 ms faster | no: Box/Chain short, Box/RunCfg even | tested: outputs 264/264 byte for byte (every run), memory lower on 264 |
 | --check-only, ana's 264 files (bendbis-check, eec4914, 12-09) | sum 212.1 s | sum 144.9 s; faster on 258 files, not on 6 (Box/Chain 1.07x, tests/collect 1.06x, Box/RunCfg 1.02x, Box/Watch 1.02x, tests/planwin 1.02x, Box/Evals 1.00x) | no, 6 files short | tested: outputs 264/264 byte for byte, median of 3 |
 | (the biggest) | CorpusV2 35.3, chain 24.4, Sim 24.2, SimDrive 9.4 s (12-09) | 26.2 (0.74x), 20.5 (0.84x), 16.0 (0.66x), 8.4 (0.89x) | yes | tested |
 | --check-only (e2ac63e, 12-08) | sum 212.0 s | sum 223.1 s; faster on 167 files, slower on 97 | no | tested |
@@ -479,8 +480,77 @@ closures that reach the checker's forks. The parser applies closures at
 every step (Lex's P monad). A parser with no closures (its monad
 defunctionalized into jobs, as nf.go and ck.go are) would run its
 continuations on the stack at any thread count: about 70-90 ms of
-Box/Chain's 0.43 s (estimate, from the 1-thread parse). Not started: it
-is Lex.bend, Parse.bend, PHelp.bend and Res.bend (4,763 lines).
+Box/Chain's 0.43 s (estimate, from the 1-thread parse). It is Lex.bend,
+Parse.bend, PHelp.bend and Res.bend (4,763 lines); the lexer is done
+(below), the rest not started.
+
+**The lexer as steps, 12-09** (the user, 12-09: "Rewrite only the lexer
+first and measure Box/Chain, to test the estimated 70-90 ms saving
+before doing the other ~4,800 lines"). Lex.bend's parse_eat,
+parse_at_word, parse_word and parse_name were do-blocks in the P monad,
+two or three binds each, so each a forky function applying closures;
+they are now steps on the state passed by hand (P.eat.go, P.at_word.go,
+P.word.go, P.name.go), as the cursor's readers (peek, take, lexeme, ..)
+already were, and P.eat, P.at_word, P.word and P.name hand the parser's
+do-blocks one closure whose body is the step. The lexer runs no do-block
+now; what is left of the monad in Lex.bend (P.bind, P.mod_cur,
+P.mod_env) is the parser's, unchanged, as are Parse.bend, PHelp.bend
+(its literal readers P.char and str.go too) and Res.bend. comp.ts's
+forky set: 2,590 -> 2,503 functions (Lex 22 -> 3, Parse 1,068 -> 980).
+Laws (LAWS.bend, under --verdict, ALL PROOFS CHECK, 0e2f38f7): lex.*,
+18, each step against its do-block form (P.eat.old, P.at_word.old,
+P.word.old, P.name.old, kept for the laws only) on the same state, its
+position, column, newline flag, previous unit and Env any: blanks and a
+comment skipped, a hit, a miss, half a token, the end of the input, a
+name unit after a word, a keyword (its error's span, at a symbolic and
+at a given position), no name, a bad dot. Seven mutants, each refused by
+a lex law: eat with no skip and eat with no advance (lex.eat.hit), the
+word's boundary by is_head (lex.at_word.longer), word taking with no
+boundary (lex.word.longer), at_word with no skip (lex.at_word.hit), a
+keyword's span one off and no keyword check (lex.name.kw). Gates:
+bendbis-check (bb_lx1): ana's 264 files byte for byte 2.0.39's,
+upstream's 1,880 as 0e2f38f7, both Base images the same (the read of
+both base.bend files by the new lexer is the image the old one made);
+bendbis (bb_lxf): the same three, m5's 1,037, the 12 goldens' and
+TrainDense.bend's C as 0e2f38f7's, 118 sampled runs as fb7f39c's (one,
+tests/io/tcp_try.bend, about 50 s a run, had fb7f39c's run over the
+60 s limit under load; three runs again of fb7f39c, bb_lxf and bb_nu5:
+the same output, exit 0).
+
+What it bought (olimpo, 12-09; another task's evaluation ran during
+part of it, load 2-5; one process at a time, interleaved): about a
+fifth of the estimate. Box/Chain's --check-only cut in phases by perf
+samples (10 kHz, 5 runs; the parse from the first to the last sample in
+Parse, Lex, Res or PHelp): on 8 threads the parse 299 -> 279 ms (read
+56 -> 51, after it 99 -> 105), on 1 thread 214 -> 208 ms; the threads'
+cost to the parse 85 -> 71 ms, and in it WL_FID_EXIT is 16% of the
+samples (none on 1 thread). `bendbis parse Box/Chain.bend` (median of
+11): 0.345 -> 0.329 s on 8 threads, 0.260 -> 0.253 s on 1; its
+instructions (perf stat, user, all threads) 3.01G -> 2.87G and 2.29G
+-> 2.23G. The six files' --check-only, 8 threads, 2.0.39 -> 4f638a1 ->
+this (median of 3): Box/Chain 0.427 -> 0.463 -> 0.426, tests/collect
+0.561 -> 0.593 -> 0.574, Box/RunCfg 0.428 -> 0.436 -> 0.418, Box/Watch
+0.385 -> 0.400 -> 0.372, tests/planwin 0.253 -> 0.247 -> 0.244,
+Box/Evals 0.406 -> 0.432 -> 0.404; on 1 thread this build is slower
+on five, even on tests/planwin (0.255 -> 0.261 -> 0.255; Box/Chain
+0.426 -> 0.460 -> 0.455). Paired
+(15 rounds, each file's three runs side by side, load about 2): this
+build against 2.0.39, Box/Chain +11 ms (faster in 4 of 15), Box/RunCfg
++1 ms (7 of 15), tests/collect -13 ms (12), Box/Watch -11 ms (14),
+tests/planwin -12 ms (13), Box/Evals -14 ms (11); 4f638a1 +24, +16, -8,
+-6, +1, -2 ms. ana's 264 files (median of 3): 2.0.39 220.7 s, 4f638a1
+146.8 s, this 144.0 s, outputs byte for byte, memory lower on all 264;
+that series had both bendbis builds faster on every file, 4f638a1 too,
+which the quieter series of the morning did not (2.0.39's sum then
+212.1 s): the load slowed 2.0.39 more, so it does not decide. The
+pin's check lane stays 2.0.39's: Box/Chain is still about 11 ms short
+and Box/RunCfg even.
+
+What is left of the threads' cost is the parser's own do-blocks: about
+70 ms of Box/Chain's parse on 8 threads (279 against 208 ms on 1),
+which a parser with no closures (Parse.bend's cold jobs as frames, as
+ps.go's hot ones are, and PHelp's and Res's helpers) would take, Box/Chain
+then about 0.37 s against 2.0.39's 0.43 (estimate). Not started.
 
 **Emission, this round** (commit f390840): all 112,073 substitutions
 (h.sub, 1.39G of 2.80G work-loop entries on TrainDense.bend) came from

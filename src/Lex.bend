@@ -632,25 +632,89 @@ def eat.if(z: Bool, s: String) -> P(Unit):
     case False{}:
       P.fail(Unit, quote(s))
 
-# parse_eat(p, s)
+# The lexer's steps
+# -----------------
+#
+# parse_eat, parse_at_word, parse_word and parse_name as steps on the state
+# given, as the readers above are: no bind and no closure applied, so each
+# is fork-free (comp.ts's forky set: DESIGN.md, "The lanes"); P.eat,
+# P.at_word, P.word and P.name hand a step to the parser's do-blocks as
+# one closure. Their do-block forms, *.old below, are the reference
+# LAWS.bend's lex.* laws hold each step to; nothing else calls them.
+
+# parse_eat(p, s): skip, then the units of s taken, else parse_fail(p,
+# 's') where they were not
+def eat.end(z: Bool, n: Nat, s: String, c: Cur, e: Env) -> R<Unit>:
+  match z:
+    case True{}:
+      ROk{Unit{}, St{cur.adv(n, c), e}}
+    case False{}:
+      fail.here(Unit, quote(s), St{c, e})
+
+def eat.st(+u: List<&2, U32>, s: String, c: Cur, e: Env) -> R<Unit>:
+  match c:
+    case Cur{+rest, pos, col, nl, prev}:
+      eat.end(T.prefix(rest, u), T.len(u), s, Cur{rest, pos, col, nl, prev}, e)
+
+def P.eat.go(+s: String, st: St) -> R<Unit>:
+  match st:
+    case St{c, e}:
+      eat.st(T.units(s), s, cur.skip(c), e)
+
 def P.eat(+s: String) -> P(Unit):
+  st => P.eat.go(s, st)
+
+# whether the units u are next with no name unit after them
+def word.is(+rest: List<&2, U32>, +u: List<&2, U32>) -> Bool:
+  Bool.and(T.prefix(rest, u), Bool.not(T.is_name(T.at(rest, U32.from_nat(T.len(u))))))
+
+# parse_at_word(p, w): skip, then w with no name unit after it
+def at_word.st(+u: List<&2, U32>, c: Cur, e: Env) -> R<Bool>:
+  match c:
+    case Cur{+rest, pos, col, nl, prev}:
+      ROk{word.is(rest, u), St{Cur{rest, pos, col, nl, prev}, e}}
+
+def P.at_word.go(+w: String, st: St) -> R<Bool>:
+  match st:
+    case St{c, e}:
+      at_word.st(T.units(w), cur.skip(c), e)
+
+def P.at_word(+w: String) -> P(Bool):
+  st => P.at_word.go(w, st)
+
+# parse_word(p, w): parse_at_word, then w taken when it holds
+def word.st(+u: List<&2, U32>, c: Cur, e: Env) -> R<Bool>:
+  match c:
+    case Cur{+rest, pos, col, nl, prev}:
+      take.at(word.is(rest, u), T.len(u), St{Cur{rest, pos, col, nl, prev}, e})
+
+def P.word.go(+w: String, st: St) -> R<Bool>:
+  match st:
+    case St{c, e}:
+      word.st(T.units(w), cur.skip(c), e)
+
+def P.word(+w: String) -> P(Bool):
+  st => P.word.go(w, st)
+
+# parse_eat(p, s), the do-block form (the reference of P.eat.go)
+def P.eat.old(+s: String) -> P(Unit):
   do P<Unit>:
     P.skip()
     z : Bool <- P.take(T.units(s))
     eat.if(z, s)
 
-# parse_at_word(p, w): skip, then w with no name unit after it
-def P.at_word(+w: String) -> P(Bool):
+# parse_at_word(p, w), the do-block form (the reference of P.at_word.go)
+def P.at_word.old(+w: String) -> P(Bool):
   do P<Bool>:
     P.skip()
     +c : Cur <- P.cur()
     +u : List<&2, U32> = T.units(w)
     return Bool.and(T.prefix(cur.rest(c), u), Bool.not(T.is_name(cur.ahead(c, U32.from_nat(T.len(u))))))
 
-# parse_word(p, w)
-def P.word(+w: String) -> P(Bool):
+# parse_word(p, w), the do-block form (the reference of P.word.go)
+def P.word.old(+w: String) -> P(Bool):
   do P<Bool>:
-    z : Bool <- P.at_word(w)
+    z : Bool <- P.at_word.old(w)
     take.if(z, T.len(T.units(w)))
 
 def KEYWORDS() -> List<&2, String>:
@@ -815,11 +879,38 @@ def name.check(z: Bool, +k: String) -> P(String):
     case False{}:
       P.pure(String, k)
 
-# parse_name
-def P.name() -> P(String):
+# parse_name, the do-block form (the reference of P.name.go)
+def P.name.old() -> P(String):
   do P<String>:
     +k : String <- P.lexeme()
     name.check(is_keyword(k), k)
+
+# parse_name: a lexeme, refused when it is a keyword, the failure from
+# where the keyword began to pos (name.check's, as a step)
+def name.kw(+k: String, st: St) -> R<String>:
+  match st:
+    case St{Cur{rest, +pos, col, nl, prev}, e}:
+      fail.from(String, "a name (got the keyword " ++ quote(k) ++ ")", (pos - U32.from_nat(String.length(k)) : U32), St{Cur{rest, pos, col, nl, prev}, e})
+
+def name.at(z: Bool, +k: String, st: St) -> R<String>:
+  match z:
+    case True{}:
+      name.kw(k, st)
+    case False{}:
+      ROk{k, st}
+
+def name.of(r: R<String>) -> R<String>:
+  match r:
+    case ROk{+k, st}:
+      name.at(is_keyword(k), k, st)
+    case RErr{e}:
+      RErr{e}
+
+def P.name.go(st: St) -> R<String>:
+  name.of(P.lexeme.go(st))
+
+def P.name() -> P(String):
+  st => P.name.go(st)
 
 # \u{X} after a backslash: /^u\{([0-9a-f]+)\}/i over the next 11 units
 def hex.digit(+c: U32) -> U32:
