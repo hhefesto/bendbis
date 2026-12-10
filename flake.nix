@@ -106,16 +106,19 @@
           bc = bendbisCheckFor pkgs;
           # The lanes (DESIGN.md, "ana-fit", the lanes): each goes to bendbis
           # only once bendbis dominates it on ana (the same answers, faster,
-          # no higher memory peak; the user, 12-08). Today none does, so
-          # every lane is 2.0.39's: check (bendbis-check faster on 258 of
-          # ana's 264 files, not on 6 small ones, 12-09), verdict (bendbis
-          # has none), -o (bendbis's emission about 5 times slower, and its C
-          # is 0e2f38f7's), runs (bendbis interprets: hours where 2.0.39
-          # takes seconds). Set a lane to "bb" here when it dominates (the
-          # check lane's "bb" is bendbis-check).
+          # no higher memory peak; the user, 12-08). The check lane is
+          # bendbis-check's (12-10: faster on all of ana's 264 files, one
+          # at a time, median of 3, 16 threads, 0.14-0.88 of 2.0.39's time,
+          # every output byte for byte, memory lower on all 264; the user:
+          # "switch ana checks once all faster"). The others stay
+          # 2.0.39's: verdict (bendbis has none), -o (bendbis's emission
+          # about 5 times slower, and its C is 0e2f38f7's), runs (bendbis
+          # interprets: hours where 2.0.39 takes seconds). Set a lane to
+          # "bb" here when it dominates (the check lane's "bb" is
+          # bendbis-check).
           wrap = pkgs.writeShellScript "bend" ''
             export BEND_NO_TELEMETRY=1 PATH=${pkgs.clang}/bin:$PATH
-            check=39 verdict=39 emit=39 run=39
+            check=bb verdict=39 emit=39 run=39
             lane=$run
             for a in "$@"; do
               case "$a" in

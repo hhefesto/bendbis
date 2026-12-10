@@ -383,6 +383,7 @@ cores), one process at a time, bendbis and 2.0.39 interleaved, unless said:
 
 | lane | bend 2.0.39 | bendbis | dominates? | how known |
 |---|---|---|---|---|
+| --check-only, ana's 264 files (bendbis-check, a36d1ff, 12-10, 16 threads, the pin's) | sum 213.2 s (load 1-4.5) | sum 137.8 s; faster on all 264, 0.14-0.88 of 2.0.39's time (the closest Box/RunCfg 0.425 -> 0.373 s, tests/ratio 1.180 -> 1.035, tests/collect 0.571 -> 0.501, tests/SimDrive 9.22 -> 7.94, Box/Watch 0.399 -> 0.344) | yes: the pin's check lane is bendbis-check's (12-10) | tested: median of 3, one at a time, interleaved; outputs 264/264 byte for byte, memory lower on all 264 (peaks' sum 64.5 -> 15.5 GB) |
 | --check-only, ana's 264 files (bendbis-check, the lexer as steps, 12-09) | sum 220.7 s (load 2-5: another task's evaluation) | sum 144.0 s (4f638a1's 146.8 s, the same series); faster on all 264 in that series, but so was 4f638a1's; paired, 15 rounds, load about 2: Box/Chain +11 ms (faster in 4 of 15), Box/RunCfg +1 ms (7 of 15), the other four 11-14 ms faster | no: Box/Chain short, Box/RunCfg even | tested: outputs 264/264 byte for byte (every run), memory lower on 264 |
 | --check-only, ana's 264 files (bendbis-check, eec4914, 12-09) | sum 212.1 s | sum 144.9 s; faster on 258 files, not on 6 (Box/Chain 1.07x, tests/collect 1.06x, Box/RunCfg 1.02x, Box/Watch 1.02x, tests/planwin 1.02x, Box/Evals 1.00x) | no, 6 files short | tested: outputs 264/264 byte for byte, median of 3 |
 | (the biggest) | CorpusV2 35.3, chain 24.4, Sim 24.2, SimDrive 9.4 s (12-09) | 26.2 (0.74x), 20.5 (0.84x), 16.0 (0.66x), 8.4 (0.89x) | yes | tested |
@@ -404,8 +405,10 @@ read in the binary (src/Img.bend, src/BaseImg.bend, commit e2ac63e) a file
 importing only Base takes 0.06 s against 2.0.39's 0.13-0.17 s, and the
 picture is the table's.
 
-So the pin (flake.nix, packages.ana-pin) sends every lane to 2.0.39 today;
-its lane table says so, lane by lane.
+So the pin (flake.nix, packages.ana-pin) sent every lane to 2.0.39 until
+12-10, when the check lane became bendbis-check's (faster on all 264, the
+first row; the user: "switch ana checks once all faster"); its lane table
+says so, lane by lane.
 
 **Where each lane's time goes, and the next steps** (counted with the
 work-loop entry counters of diag/, per function and inclusive per caller;
