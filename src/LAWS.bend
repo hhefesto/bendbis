@@ -5,6 +5,10 @@ import ./High.bend as H
 import ./Lex.bend as L
 import ./Load.bend as Ld
 import ./Text.bend as T
+import ./PHelp.bend as X
+import ./Parse.bend as Ps
+import ./Res.bend as R
+import ./ParseOld.bend as PO
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -1495,3 +1499,660 @@ def jt.level.order(fuel, js, bk):
   %jt.ones.flat(js, Nil{}) : {jbs.run(_, bk, Nil{}) == Ld.jr.list(Ld.jt.run(Ld.jt.up(fuel, Ld.jt.ones(js)), bk), Nil{}) : List<&2, Ld.Jo>}
   %jt.up.flat(fuel, Ld.jt.ones(js), Nil{}) : {jbs.run(_, bk, Nil{}) == Ld.jr.list(Ld.jt.run(Ld.jt.up(fuel, Ld.jt.ones(js)), bk), Nil{}) : List<&2, Ld.Jo>}
   jt.run.list(Ld.jt.up(fuel, Ld.jt.ones(js)), bk, Nil{}, Nil{})
+
+# The string and character literals' reads as steps on the state (PHelp's
+# str.st, Parse's str.lit.q.go and chr.lit.go: no bind, no closure
+# applied) against their do-block forms (X.str.go, ParseOld's str.lit.q,
+# Parse's chr.lit), run on the same state: the same answer and state, or
+# the same error. Instances, one where each could part: plain units to the
+# quote, the empty string, the escapes (\n, \", \\), a \u{..} escape, a
+# bad escape, a surrogate pair, no closing quote, the loop's fuel spent;
+# a character, an escaped one, no closing ', the end of the input
+law str.st.plain:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {X.str.st(8n, Nil{}, lx.st("ab\" x", pos, col, nl, prev, e)) == X.str.go(8n, Nil{})(lx.st("ab\" x", pos, col, nl, prev, e)) : L.R<List<&2, U32>>}
+
+def str.st.plain(pos, col, nl, prev, e):
+  {==}
+
+law str.st.empty:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {X.str.st(8n, Nil{}, lx.st("\" x", pos, col, nl, prev, e)) == X.str.go(8n, Nil{})(lx.st("\" x", pos, col, nl, prev, e)) : L.R<List<&2, U32>>}
+
+def str.st.empty(pos, col, nl, prev, e):
+  {==}
+
+law str.st.esc:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {X.str.st(8n, Nil{}, lx.st("a\\n\\\"\\\\b\" x", pos, col, nl, prev, e)) == X.str.go(8n, Nil{})(lx.st("a\\n\\\"\\\\b\" x", pos, col, nl, prev, e)) : L.R<List<&2, U32>>}
+
+def str.st.esc(pos, col, nl, prev, e):
+  {==}
+
+law str.st.hex:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {X.str.st(8n, Nil{}, lx.st("\\u{41}z\"", pos, col, nl, prev, e)) == X.str.go(8n, Nil{})(lx.st("\\u{41}z\"", pos, col, nl, prev, e)) : L.R<List<&2, U32>>}
+
+def str.st.hex(pos, col, nl, prev, e):
+  {==}
+
+law str.st.bad:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {X.str.st(8n, Nil{}, lx.st("a\\qb\"", pos, col, nl, prev, e)) == X.str.go(8n, Nil{})(lx.st("a\\qb\"", pos, col, nl, prev, e)) : L.R<List<&2, U32>>}
+
+def str.st.bad(pos, col, nl, prev, e):
+  {==}
+
+law str.st.pair:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {X.str.st(8n, Nil{}, lx.st("\u{1F600}\"", pos, col, nl, prev, e)) == X.str.go(8n, Nil{})(lx.st("\u{1F600}\"", pos, col, nl, prev, e)) : L.R<List<&2, U32>>}
+
+def str.st.pair(pos, col, nl, prev, e):
+  {==}
+
+law str.st.open:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {X.str.st(8n, Nil{}, lx.st("ab", pos, col, nl, prev, e)) == X.str.go(8n, Nil{})(lx.st("ab", pos, col, nl, prev, e)) : L.R<List<&2, U32>>}
+
+def str.st.open(pos, col, nl, prev, e):
+  {==}
+
+law str.st.fuel:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +e: L.Env
+  {X.str.st(2n, Nil{}, lx.st("abcd\"", pos, col, nl, prev, e)) == X.str.go(2n, Nil{})(lx.st("abcd\"", pos, col, nl, prev, e)) : L.R<List<&2, U32>>}
+
+def str.st.fuel(pos, col, nl, prev, e):
+  {==}
+
+# the state of an instance whose steps read the Env's fields (a span's
+# file id): an Env built of its eleven fields, each any
+def lx.ste(s: String, pos: U32, col: U32, nl: Bool, prev: U32, e: L.Env) -> L.St:
+  L.St{L.Cur{T.units(s), pos, col, nl, prev}, e}
+
+law str.lit.q:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.str.lit.q.go(8n, pos, lx.ste("\"a\\tb\" + 1", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == PO.str.lit.q(8n, pos)(lx.ste("\"a\\tb\" + 1", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def str.lit.q(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law str.lit.q.open:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.str.lit.q.go(8n, pos, lx.ste("\"ab", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == PO.str.lit.q(8n, pos)(lx.ste("\"ab", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def str.lit.q.open(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law chr.lit.plain:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.chr.lit.go(pos, lx.ste("'a' x", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == Ps.chr.lit(pos)(lx.ste("'a' x", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def chr.lit.plain(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law chr.lit.esc:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.chr.lit.go(pos, lx.ste("'\\n'", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == Ps.chr.lit(pos)(lx.ste("'\\n'", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def chr.lit.esc(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law chr.lit.open:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.chr.lit.go(pos, lx.ste("'ab'", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == Ps.chr.lit(pos)(lx.ste("'ab'", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def chr.lit.open(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law chr.lit.end:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.chr.lit.go(pos, lx.ste("'", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == Ps.chr.lit(pos)(lx.ste("'", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def chr.lit.end(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+
+# The telescope's reads as steps on the state (Parse's tele.head.st,
+# tele.cell.st and tele.cell.i; Res's P.quant.go) against the do-blocks
+# they replace (PjTele's and PjTeleCell's statements before and after the
+# cell's type, as they were, below; P.quant), run on the same state: the
+# same answer and state, or the same error. Instances: the close; a ~
+# cell first, and after a plain one (refused); each quantity (- + none)
+# under each close; a typed cell, a bare one, a missing colon, a
+# duplicate field, a keyword for a name; a cell's end with its comma and
+# without, with and without its ~ and bareness
+
+# PjTele's statements up to its cell (Parse at 55b2d0d)
+def tele.head.old(+close: U32, +tk: U32, +te: List<&2, X.Te>) -> L.P(X.PV):
+  do L.P<X.PV>:
+    L.P.skip()
+    z : Bool <- L.P.take([close])
+    X.ps.if(z, L.P.pure(X.PV, X.PvTe{List.reverse(&2, X.Te, te), tk}),
+      st => (do L.P<X.PV>:
+        tl : Bool <- L.P.at([126])
+        Ps.tele.tilde(Bool.and(Bool.and(U32.is_eq(close, 41), tl), U32.is_lt(tk, X.tele.len(te))))
+        +ct : Bool <- Ps.tele.ct(U32.is_eq(close, 41))
+        q : C.Q <- Ps.tele.q(ct)
+        return X.PvCq{ct, q})(st))
+
+# PjTeleCell's statements before its type
+def tele.cell.old(+close: U32, +te: List<&2, X.Te>, +q: C.Q) -> L.P(X.PV):
+  do L.P<X.PV>:
+    +beg : U32 <- L.P.pos()
+    +k : String <- L.P.name()
+    Ps.tele.dup(Bool.and(U32.is_eq(close, 125), X.tele.has(te, k)), k)
+    +s : C.Sp <- R.P.span(beg)
+    L.P.skip()
+    colon : Bool <- L.P.at([58])
+    +bare : Bool = Bool.and(C.q.is_lone(q), Bool.not(colon))
+    Ps.tele.colon(bare)
+    return X.PvCell{k, s, bare}
+
+# PjTeleCell's statements after its type, the next PjTele's cells
+def tele.cell.i.old(+ct: Bool, +tk: U32, te: List<&2, X.Te>, q: C.Q, +k: String, s: C.Sp, +bare: Bool, T: C.Tm) -> L.P(X.PV):
+  do L.P<X.PV>:
+    i : U32 <- R.P.open(k)
+    L.P.skip()
+    _ : Bool <- L.P.take([44])
+    return X.PvTe{X.Te{Bool.pick(C.Q, bare, C.QN{}, q), k, i, T, s} <> te, Bool.pick(U32, ct, (tk + 1 : U32), tk)}
+
+def te1() -> List<&2, X.Te>:
+  [X.Te{C.QL{}, "x", 0, C.TEfq{C.NoSp{}}, C.NoSp{}}]
+
+law tele.head.close:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.head.st(41, 0, Nil{}, lx.ste(" ) -> T", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.head.old(41, 0, Nil{})(lx.ste(" ) -> T", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.head.close(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.head.tilde:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.head.st(41, 0, Nil{}, lx.ste("~n: U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.head.old(41, 0, Nil{})(lx.ste("~n: U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.head.tilde(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.head.tilde.late:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.head.st(41, 0, te1(), lx.ste("~n: U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.head.old(41, 0, te1())(lx.ste("~n: U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.head.tilde.late(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.head.plus:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.head.st(41, 1, te1(), lx.ste(" +x: U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.head.old(41, 1, te1())(lx.ste(" +x: U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.head.plus(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.head.minus:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.head.st(125, 0, Nil{}, lx.ste("-x: U32}", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.head.old(125, 0, Nil{})(lx.ste("-x: U32}", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.head.minus(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.head.none:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.head.st(62, 0, Nil{}, lx.ste("x: Type>", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.head.old(62, 0, Nil{})(lx.ste("x: Type>", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.head.none(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.cell.typed:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.cell.st(41, Nil{}, C.QL{}, lx.ste("xs : List<U32>)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.cell.old(41, Nil{}, C.QL{})(lx.ste("xs : List<U32>)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.cell.typed(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.cell.bare:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.cell.st(125, te1(), C.QL{}, lx.ste("y, z}", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.cell.old(125, te1(), C.QL{})(lx.ste("y, z}", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.cell.bare(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.cell.nocolon:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.cell.st(41, Nil{}, C.QN{}, lx.ste("y U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.cell.old(41, Nil{}, C.QN{})(lx.ste("y U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.cell.nocolon(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.cell.dup:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.cell.st(125, te1(), C.QL{}, lx.ste("x: U32}", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.cell.old(125, te1(), C.QL{})(lx.ste("x: U32}", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.cell.dup(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.cell.kw:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.cell.st(41, Nil{}, C.QL{}, lx.ste("match: U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.cell.old(41, Nil{}, C.QL{})(lx.ste("match: U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.cell.kw(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.cell.i.comma:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.cell.i(True{}, 0, te1(), C.QM{}, "y", C.NoSp{}, False{}, C.TEfq{C.NoSp{}}, R.P.open.go("y", lx.ste(" , z: U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds}))) == tele.cell.i.old(True{}, 0, te1(), C.QM{}, "y", C.NoSp{}, False{}, C.TEfq{C.NoSp{}})(lx.ste(" , z: U32)", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.cell.i.comma(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.cell.i.end:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.cell.i(False{}, 2, Nil{}, C.QM{}, "_", C.NoSp{}, True{}, C.TQnt{C.NoSp{}}, R.P.open.go("_", lx.ste(")", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds}))) == tele.cell.i.old(False{}, 2, Nil{}, C.QM{}, "_", C.NoSp{}, True{}, C.TQnt{C.NoSp{}})(lx.ste(")", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.cell.i.end(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law quant.none:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {R.P.quant.go(lx.ste(" x", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == R.P.quant()(lx.ste(" x", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<C.Q>}
+
+def quant.none(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law quant.minus:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {R.P.quant.go(lx.ste(" -x", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == R.P.quant()(lx.ste(" -x", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<C.Q>}
+
+def quant.minus(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law quant.plus:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {R.P.quant.go(lx.ste("+ x", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == R.P.quant()(lx.ste("+ x", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<C.Q>}
+
+def quant.plus(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+def te2() -> List<&2, X.Te>:
+  [X.Te{C.QL{}, "b", 1, C.TEfq{C.NoSp{}}, C.NoSp{}}, X.Te{C.QM{}, "a", 0, C.TQnt{C.NoSp{}}, C.NoSp{}}]
+
+law tele.head.close2:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.head.st(41, 1, te2(), lx.ste(")", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.head.old(41, 1, te2())(lx.ste(")", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.head.close2(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+
+law tele.head.tilde.brace:
+  for +pos: U32
+  for +col: U32
+  for +nl: Bool
+  for +prev: U32
+  for +txt: List<&2, U32>
+  for +fid: U32
+  for +ns: String
+  for +al: List<&2, L.Al>
+  for +dir: String
+  for +frs: U32
+  for +sc: List<&2, L.Sc>
+  for +dep: U32
+  for +ann: List<&2, U32>
+  for +bk: L.Bk
+  for +ds: List<&2, C.Dcl>
+  {Ps.tele.head.st(125, 0, Nil{}, lx.ste("~x: U32}", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) == tele.head.old(125, 0, Nil{})(lx.ste("~x: U32}", pos, col, nl, prev, L.Env{txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds})) : L.R<X.PV>}
+
+def tele.head.tilde.brace(pos, col, nl, prev, txt, fid, ns, al, dir, frs, sc, dep, ann, bk, ds):
+  {==}
+

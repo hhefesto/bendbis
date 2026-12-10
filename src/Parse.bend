@@ -83,6 +83,63 @@ def str.lit(+beg: U32) -> L.P(X.PV):
     spn : C.Sp <- R.P.span(beg)
     return X.PvT{X.lit.of(cs, spn)}
 
+# chr.lit and str.lit as steps on the state (no bind, no closure applied:
+# ps.go's own, DESIGN.md R3), step for step; str.lit.q.go's q is the
+# string loop's fuel (ParseOld's str.lit.q), 4294967295n in the parser
+def chr.lit.sp(n: U32, r: L.R<C.Sp>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{+spn, st}:
+      L.ROk{X.PvT{C.TCtr{"Chr", [C.TU32{n, spn}], spn}}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+# `z : Bool <- L.P.take([39])`, chr.lit.end(z, n, beg)
+def chr.lit.z(+beg: U32, n: U32, r: L.R<Bool>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{False{}, st}:
+      L.fail.here(X.PV, "a closing '", st)
+    case L.ROk{True{}, st}:
+      chr.lit.sp(n, R.P.span.go(beg, st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def chr.lit.n(+beg: U32, r: L.R<U32>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{n, st}:
+      chr.lit.z(beg, n, L.P.take.go([39], st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+# `L.P.bump()`, `n : U32 <- X.P.char()`, then the rest
+def chr.lit.go(+beg: U32, st: L.St) -> L.R<X.PV>:
+  match st:
+    case L.St{c, e}:
+      chr.lit.n(beg, X.P.char.go(L.St{L.cur.bump(c), e}))
+
+# `spn : C.Sp <- R.P.span(beg)`, the literal
+def str.lit.sp(cs: List<&2, U32>, r: L.R<C.Sp>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{spn, st}:
+      L.ROk{X.PvT{X.lit.of(cs, spn)}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def str.lit.cs(+beg: U32, r: L.R<List<&2, U32>>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{cs, st}:
+      str.lit.sp(cs, R.P.span.go(beg, st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+# `L.P.bump()`, `cs : List<&2, U32> <- X.str.go(q, Nil{})`, the rest
+def str.lit.q.go(q: Nat, +beg: U32, st: L.St) -> L.R<X.PV>:
+  match st:
+    case L.St{c, e}:
+      str.lit.cs(beg, X.str.st(q, Nil{}, L.St{L.cur.bump(c), e}))
+
+def str.lit.go(+beg: U32, st: L.St) -> L.R<X.PV>:
+  str.lit.q.go(4294967295n, beg, st)
+
 def hole.todo(z: Bool) -> L.P(Unit):
   match z:
     case True{}:
@@ -1206,6 +1263,148 @@ def st.ctr(xs: X.PV, r: L.R<String>) -> L.R<X.PV>:
     case L.RErr{e}:
       L.RErr{e}
 
+# PjTele's reads, its do-block step for step: `L.P.skip()`,
+# `z : Bool <- L.P.take([close])` (the end: the cells), else
+# `tl : Bool <- L.P.at([126])`, tele.tilde, `+ct : Bool <- tele.ct(..)`,
+# `q : C.Q <- tele.q(ct)`: the cell's head (X.PvCq), PjTeleCell's to read
+def tele.tilde.st(z: Bool, st: L.St) -> L.R<Unit>:
+  match z:
+    case True{}:
+      L.fail.here(Unit, "a plain binder (only leading binders take ~)", st)
+    case False{}:
+      L.ROk{Unit{}, st}
+
+def tele.ct.st(z: Bool, st: L.St) -> L.R<Bool>:
+  match z:
+    case True{}:
+      L.P.take.go([126], st)
+    case False{}:
+      L.ROk{False{}, st}
+
+def tele.q.st(ct: Bool, st: L.St) -> L.R<C.Q>:
+  match ct:
+    case True{}:
+      L.ROk{C.QN{}, st}
+    case False{}:
+      R.P.quant.go(st)
+
+def tele.head.cq(ct: Bool, r: L.R<C.Q>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{q, st}:
+      L.ROk{X.PvCq{ct, q}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.head.q(r: L.R<Bool>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{+ct, st}:
+      tele.head.cq(ct, tele.q.st(ct, st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.head.t2(+close: U32, r: L.R<Unit>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{_, st}:
+      tele.head.q(tele.ct.st(U32.is_eq(close, 41), st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.head.tl(+close: U32, +tk: U32, +te: List<&2, X.Te>, r: L.R<Bool>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{tl, st}:
+      tele.head.t2(close, tele.tilde.st(Bool.and(Bool.and(U32.is_eq(close, 41), tl), U32.is_lt(tk, X.tele.len(te))), st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.head.z(+close: U32, +tk: U32, +te: List<&2, X.Te>, r: L.R<Bool>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{True{}, st}:
+      L.ROk{X.PvTe{List.reverse(&2, X.Te, te), tk}, st}
+    case L.ROk{False{}, st}:
+      tele.head.tl(close, tk, te, L.P.at.go([126], st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.head.st(+close: U32, +tk: U32, +te: List<&2, X.Te>, st: L.St) -> L.R<X.PV>:
+  match st:
+    case L.St{c, e}:
+      tele.head.z(close, tk, te, L.P.take.go([close], L.St{L.cur.skip(c), e}))
+
+# PjTeleCell's reads before its type, step for step: `+beg : U32 <-
+# L.P.pos()`, `+k : String <- L.P.name()`, tele.dup, `+s : C.Sp <-
+# R.P.span(beg)`, `L.P.skip()`, `colon : Bool <- L.P.at([58])`, bare,
+# tele.colon(bare): the cell's name, span and bareness (X.PvCell)
+def tele.dup.st(z: Bool, +k: String, st: L.St) -> L.R<Unit>:
+  match z st:
+    case True{} L.St{+c, e}:
+      L.fail.from(Unit, "a fresh field name (duplicate declaration: " ++ k ++ ")", (L.cur.pos(c) - U32.from_nat(String.length(k)) : U32), L.St{c, e})
+    case False{} st:
+      L.ROk{Unit{}, st}
+
+def tele.cell.got(k: String, s: C.Sp, r: L.R<Unit>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{_, st}:
+      L.ROk{X.PvCell{k, s, False{}}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.cell.colon(k: String, s: C.Sp, bare: Bool, st: L.St) -> L.R<X.PV>:
+  match bare:
+    case True{}:
+      L.ROk{X.PvCell{k, s, True{}}, st}
+    case False{}:
+      tele.cell.got(k, s, L.P.eat.go(":", st))
+
+def tele.cell.at(k: String, s: C.Sp, +q: C.Q, r: L.R<Bool>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{colon, st}:
+      tele.cell.colon(k, s, Bool.and(C.q.is_lone(q), Bool.not(colon)), st)
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.cell.sp(k: String, +q: C.Q, r: L.R<C.Sp>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{s, L.St{c, e}}:
+      tele.cell.at(k, s, q, L.P.at.go([58], L.St{L.cur.skip(c), e}))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.cell.dup(+k: String, +q: C.Q, +beg: U32, r: L.R<Unit>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{_, st}:
+      tele.cell.sp(k, q, R.P.span.go(beg, st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.cell.k(+close: U32, +te: List<&2, X.Te>, +q: C.Q, +beg: U32, r: L.R<String>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{+k, st}:
+      tele.cell.dup(k, q, beg, tele.dup.st(Bool.and(U32.is_eq(close, 125), X.tele.has(te, k)), k, st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.cell.st(+close: U32, +te: List<&2, X.Te>, +q: C.Q, st: L.St) -> L.R<X.PV>:
+  match st:
+    case L.St{L.Cur{rest, +pos, col, nl, prev}, e}:
+      tele.cell.k(close, te, q, pos, L.P.name.go(L.St{L.Cur{rest, pos, col, nl, prev}, e}))
+
+# PjTeleCell's reads after its type: `i : U32 <- R.P.open(k)`,
+# `L.P.skip()`, `_ : Bool <- L.P.take([44])`, then the cell joins the
+# telescope (X.PvTe: the next PjTele's cells and ~ count)
+def tele.cell.end(te: List<&2, X.Te>, tk: U32, r: L.R<Bool>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{_, st}:
+      L.ROk{X.PvTe{te, tk}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def tele.cell.i(+ct: Bool, +tk: U32, te: List<&2, X.Te>, q: C.Q, k: String, s: C.Sp, +bare: Bool, T: C.Tm, r: L.R<U32>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{i, L.St{c, e}}:
+      tele.cell.end(X.Te{Bool.pick(C.Q, bare, C.QN{}, q), k, i, T, s} <> te, Bool.pick(U32, ct, (tk + 1 : U32), tk), L.P.take.go([44], L.St{L.cur.skip(c), e}))
+    case L.RErr{e}:
+      L.RErr{e}
+
 # The parser
 # ----------
 
@@ -1304,9 +1503,9 @@ def ps.go(+fuel: Nat, j: X.PJ, pr: L.R<X.PV>) -> L.R<X.PV>:
         case 9n:
           ps.go(p, X.PjList{beg}, pr)
         case 10n:
-          X.ps.esc(X.PjChr{beg}, pr)
+          ps.go(p, X.PjChr{beg}, pr)
         case 11n:
-          X.ps.esc(X.PjStr{beg}, pr)
+          ps.go(p, X.PjStr{beg}, pr)
         case 12n:
           X.ps.esc(X.PjHole{}, pr)
         case _:
@@ -1487,6 +1686,78 @@ def ps.go(+fuel: Nat, j: X.PJ, pr: L.R<X.PV>) -> L.R<X.PV>:
         case L.RErr{e}:
           L.RErr{e}
 
+    # parse_tele(p, close, tk): its head (tele.head.st: the cells at the
+    # close, else the next cell's ~ mark and quantity), then a cell
+    case 1n+p X.PjTele{+close, +tk, +te}:
+      match pr:
+        case L.ROk{_, st}:
+          ps.go(p, X.PjTeleH{close, tk, te}, tele.head.st(close, tk, te, st))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjTeleH{+close, +tk, +te}:
+      match pr:
+        case L.ROk{X.PvCq{ct, q}, st}:
+          ps.go(p, X.PjTeleCell{close, tk, te, ct, q}, L.ROk{X.PvU{}, st})
+        case L.ROk{v, st}:
+          L.ROk{v, st}
+        case L.RErr{e}:
+          L.RErr{e}
+
+    # a cell: its name, span and bareness (tele.cell.st), its type
+    # (tele.ty: a bare cell's is TQnt at its span, else a term), then
+    # tele.cell.i's reads and the next PjTele (PjTeleN)
+    case 1n+p X.PjTeleCell{+close, +tk, +te, +ct, +q}:
+      match pr:
+        case L.ROk{_, st}:
+          ps.go(p, X.PjTeleA{close, tk, te, ct, q}, tele.cell.st(close, te, q, st))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjTeleA{+close, +tk, +te, +ct, +q}:
+      match pr:
+        case L.ROk{X.PvCell{+k, +s, True{}}, st}:
+          ps.go(p, X.PjTeleB{close, tk, te, ct, q, k, s, True{}}, L.ROk{X.PvT{C.TQnt{s}}, st})
+        case L.ROk{X.PvCell{+k, +s, False{}}, st}:
+          ps.go(p, X.PjTeleB{close, tk, te, ct, q, k, s, False{}}, ps.go(p, X.PjTerm{1}, L.ROk{X.PvU{}, st}))
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    case 1n+p X.PjTeleB{+close, +tk, +te, +ct, +q, +k, +s, +bare}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjTeleB{close, tk, te, ct, q, k, s, bare}, cj, cv, ks, st)
+        case L.ROk{Tv, st}:
+          ps.go(p, X.PjTeleN{close}, tele.cell.i(ct, tk, te, q, k, s, bare, X.pv.t(Tv), R.P.open.go(k, st)))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjTeleN{+close}:
+      match pr:
+        case L.ROk{X.PvTe{te, tk}, st}:
+          ps.go(p, X.PjTele{close, tk, te}, L.ROk{X.PvU{}, st})
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    # 'c' and "s": chr.lit and str.lit as steps (chr.lit.go, str.lit.go)
+    case 1n+p X.PjChr{+beg}:
+      match pr:
+        case L.ROk{_, st}:
+          chr.lit.go(beg, st)
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjStr{+beg}:
+      match pr:
+        case L.ROk{_, st}:
+          str.lit.go(beg, st)
+        case L.RErr{e}:
+          L.RErr{e}
+
     # a cold job: handed back to ps.run
     case _ j:
       X.ps.esc(j, pr)
@@ -1539,12 +1810,6 @@ def ps.run(+fuel: Nat, j: X.PJ, pr: L.R<X.PV>) -> L.R<X.PV>:
       X.ps.on((do L.P<X.PV>:
         L.P.bump()
         (s0 => ps.run(p, X.PjTup{beg}, L.ROk{X.PvU{}, s0}))), pr)
-
-    case 1n+p X.PjChr{+beg}:
-      X.ps.on((chr.lit(beg)), pr)
-
-    case 1n+p X.PjStr{+beg}:
-      X.ps.on((str.lit(beg)), pr)
 
     case 1n+p X.PjHole{}:
       X.ps.on((hole.lit()), pr)
@@ -2063,35 +2328,6 @@ def ps.run(+fuel: Nat, j: X.PJ, pr: L.R<X.PV>) -> L.R<X.PV>:
           ps.run(p, X.PjPat{X.lit.step(C.TStr{v, s})}, pr)
         case +t:
           X.ps.on((pat.other(C.tm.unapp(t), t)), pr)
-
-    # parse_tele(p, close, tk)
-    case 1n+p X.PjTele{+close, +tk, +te}:
-      X.ps.on((do L.P<X.PV>:
-        L.P.skip()
-        z : Bool <- L.P.take([close])
-        X.ps.if(z, L.P.pure(X.PV, X.PvTe{List.reverse(&2, X.Te, te), tk}),
-          st => (do L.P<X.PV>:
-            tl : Bool <- L.P.at([126])
-            tele.tilde(Bool.and(Bool.and(U32.is_eq(close, 41), tl), U32.is_lt(tk, X.tele.len(te))))
-            +ct : Bool <- tele.ct(U32.is_eq(close, 41))
-            q : C.Q <- tele.q(ct)
-            (s0 => ps.run(p, X.PjTeleCell{close, tk, te, ct, q}, L.ROk{X.PvU{}, s0})))(st))), pr)
-
-    case 1n+p X.PjTeleCell{+close, +tk, +te, +ct, +q}:
-      X.ps.on((do L.P<X.PV>:
-        +beg : U32 <- L.P.pos()
-        +k : String <- L.P.name()
-        tele.dup(Bool.and(U32.is_eq(close, 125), X.tele.has(te, k)), k)
-        +s : C.Sp <- R.P.span(beg)
-        L.P.skip()
-        colon : Bool <- L.P.at([58])
-        +bare : Bool = Bool.and(C.q.is_lone(q), Bool.not(colon))
-        tele.colon(bare)
-        Tv : X.PV <- tele.ty(bare, s, st => ps.run(p, X.PjTerm{1}, L.ROk{X.PvU{}, st}))
-        i : U32 <- R.P.open(k)
-        L.P.skip()
-        _ : Bool <- L.P.take([44])
-        (s0 => ps.run(p, X.PjTele{close, Bool.pick(U32, ct, (tk + 1 : U32), tk), X.Te{Bool.pick(C.Q, bare, C.QN{}, q), k, i, X.pv.t(Tv), s} <> te}, L.ROk{X.PvU{}, s0}))), pr)
 
     # parse_def(p, u)
     case 1n+p X.PjDef{+u}:

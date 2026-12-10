@@ -114,6 +114,11 @@ type PJ is Data:
   PjTplA{out: C.Tm, beg: U32, lvl: U32, ts: List<&2, C.Tm>}
   PjArgsZ{close: U32, acc: List<&2, C.Tm>}
   PjArgsX{close: U32, acc: List<&2, C.Tm>}
+  # PjTele's and PjTeleCell's (once cold, now ps.go's)
+  PjTeleH{close: U32, tk: U32, te: List<&2, Te>}
+  PjTeleA{close: U32, tk: U32, te: List<&2, Te>, ct: Bool, q: C.Q}
+  PjTeleB{close: U32, tk: U32, te: List<&2, Te>, ct: Bool, q: C.Q, k: String, s: C.Sp, bare: Bool}
+  PjTeleN{close: U32}
   # PjBaseC's and PjName's cold classes (ps.run's)
   PjQua{}
   PjMatB{beg: U32}
@@ -144,6 +149,10 @@ type PV is Data:
   PvZ{z: Bool}
   PvS{s: String}
   PvOp{op: Op}
+  # a telescope cell's head (its ~ mark and quantity) and its name, span
+  # and bareness before its type
+  PvCq{ct: Bool, q: C.Q}
+  PvCell{k: String, s: C.Sp, bare: Bool}
   # a cold job ps.go handed back unrun (X.ps.esc): the job, the value
   # before it, and the frames that wait on its answer (Parse's ps.run)
   PvCold{j: PJ, v: PV, ks: List<&2, PJ>}
@@ -585,6 +594,127 @@ def str.go(fuel: Nat, acc: List<&2, U32>) -> L.P(List<&2, U32>):
         z : Bool <- L.P.take([34])
         +c : L.Cur <- L.P.cur()
         str.step(z, List.is_empty(&2, U32, L.cur.rest(c)), acc, str.go(f))
+
+# The same reads as steps on the state passed by hand: no bind and no
+# closure applied, so they stay fork-free (DESIGN.md, R3); each the
+# do-block named in its comment, step for step (LAWS.bend's str.*)
+
+# esc.fin's choice
+def esc.st.end(none: Bool, c: U32, st: L.St) -> L.R<U32>:
+  match none:
+    case True{}:
+      L.fail.here(U32, "an escape (\\n \\t \\r \\0 \\\\ \\' \\\" \\u{1F600})", st)
+    case False{}:
+      L.ROk{c, st}
+
+# esc.go.if: a \u{..} escape (its value and length) skipped, else
+# `c : U32 <- L.P.peek()`, `L.P.bump()`, esc.fin(esc.code(c))
+def esc.st(z: Bool, v: U32, n: Nat, st: L.St) -> L.R<U32>:
+  match z st:
+    case False{} L.St{c, e}:
+      L.ROk{v, L.St{L.cur.adv(n, c), e}}
+    case True{} L.St{+c, e}:
+      +k = esc.code(L.cur.peek(c))
+      esc.st.end(U32.is_eq(k, C.NONE()), k, L.St{L.cur.bump(c), e})
+
+# esc.go
+def esc.st.of(hx: U32 & Nat, st: L.St) -> L.R<U32>:
+  (+v, +n) = hx
+  esc.st(Nat.is_eq(n, 0n), v, n, st)
+
+# chr.pair
+def chr.pair.st(z: Bool, +h: U32, t: List<&2, U32>, st: L.St) -> L.R<U32>:
+  match z t st:
+    case True{} Con{+l, r} L.St{c, e}:
+      L.ROk{(((h - 55296 : U32) << 10n : U32) + ((l - 56320 : U32) + 65536 : U32) : U32), L.St{L.cur.adv(2n, c), e}}
+    case _ _ L.St{c, e}:
+      L.ROk{h, L.St{L.cur.bump(c), e}}
+
+# chr.unit
+def chr.unit.st(+h: U32, +t: List<&2, U32>, st: L.St) -> L.R<U32>:
+  chr.pair.st(Bool.and(Bool.and(U32.is_le(55296, h), U32.is_le(h, 56319)), chr.lo(t)), h, t, st)
+
+# chr.plain.go
+def chr.plain.st(xs: List<&2, U32>, st: L.St) -> L.R<U32>:
+  match xs:
+    case Nil{}:
+      L.fail.here(U32, "a character", st)
+    case Con{+h, t}:
+      chr.unit.st(h, t, st)
+
+# char.go
+def char.st(bs: Bool, +c: L.Cur, st: L.St) -> L.R<U32>:
+  match bs:
+    case True{}:
+      esc.st.of(L.hex.esc(T.take(L.cur.rest(c), 11n)), st)
+    case False{}:
+      chr.plain.st(L.cur.rest(c), st)
+
+# P.char's `+c : L.Cur <- L.P.cur()` and char.go
+def char.st.bs(r: L.R<Bool>) -> L.R<U32>:
+  match r:
+    case L.ROk{bs, L.St{+c, e}}:
+      char.st(bs, c, L.St{c, e})
+    case L.RErr{e}:
+      L.RErr{e}
+
+# P.char: `bs : Bool <- L.P.take([92])`, then the rest
+def P.char.go(st: L.St) -> L.R<U32>:
+  char.st.bs(L.P.take.go([92], st))
+
+# str.go as one loop (Bend has no mutual recursion): each round's reads,
+# str.st.one, answer None at the closing quote or Some unit read, and
+# str.st.go reads that answer, then asks for the next round
+
+# str.step's last case: `n : U32 <- P.char()`
+def str.st.some(r: L.R<U32>) -> L.R<Maybe<&2, U32>>:
+  match r:
+    case L.ROk{n, st}:
+      L.ROk{Some{n}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+# str.step's choice (its first case's answer is str.st.go's)
+def str.st.end(z: Bool, end: Bool, st: L.St) -> L.R<Maybe<&2, U32>>:
+  match z end:
+    case True{} _:
+      L.ROk{None{}, st}
+    case False{} True{}:
+      L.fail.here(Maybe<&2, U32>, "a closing \"", st)
+    case False{} False{}:
+      str.st.some(P.char.go(st))
+
+# str.go's `+c : L.Cur <- L.P.cur()`, then str.step
+def str.st.z(r: L.R<Bool>) -> L.R<Maybe<&2, U32>>:
+  match r:
+    case L.ROk{z, L.St{+c, e}}:
+      str.st.end(z, List.is_empty(&2, U32, L.cur.rest(c)), L.St{c, e})
+    case L.RErr{e}:
+      L.RErr{e}
+
+# str.go's round: `z : Bool <- L.P.take([34])`, then the rest
+def str.st.one(st: L.St) -> L.R<Maybe<&2, U32>>:
+  str.st.z(L.P.take.go([34], st))
+
+# a round's answer read: the units at the quote, else str.go(fuel) on
+def str.st.go(fuel: Nat, acc: List<&2, U32>, r: L.R<Maybe<&2, U32>>) -> L.R<List<&2, U32>>:
+  match fuel r:
+    case _ L.RErr{e}:
+      L.RErr{e}
+    case _ L.ROk{None{}, st}:
+      L.ROk{List.reverse(&2, U32, acc), st}
+    case 0n L.ROk{Some{n}, st}:
+      L.fail.here(List<&2, U32>, "a closing \"", st)
+    case 1n+f L.ROk{Some{n}, st}:
+      str.st.go(f, n <> acc, str.st.one(st))
+
+# str.go(fuel, acc) on the state
+def str.st(fuel: Nat, acc: List<&2, U32>, st: L.St) -> L.R<List<&2, U32>>:
+  match fuel:
+    case 0n:
+      L.fail.here(List<&2, U32>, "a closing \"", st)
+    case 1n+f:
+      str.st.go(f, acc, str.st.one(st))
 
 # NUMBER = /(\d+)(n|\.\d+([eE][+-]?\d+)?)?/y at pos: its parts
 type Nm is Data:

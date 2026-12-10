@@ -342,6 +342,34 @@ def P.quant() -> L.P(C.Q):
     m : Bool <- L.P.take([45])
     quant.plus(m)
 
+# parse_quant as steps on the state (no bind, no closure applied), step for
+# step: quant.plus, then P.quant
+def quant.plus.p(r: L.R<Bool>) -> L.R<C.Q>:
+  match r:
+    case L.ROk{p, st}:
+      L.ROk{Bool.pick(C.Q, p, C.QM{}, C.QL{}), st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def quant.plus.go(m: Bool, st: L.St) -> L.R<C.Q>:
+  match m:
+    case True{}:
+      L.ROk{C.QN{}, st}
+    case False{}:
+      quant.plus.p(L.P.take.go([43], st))
+
+def quant.m(r: L.R<Bool>) -> L.R<C.Q>:
+  match r:
+    case L.ROk{m, st}:
+      quant.plus.go(m, st)
+    case L.RErr{e}:
+      L.RErr{e}
+
+def P.quant.go(st: L.St) -> L.R<C.Q>:
+  match st:
+    case L.St{c, e}:
+      quant.m(L.P.take.go([45], L.St{L.cur.skip(c), e}))
+
 # parse_fill(p, k, xs, s): Fill and Plus omit a datatype's leading quantities
 def fill.quas(n: U32, +s: C.Sp, xs: List<&2, C.Tm>) -> List<&2, C.Tm>:
   List.append(&2, C.Tm, List.replicate(C.Tm, U32.to_nat(n), C.TQua{C.QL{}, s}), xs)

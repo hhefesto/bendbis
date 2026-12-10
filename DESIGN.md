@@ -550,7 +550,79 @@ What is left of the threads' cost is the parser's own do-blocks: about
 70 ms of Box/Chain's parse on 8 threads (279 against 208 ms on 1),
 which a parser with no closures (Parse.bend's cold jobs as frames, as
 ps.go's hot ones are, and PHelp's and Res's helpers) would take, Box/Chain
-then about 0.37 s against 2.0.39's 0.43 (estimate). Not started.
+then about 0.37 s against 2.0.39's 0.43 (estimate). Begun 12-10, below.
+
+**The parser's cold jobs as frames, first part, 12-10** (the user, 12-10:
+"the goal isn't satisfied yet: keep working"; the rewrite MintyBear and
+SlowSnail had begun stopped on API errors, so this is the main session's).
+Where the binds are, counted (callgrind, `bendbis-check +RTS --threads 1
+-RTS Box/Chain.bend --check-only`, calls into Lex's P.bind): 342,015 a
+check, 227,239 of them ps.run's cold jobs' do-blocks, 41,000 the string
+literals' reader (PHelp's str.go, P.char, chr.pair: a bind or more per
+unit of every string), 22,972 Flat's fl.go, the rest Res's and PHelp's
+helpers; 1,154,744 closures applied, 1,026,046 of them inside P.bind.
+Cut by job (the cold jobs' continuations counted, each do-block's
+statements run as often as its job): the telescope's cells (PjTeleCell,
+15 binds, 2,669 of them) and heads, the defs (PjDef 18, 1,157), the lets
+(PjLocal and after, 12, 2,235), the terms of a match or case (PjTerms 8,
+3,087), the rows (PjRow 9, 1,299), the bodies (PjBody 5, 2,022).
+
+This part: the string and character literals, and the telescope.
+- PHelp's str.go, P.char, char.go, chr.pair, esc.go as steps on the state
+  (str.st, P.char.go, char.st, chr.pair.st, esc.st): str.go was a loop
+  through a closure (str.step's k), so one loop, str.st.go, reads each
+  round's answer (str.st.one: None at the closing quote, Some unit) and
+  asks for the next (Bend has no mutual recursion). Parse's chr.lit and
+  str.lit as steps (chr.lit.go, str.lit.q.go with the string loop's fuel
+  q, 4294967295n in the parser), and PjChr and PjStr ps.go's jobs.
+- PjTele and PjTeleCell ps.go's jobs: each do-block's statements before
+  a sub-parse a step (tele.head.st: the close, or the next cell's ~ mark
+  and quantity as X.PvCq; tele.cell.st: the cell's name, span and
+  bareness as X.PvCell; tele.cell.i: its index, the comma, the cell joined
+  to the telescope as X.PvTe), the type a nested ps.go (a bare cell's is
+  TQnt at its span), the frames PjTeleH, PjTeleA, PjTeleB, PjTeleN reading
+  each step's answer (a cold job in the type waits, X.ps.wait). Res's
+  P.quant as a step (P.quant.go). ps.run's PjChr, PjStr, PjTele and
+  PjTeleCell cases are gone; ParseOld.bend (untracked until now, kept for
+  the laws only) is the parser as it was at 55b2d0d.
+- Laws (LAWS.bend, under --verdict, ALL PROOFS CHECK, 0e2f38f7): str.*,
+  chr.*, tele.*, quant.*, 32, each step against the do-block it replaces
+  (X.str.go, ParseOld's str.lit.q, Parse's chr.lit, and PjTele's and
+  PjTeleCell's statements as they were, written out in LAWS.bend as
+  tele.head.old, tele.cell.old, tele.cell.i.old; R.P.quant) on the same
+  state: plain units, the empty string, the escapes, a \u{..} escape, a
+  bad escape, a surrogate pair, no closing quote, the fuel spent; a
+  character, an escaped one, no closing ', the end of the input; the
+  close (with one cell and two: the order), a ~ cell first and after a
+  plain one, a ~ under a brace, each quantity under each close, a typed
+  cell, a bare one, no colon, a duplicate field, a keyword for a name, a
+  cell's end with its comma and without. A law whose steps read the
+  Env's fields (a span's file id, the next index) builds the Env of its
+  eleven fields, each any (lx.ste). Eleven mutants (mb/psmut.zsh), each
+  refused: the string unreversed (str.st.plain), an escape not bumped
+  (str.st.esc), a surrogate pair advanced one (str.st.pair), an open
+  string accepted (str.st.open), a character's message (chr.lit.open),
+  the telescope unreversed (tele.head.close2), ~ taken under any close
+  (tele.head.tilde.brace), a duplicate's span from its end
+  (tele.cell.dup), the ~ count not grown (tele.cell.i.comma), + and none
+  swapped (tele.head.plus), the colon not eaten (tele.cell.typed).
+  Gated: bendbis-check (bb_ps2): ana's 264 files byte for byte 2.0.39's,
+  upstream's 1,880 as 0e2f38f7, both Base images the same; bendbis
+  (bb_ps2f): the same, m5's 1,037, the 12 goldens' and TrainDense.bend's
+  C as 0e2f38f7's, 118 sampled runs as fb7f39c's (all 118 this time).
+- What it bought (olimpo, mugen-ho.slice, one process at a time,
+  interleaved, 16 threads, the pin's): P.bind's calls in a check of
+  Box/Chain 342,015 -> 241,770; its parse (perf samples, first to last in
+  the parser's modules) 322 -> 290 ms on 16 threads, 250 -> 233 on 1. The
+  six files short on 12-09, --check-only, median of 11, 2.0.39 / bb_lx1
+  (55b2d0d) / this: Box/Chain 0.397 / 0.407 / 0.366 s, tests/collect
+  0.530 / 0.528 / 0.484, Box/RunCfg 0.385 / 0.380 / 0.357, Box/Watch
+  0.360 / 0.349 / 0.320, tests/planwin 0.220 / 0.211 / 0.192, Box/Evals
+  0.385 / 0.359 / 0.353: each faster than 2.0.39 by 7-13%. Left in
+  ps.run's do-blocks (calls x binds): the lets' chain 2,235 x 12, the
+  terms 3,087 x 8, the defs 1,157 x 18, the rows 1,299 x 9, the bodies
+  2,022 x 5, the patterns about 13K, the book about 6K; Flat's fl.go 23K
+  and Res's about 15K besides.
 
 **Emission, this round** (commit f390840): all 112,073 substitutions
 (h.sub, 1.39G of 2.80G work-loop entries on TrainDense.bend) came from
