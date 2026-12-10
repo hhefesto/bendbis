@@ -627,6 +627,72 @@ This part: the string and character literals, and the telescope.
   2,022 x 5, the patterns about 13K, the book about 6K; Flat's fl.go 23K
   and Res's about 15K besides.
 
+**The parser's cold jobs as frames, second part, 12-10.** The most
+frequent cold jobs left: the terms, a body, a match and its rows, a let.
+- PjTerms (a match's scrutinees, a row's patterns' terms), PjBody,
+  PjMatch, PjRows and PjRow are ps.go's: PjBody's reads before its match
+  or let a step (body.head.st: the start, the column, whether `match`,
+  X.PvBh), then PjMatch or PjLocal; PjMatch's scrutinees a nested ps.go
+  (PjTerms: each term, then a : ends them, else a comma), the case column
+  read after them (PjMatchE, PjRowsC); rows.cond a step (rows.cond.st);
+  a row's head a step (row.head.st: its column, `case`, its patterns'
+  start, X.PvRh), its terms nested, their count a step (row.qs.st: as many
+  as the scrutinees, the depth to close to, X.PvQs; else the terms alone,
+  X.PvTs, and the error rows.count.fail's, still a do-block, the cold job
+  PjRowFail), its patterns and body nested, R.P.close a step (st.close),
+  the rows' end a step (rows.end.sp). Frames: PjTermsX, PjTermsE, PjBodyH,
+  PjMatchE, PjRowsC, PjRowsZ, PjRowH, PjRowQ, PjRowN, PjRowP, PjRowB.
+- PjLocal's chain (PjLocal, PjLocalTs, PjLocalT, PjLocalU, PjLocalW,
+  PjLocalV: a let's binders, its type, its = or a write, its values, its
+  patterns and body) is ps.go's: a -name (local.neg.st), another binder
+  (local.more.at), the typed let's colon, position, holes and annotations
+  (local.t.st, X.PvLt) and after its type the = or the cursor, holes and
+  annotations put back (local.tt.st, X.PvMt), the choice between a
+  statement with no = and a let (local.u.st, X.PvZ2), a write and what
+  follows it (local.w.st), the + check and the = (local.let.st), a typed
+  value's annotation (local.typed.sp), the ; and the depth
+  (local.v.end.st); a choice that needs no read picks the next job
+  (local.ts.job, local.e.job, local.v.job). Frames: PjLocalN, PjLocalA,
+  PjLocalTM, PjLocalTH, PjLocalTT, PjLocalUM, PjLocalUZ, PjLocalWZ,
+  PjLocalAT, PjLocalAV, PjLocalVS, PjLocalVT, PjLocalVA, PjLocalVE,
+  PjLocalVP, PjLocalVB, PjLocalVF. ps.run's cases for all of them are
+  gone (ParseOld.bend keeps them, for the laws).
+- Laws (LAWS.bend, --verdict ALL PROOFS CHECK, 0e2f38f7, 53 s): body.*,
+  rows.*, row.*, close.st (14) and local.* (29), each step against the
+  statements it replaces as they were (written out in LAWS.bend:
+  body.head.old, rows.end.old, row.head.old, row.qs.old, local.neg.old,
+  local.more.old, local.t.old, local.tt.old, local.u.old, local.w.old,
+  local.let.old, local.typed.old, local.v.end.old; Parse's rows.cond,
+  local.more, local.plus, local.write.more; R.P.close) on the same state;
+  where names must resolve (a write's Array.set) the Env has no namespace
+  and an empty book, and where the + check reads the text, the text is
+  given. Fifteen mutants (mb/psmut3.zsh, mb/psmut4.zsh), each refused:
+  body.atword (body.head.match), rows.gt (rows.cond.case), rows.norev
+  (rows.end), row.noskip (row.head.case), row.dep0 (row.qs.eq), close.none
+  (close.st), local.neg.nosp (local.neg), local.more.minus
+  (local.more.plus), local.t.noseen (local.t.typed), local.tt.nohols
+  (local.tt.back), local.u.swap (local.u.let), local.w.nomore
+  (local.w.more), local.let.noplus (local.let.plus), local.typed.swap
+  (local.typed), local.v.nosemi (local.v.end). A first local.more.minus
+  changed Parse's local.more too, the law's own reference, and passed; the
+  mutant now changes local.more.at alone. The frames' order (a row added
+  to the rows, the terms reversed at their end, a let's values reversed)
+  is no step's: the gates see it (every body and match of the 264 files
+  and the 1,880).
+- Gated: bendbis-check (bb_ps4): ana's 264 files byte for byte 2.0.39's,
+  upstream's 1,880 as 0e2f38f7, both Base images the same; bendbis
+  (bb_ps4f): the same, m5's 1,037, the 12 goldens' and TrainDense.bend's
+  C as 0e2f38f7's, 118 sampled runs as fb7f39c's.
+- What it bought (olimpo, slice, one process at a time, interleaved, 16
+  threads): P.bind's calls in Box/Chain's check 241,770 -> 160,051, its
+  instructions on 1 thread (callgrind) 3.73G -> 3.62G; the six files,
+  median of 11, 2.0.39 / a36d1ff / the pin's nix-built bendbis-check
+  (1ba5622, a36d1ff's tree) / this: Box/Chain 0.434 / 0.403 / 0.399 /
+  0.389 s, tests/collect 0.570 / 0.512 / 0.506 / 0.484, Box/RunCfg 0.412
+  / 0.366 / 0.376 / 0.351, Box/Watch 0.398 / 0.335 / 0.334 / 0.318,
+  tests/planwin 0.246 / 0.213 / 0.215 / 0.218, Box/Evals 0.412 / 0.368
+  / 0.359 / 0.357: 10-28 ms more on five, tests/planwin even.
+
 **Emission, this round** (commit f390840): all 112,073 substitutions
 (h.sub, 1.39G of 2.80G work-loop entries on TrainDense.bend) came from
 term_open under term_uses meeting pre-opened binders (ClO) with no os

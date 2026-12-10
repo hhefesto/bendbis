@@ -1405,6 +1405,283 @@ def tele.cell.i(+ct: Bool, +tk: U32, te: List<&2, X.Te>, q: C.Q, k: String, s: C
     case L.RErr{e}:
       L.RErr{e}
 
+# PjBody's reads, step for step: `+beg : U32 <- L.P.skip_pos()`, `+bcol :
+# U32 <- L.P.col()`, `m : Bool <- L.P.word("match")` (X.PvBh)
+def body.head.m(beg: U32, bcol: U32, r: L.R<Bool>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{m, st}:
+      L.ROk{X.PvBh{beg, bcol, m}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def body.head.col(beg: U32, r: L.R<U32>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{bcol, st}:
+      body.head.m(beg, bcol, L.P.word.go("match", st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def body.head.beg(r: L.R<U32>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{beg, st}:
+      body.head.col(beg, L.P.col.go(st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def body.head.st(st: L.St) -> L.R<X.PV>:
+  body.head.beg(L.P.skip_pos.go(st))
+
+# rows.cond as steps: ccol > col, then `w : Bool <- L.P.at_word("case")`,
+# `c : U32 <- L.P.col()`, w and c >= ccol
+def rows.cond.c(w: Bool, +ccol: U32, r: L.R<U32>) -> L.R<Bool>:
+  match r:
+    case L.ROk{c, st}:
+      L.ROk{Bool.and(w, U32.is_ge(c, ccol)), st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def rows.cond.w(+ccol: U32, r: L.R<Bool>) -> L.R<Bool>:
+  match r:
+    case L.ROk{w, st}:
+      rows.cond.c(w, ccol, L.P.col.go(st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def rows.cond.st(z: Bool, +ccol: U32, st: L.St) -> L.R<Bool>:
+  match z:
+    case False{}:
+      L.ROk{False{}, st}
+    case True{}:
+      rows.cond.w(ccol, L.P.at_word.go("case", st))
+
+# PjRows' end: `s : C.Sp <- R.P.span(beg)`, the match's body
+def rows.end.sp(es: List<&2, C.Tm>, acc: List<&2, C.Row>, r: L.R<C.Sp>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{s, st}:
+      L.ROk{X.PvB{C.BMat{es, List.reverse(&2, C.Row, acc), s}}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+# PjRow's reads before its patterns, step for step: `+rcol : U32 <-
+# L.P.col()`, `_ : Bool <- L.P.word("case")`, `+qbeg : U32 <-
+# L.P.skip_pos()` (X.PvRh)
+def row.head.q(rcol: U32, r: L.R<U32>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{qbeg, st}:
+      L.ROk{X.PvRh{rcol, qbeg}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def row.head.w(rcol: U32, r: L.R<Bool>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{_, st}:
+      row.head.q(rcol, L.P.skip_pos.go(st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def row.head.c(r: L.R<U32>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{rcol, st}:
+      row.head.w(rcol, L.P.word.go("case", st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def row.head.st(st: L.St) -> L.R<X.PV>:
+  row.head.c(L.P.col.go(st))
+
+# PjRow's choice on its pattern count: as many as the scrutinees, then
+# `+n0 : U32 <- R.P.depth()` (X.PvQs: the patterns and the depth to
+# close to), else the patterns alone (X.PvTs: rows.count.fail's)
+def row.qs.st(z: Bool, qs: List<&2, C.Tm>, st: L.St) -> L.R<X.PV>:
+  match z st:
+    case True{} L.St{c, +e}:
+      L.ROk{X.PvQs{qs, L.env.dep(e)}, L.St{c, e}}
+    case False{} st:
+      L.ROk{X.PvTs{qs}, st}
+
+# `R.P.close(n0)`: the scope back to its depth n0
+def st.close(+n0: U32, st: L.St) -> L.St:
+  match st:
+    case L.St{c, e}:
+      L.St{c, L.env.close(n0, e)}
+
+# `L.P.skip()`: the state's cursor past spaces and comments
+def st.skip(st: L.St) -> L.St:
+  match st:
+    case L.St{c, e}:
+      L.St{L.cur.skip(c), e}
+
+# PjLocal's - branch: `k : String <- L.P.name()`, `s : C.Sp <-
+# R.P.span(beg)`, the binder's term (PjLocalA skips after it)
+def local.neg.sp(k: String, r: L.R<C.Sp>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{s, st}:
+      L.ROk{X.PvT{C.TVar{k, 0, s}}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def local.neg.k(+beg: U32, r: L.R<String>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{k, st}:
+      local.neg.sp(k, R.P.span.go(beg, st))
+    case L.RErr{e}:
+      L.RErr{e}
+
+def local.neg.st(+beg: U32, st: L.St) -> L.R<X.PV>:
+  local.neg.k(beg, L.P.name.go(st))
+
+# local.more's reads (`+c : L.Cur <- L.P.cur()`, the state unchanged)
+def local.more.at(+q: C.Q, +c: L.Cur) -> Bool:
+  +xs = L.cur.rest(c)
+  Bool.and(Bool.and(Bool.not(L.cur.nl(c)), Bool.or(T.is_head(L.cur.peek(c)), Bool.and(C.q.is_lone(q), T.prefix(xs, [43])))), Bool.not(X.at.keyword(xs)))
+
+# PjLocalTs' choice, `z : Bool <- local.more(q)`: another binder's term
+# (PjLocalTM), else the binders in order (PjLocalT)
+def local.ts.job(z: Bool, +col: U32, +beg: U32, +bcol: U32, +q: C.Q, ts: List<&2, C.Tm>) -> X.PJ:
+  match z:
+    case True{}:
+      X.PjLocalTM{col, beg, bcol, q, ts}
+    case False{}:
+      X.PjLocalT{col, beg, bcol, q, List.reverse(&2, C.Tm, ts)}
+
+# PjLocalT's reads before its choice: `+at : U32 <- L.P.pos()`, `+hs :
+# U32 <- R.P.hols()`, `+c0 : L.Cur <- L.P.cur()`, `colon : Bool <-
+# L.P.at([58])`, `seen : Bool <- R.P.ann_has(at)`; a typed let when one
+# binder, a colon, the position not seen (X.PvLt, the state unchanged)
+def local.t.at(+n: U32, +at: U32, +c: L.Cur, +e: L.Env) -> L.R<X.PV>:
+  L.ROk{X.PvLt{at, L.bk.hols(L.env.bk(e)), c, Bool.and(Bool.and(U32.is_eq(n, 1), T.prefix(L.cur.rest(c), [58])), Bool.not(List.contains(~U32, ~U32.is_eq, L.env.ann(e), at)))}, L.St{c, e}}
+
+def local.t.st(+n: U32, st: L.St) -> L.R<X.PV>:
+  match st:
+    case L.St{+c, e}:
+      local.t.at(n, L.cur.pos(c), c, e)
+
+# PjLocalT's typed branch after its type: `L.P.skip()`, `eq : Bool <-
+# L.P.at([61])`; at an =, the type (X.PvMt, Some), else the position
+# marked (`R.P.ann_add(at)`), the cursor and the holes put back
+# (`L.P.set_cur(c0)`, `R.P.set_hols(hs)`), no type (X.PvMt, None)
+def local.tt.eq(eq: Bool, T: C.Tm, at: U32, hs: U32, c0: L.Cur, c: L.Cur, e: L.Env) -> L.R<X.PV>:
+  match eq:
+    case True{}:
+      L.ROk{X.PvMt{Some{T}}, L.St{c, e}}
+    case False{}:
+      L.ROk{X.PvMt{None{}}, L.St{c0, R.env.hols(hs, R.env.ann_add(at, e))}}
+
+def local.tt.c(T: C.Tm, at: U32, hs: U32, c0: L.Cur, +c: L.Cur, e: L.Env) -> L.R<X.PV>:
+  local.tt.eq(T.prefix(L.cur.rest(c), [61]), T, at, hs, c0, c, e)
+
+def local.tt.st(T: C.Tm, at: U32, hs: U32, c0: L.Cur, st: L.St) -> L.R<X.PV>:
+  match st:
+    case L.St{c, e}:
+      local.tt.c(T, at, hs, c0, L.cur.skip(c), e)
+
+# PjLocalU's reads: `+eq : Bool <- L.P.at([61])`, `+eqeq : Bool <-
+# L.P.at([61, 61])`; whether a statement with no = (no type, one lone
+# binder, no = unless ==), and whether a + before the = is allowed (no =,
+# or ==) (X.PvZ2, the state unchanged)
+def local.u.z(+eq: Bool, +eqeq: Bool, +q: C.Q, +ts: List<&2, C.Tm>, +T: Maybe<&2, C.Tm>, st: L.St) -> L.R<X.PV>:
+  L.ROk{X.PvZ2{Bool.and(Bool.and(Bool.not(maybe.is(T)), C.q.is_lone(q)), Bool.and(U32.is_eq(X.tms.len(ts), 1), Bool.not(Bool.and(eq, Bool.not(eqeq))))), Bool.or(Bool.not(eq), eqeq)}, st}
+
+def local.u.st(+q: C.Q, +ts: List<&2, C.Tm>, +T: Maybe<&2, C.Tm>, st: L.St) -> L.R<X.PV>:
+  match st:
+    case L.St{+c, e}:
+      local.u.z(T.prefix(L.cur.rest(c), [61]), T.prefix(L.cur.rest(c), [61, 61]), q, ts, T, L.St{c, e})
+
+# R.P.more's read (`+c : L.Cur <- L.P.cur()`): a ; next, or more at the
+# body's column
+def local.more.c(+c: L.Cur, +col: U32) -> Bool:
+  Bool.or(T.prefix(L.cur.rest(c), [59]), Bool.and(Bool.not(List.is_empty(&2, U32, L.cur.rest(c))), U32.is_eq(L.cur.col(c), col)))
+
+# PjLocalU's statement with no =: `+w <- X.P.term_write(t, beg)` (`set :
+# String <- R.P.own_t("Array.set")`, X.write.of), `more : Bool <-
+# local.write.more(maybe.is(w), bcol)`: the written value when a write
+# and more follow (X.PvMt, Some), else none (PjLocalW's choice)
+def local.w.pick(z: Bool, v: C.Tm, st: L.St) -> L.R<X.PV>:
+  match z:
+    case True{}:
+      L.ROk{X.PvMt{Some{v}}, st}
+    case False{}:
+      L.ROk{X.PvMt{None{}}, st}
+
+def local.w.more(w: Maybe<&2, C.Tm>, +bcol: U32, st: L.St) -> L.R<X.PV>:
+  match w st:
+    case Some{v} L.St{+c, e}:
+      local.w.pick(local.more.c(c, bcol), v, L.St{c, e})
+    case None{} st:
+      L.ROk{X.PvMt{None{}}, st}
+
+def local.w.set(t: C.Tm, +beg: U32, +bcol: U32, r: L.R<String>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{set, st}:
+      local.w.more(X.write.of(X.write.unapp(5n, t, Nil{}), set, beg), bcol, st)
+    case L.RErr{e}:
+      L.RErr{e}
+
+def local.w.st(t: C.Tm, +beg: U32, +bcol: U32, st: L.St) -> L.R<X.PV>:
+  local.w.set(t, beg, bcol, R.P.own.go(True{}, "Array.set", st))
+
+# PjLocalU's let: `e : L.Env <- L.P.env()`, `local.plus(g, z)` (a + at g
+# where no = may follow it: refused there), `L.P.eat("=")`
+def local.let.eat(r: L.R<Unit>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{_, st}:
+      L.ROk{X.PvU{}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def local.let.at(bad: Bool, +g: U32, st: L.St) -> L.R<X.PV>:
+  match bad:
+    case True{}:
+      L.fail.go(X.PV, "'=' (" ++ X.OP_SPACES() ++ ")", g, (g + 1 : U32), st)
+    case False{}:
+      local.let.eat(L.P.eat.go("=", st))
+
+def local.let.g(+g: U32, z: Bool, st: L.St) -> L.R<X.PV>:
+  local.let.at(Bool.and(Bool.not(U32.is_eq(g, C.NONE())), z), g, st)
+
+def local.let.st(ts: List<&2, C.Tm>, z: Bool, st: L.St) -> L.R<X.PV>:
+  match st:
+    case L.St{c, +e}:
+      local.let.g(X.plus.first(L.env.txt(e), List.drop(&2, C.Tm, ts, 1n)), z, L.St{c, e})
+
+# after the let's =, local.typed: a typed let's value (PjLocalAT), else
+# no value yet (PjLocalV)
+def local.e.job(T: Maybe<&2, C.Tm>, +col: U32, +beg: U32, +q: C.Q, ts: List<&2, C.Tm>) -> X.PJ:
+  match T:
+    case Some{A}:
+      X.PjLocalAT{col, beg, q, ts, A}
+    case None{}:
+      X.PjLocalV{col, beg, q, ts, None{}, Nil{}}
+
+# local.typed's end: `s : C.Sp <- R.P.span(beg)`, the value annotated
+# (X.PvTs)
+def local.typed.sp(v: C.Tm, A: C.Tm, r: L.R<C.Sp>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{s, st}:
+      L.ROk{X.PvTs{[C.TAnn{v, A, s}]}, st}
+    case L.RErr{e}:
+      L.RErr{e}
+
+# PjLocalV's choice: another value (PjLocalVT), else the let's end
+def local.v.job(z: Bool, +col: U32, +beg: U32, +q: C.Q, ts: List<&2, C.Tm>, T: Maybe<&2, C.Tm>, vs: List<&2, C.Tm>) -> X.PJ:
+  match z:
+    case True{}:
+      X.PjLocalVT{col, beg, q, ts, T, vs}
+    case False{}:
+      X.PjLocalVE{col, q, ts, T, vs}
+
+# PjLocalV's end before its patterns: `L.P.skip()`, `_ : Bool <-
+# L.P.take([59])`, `+n0 : U32 <- R.P.depth()` (X.PvN)
+def local.v.dep(r: L.R<Bool>) -> L.R<X.PV>:
+  match r:
+    case L.ROk{_, L.St{c, +e}}:
+      L.ROk{X.PvN{L.env.dep(e)}, L.St{c, e}}
+    case L.RErr{e}:
+      L.RErr{e}
+
+def local.v.end.st(st: L.St) -> L.R<X.PV>:
+  local.v.dep(L.P.take.go([59], st.skip(st)))
+
 # The parser
 # ----------
 
@@ -1755,6 +2032,335 @@ def ps.go(+fuel: Nat, j: X.PJ, pr: L.R<X.PV>) -> L.R<X.PV>:
       match pr:
         case L.ROk{_, st}:
           str.lit.go(beg, st)
+        case L.RErr{e}:
+          L.RErr{e}
+
+    # parse_terms: a term, then `L.P.skip()`, `z : Bool <-
+    # L.P.take([58])`: the terms at a colon, else `_ : Bool <-
+    # L.P.take([44])` and the next term
+    case 1n+p X.PjTerms{acc}:
+      ps.go(p, X.PjTermsX{acc}, ps.go(p, X.PjTerm{1}, pr))
+
+    case 1n+p X.PjTermsX{acc}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjTermsX{acc}, cj, cv, ks, st)
+        case L.ROk{x, st}:
+          ps.go(p, X.PjTermsE{X.pv.t(x) <> acc}, st.skip_take([58], st))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjTermsE{acc}:
+      match pr:
+        case L.ROk{X.PvZ{True{}}, st}:
+          L.ROk{X.PvTs{List.reverse(&2, C.Tm, acc)}, st}
+        case L.ROk{X.PvZ{False{}}, st}:
+          ps.go(p, X.PjTerms{acc}, st.u(L.P.take.go([44], st)))
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    # parse_body(p, col): its head (body.head.st), then a match or a let
+    case 1n+p X.PjBody{+col}:
+      match pr:
+        case L.ROk{_, st}:
+          ps.go(p, X.PjBodyH{col}, body.head.st(st))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjBodyH{+col}:
+      match pr:
+        case L.ROk{X.PvBh{beg, bcol, True{}}, st}:
+          ps.go(p, X.PjMatch{col, beg}, L.ROk{X.PvU{}, st})
+        case L.ROk{X.PvBh{beg, bcol, False{}}, st}:
+          ps.go(p, X.PjLocal{col, beg, bcol}, L.ROk{X.PvU{}, st})
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    # a match: its scrutinees, then `L.P.skip()`, `c : U32 <- L.P.col()`,
+    # and its rows at the case column c
+    case 1n+p X.PjMatch{+col, +beg}:
+      ps.go(p, X.PjMatchE{col, beg}, ps.go(p, X.PjTerms{Nil{}}, pr))
+
+    case 1n+p X.PjMatchE{+col, +beg}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjMatchE{col, beg}, cj, cv, ks, st)
+        case L.ROk{es, L.St{c, e}}:
+          ps.go(p, X.PjRowsC{col, X.pv.ts(es), beg}, st.n(L.P.col.go(L.St{L.cur.skip(c), e})))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjRowsC{+col, es, +beg}:
+      match pr:
+        case L.ROk{X.PvN{c}, st}:
+          ps.go(p, X.PjRows{col, c, es, beg, Nil{}}, L.ROk{X.PvU{}, st})
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    # the rows: a row while rows.cond holds, then the match's body
+    case 1n+p X.PjRows{+col, +ccol, +es, +beg, +acc}:
+      match pr:
+        case L.ROk{_, st}:
+          ps.go(p, X.PjRowsZ{col, ccol, es, beg, acc}, st.z(rows.cond.st(U32.is_gt(ccol, col), ccol, st)))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjRowsZ{+col, +ccol, +es, +beg, +acc}:
+      match pr:
+        case L.ROk{X.PvZ{True{}}, st}:
+          ps.go(p, X.PjRow{col, ccol, es, beg, acc}, L.ROk{X.PvU{}, st})
+        case L.ROk{X.PvZ{False{}}, st}:
+          rows.end.sp(es, acc, R.P.span.go(beg, st))
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    # a row: its head (row.head.st), its patterns' terms, their count
+    # (row.qs.st; a wrong one is rows.count.fail's, run cold: PjRowFail),
+    # the patterns, the body, `R.P.close(n0)`, then the next rows
+    case 1n+p X.PjRow{+col, +ccol, +es, +beg, +acc}:
+      match pr:
+        case L.ROk{_, st}:
+          ps.go(p, X.PjRowH{col, ccol, es, beg, acc}, row.head.st(st))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjRowH{+col, +ccol, +es, +beg, +acc}:
+      match pr:
+        case L.ROk{X.PvRh{rcol, qbeg}, st}:
+          ps.go(p, X.PjRowQ{col, ccol, es, beg, acc, rcol, qbeg}, ps.go(p, X.PjTerms{Nil{}}, L.ROk{X.PvU{}, st}))
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    case 1n+p X.PjRowQ{+col, +ccol, +es, +beg, +acc, +rcol, +qbeg}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjRowQ{col, ccol, es, beg, acc, rcol, qbeg}, cj, cv, ks, st)
+        case L.ROk{+qv, st}:
+          ps.go(p, X.PjRowN{col, ccol, es, beg, acc, rcol, qbeg}, row.qs.st(U32.is_eq(X.tms.len(X.pv.ts(qv)), X.tms.len(es)), X.pv.ts(qv), st))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjRowN{+col, +ccol, +es, +beg, +acc, +rcol, +qbeg}:
+      match pr:
+        case L.ROk{X.PvQs{qs, n0}, st}:
+          ps.go(p, X.PjRowP{col, ccol, es, beg, acc, rcol, n0}, ps.go(p, X.PjPats{qs, False{}, Nil{}}, L.ROk{X.PvU{}, st}))
+        case L.ROk{X.PvTs{qs}, st}:
+          X.ps.esc(X.PjRowFail{qs, X.tms.len(es), qbeg}, L.ROk{X.PvU{}, st})
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    case 1n+p X.PjRowP{+col, +ccol, +es, +beg, +acc, +rcol, +n0}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjRowP{col, ccol, es, beg, acc, rcol, n0}, cj, cv, ks, st)
+        case L.ROk{pp, st}:
+          ps.go(p, X.PjRowB{col, ccol, es, beg, acc, n0, X.pv.ps(pp)}, ps.go(p, X.PjBody{rcol}, L.ROk{X.PvU{}, st}))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjRowB{+col, +ccol, +es, +beg, +acc, +n0, +pp}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjRowB{col, ccol, es, beg, acc, n0, pp}, cj, cv, ks, st)
+        case L.ROk{f, st}:
+          ps.go(p, X.PjRows{col, ccol, es, beg, C.Row{pp, X.pv.b(f)} <> acc}, L.ROk{X.PvU{}, st.close(n0, st)})
+        case L.RErr{e}:
+          L.RErr{e}
+
+    # a let or a body's last statement (parse_body's): `neg : Bool <-
+    # L.P.take([45])`, then a -name (local.neg.st) or a term, its binders
+    case 1n+p X.PjLocal{+col, +beg, +bcol}:
+      match pr:
+        case L.ROk{_, st}:
+          ps.go(p, X.PjLocalN{col, beg, bcol}, st.z(L.P.take.go([45], st)))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjLocalN{+col, +beg, +bcol}:
+      match pr:
+        case L.ROk{X.PvZ{True{}}, st}:
+          ps.go(p, X.PjLocalA{col, beg, bcol, C.QN{}, Nil{}}, local.neg.st(beg, st))
+        case L.ROk{X.PvZ{False{}}, st}:
+          ps.go(p, X.PjLocalA{col, beg, bcol, C.QL{}, Nil{}}, ps.go(p, X.PjTerm{1}, L.ROk{X.PvU{}, st}))
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    # a binder's term, then `L.P.skip()`, the binders so far
+    case 1n+p X.PjLocalA{+col, +beg, +bcol, +q, +ts}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjLocalA{col, beg, bcol, q, ts}, cj, cv, ks, st)
+        case L.ROk{x, st}:
+          ps.go(p, X.PjLocalTs{col, beg, bcol, q, X.pv.t(x) <> ts}, L.ROk{X.PvU{}, st.skip(st)})
+        case L.RErr{e}:
+          L.RErr{e}
+
+    # `z : Bool <- local.more(q)`: another binder, else the binders' end
+    case 1n+p X.PjLocalTs{+col, +beg, +bcol, +q, +ts}:
+      match pr:
+        case L.ROk{_, L.St{+c, e}}:
+          ps.go(p, local.ts.job(local.more.at(q, c), col, beg, bcol, q, ts), L.ROk{X.PvU{}, L.St{c, e}})
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjLocalTM{+col, +beg, +bcol, +q, +ts}:
+      ps.go(p, X.PjLocalA{col, beg, bcol, q, ts}, ps.go(p, X.PjTerm{1}, pr))
+
+    # the binders' end: a typed let's : (local.t.st), its type, then
+    # PjLocalU
+    case 1n+p X.PjLocalT{+col, +beg, +bcol, +q, +ts}:
+      match pr:
+        case L.ROk{_, st}:
+          ps.go(p, X.PjLocalTH{col, beg, bcol, q, ts}, local.t.st(X.tms.len(ts), st))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjLocalTH{+col, +beg, +bcol, +q, +ts}:
+      match pr:
+        case L.ROk{X.PvLt{at, hs, c0, True{}}, L.St{c, e}}:
+          ps.go(p, X.PjLocalTT{col, beg, bcol, q, ts, at, hs, c0}, ps.go(p, X.PjTerm{1}, L.ROk{X.PvU{}, L.St{L.cur.bump(c), e}}))
+        case L.ROk{X.PvLt{at, hs, c0, False{}}, st}:
+          ps.go(p, X.PjLocalU{col, beg, bcol, q, ts, None{}}, L.ROk{X.PvU{}, st.skip(st)})
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    case 1n+p X.PjLocalTT{+col, +beg, +bcol, +q, +ts, +at, +hs, +c0}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjLocalTT{col, beg, bcol, q, ts, at, hs, c0}, cj, cv, ks, st)
+        case L.ROk{T, st}:
+          ps.go(p, X.PjLocalUM{col, beg, bcol, q, ts}, local.tt.st(X.pv.t(T), at, hs, c0, st))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjLocalUM{+col, +beg, +bcol, +q, +ts}:
+      match pr:
+        case L.ROk{X.PvMt{T}, st}:
+          ps.go(p, X.PjLocalU{col, beg, bcol, q, ts, T}, L.ROk{X.PvU{}, st})
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    # a statement with no = (local.w.st), else a let (local.let.st)
+    case 1n+p X.PjLocalU{+col, +beg, +bcol, +q, +ts, +T}:
+      match pr:
+        case L.ROk{_, st}:
+          ps.go(p, X.PjLocalUZ{col, beg, bcol, q, ts, T}, local.u.st(q, ts, T, st))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjLocalUZ{+col, +beg, +bcol, +q, +ts, +T}:
+      match pr:
+        case L.ROk{X.PvZ2{True{}, z}, st}:
+          ps.go(p, X.PjLocalWZ{col, beg, q, tms.first(ts)}, local.w.st(tms.first(ts), beg, bcol, st))
+        case L.ROk{X.PvZ2{False{}, z}, st}:
+          ps.go(p, local.e.job(T, col, beg, q, ts), local.let.st(ts, z, st))
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    # PjLocalW's: a write with more after it, a let of the written value;
+    # else the body's term
+    case 1n+p X.PjLocalWZ{+col, +beg, +q, +t}:
+      match pr:
+        case L.ROk{X.PvMt{Some{v}}, st}:
+          ps.go(p, X.PjLocalV{col, beg, q, [v], None{}, [t]}, L.ROk{X.PvU{}, st})
+        case L.ROk{X.PvMt{None{}}, st}:
+          L.ROk{X.PvB{C.BTm{t}}, st}
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    # local.typed: the value, `s : C.Sp <- R.P.span(beg)`, annotated
+    case 1n+p X.PjLocalAT{+col, +beg, +q, +ts, +A}:
+      ps.go(p, X.PjLocalAV{col, beg, q, ts, A}, ps.go(p, X.PjTerm{1}, pr))
+
+    case 1n+p X.PjLocalAV{+col, +beg, +q, +ts, +A}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjLocalAV{col, beg, q, ts, A}, cj, cv, ks, st)
+        case L.ROk{v, st}:
+          ps.go(p, X.PjLocalVS{col, beg, q, ts, A}, local.typed.sp(X.pv.t(v), A, R.P.span.go(beg, st)))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjLocalVS{+col, +beg, +q, +ts, +A}:
+      match pr:
+        case L.ROk{X.PvTs{vs}, st}:
+          ps.go(p, X.PjLocalV{col, beg, q, ts, Some{A}, vs}, L.ROk{X.PvU{}, st})
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    # the let's values, one a binder; then `L.P.skip()`, `L.P.take([59])`,
+    # `+n0 : U32 <- R.P.depth()` (local.v.end.st), its patterns, its body,
+    # `R.P.close(n0)`
+    case 1n+p X.PjLocalV{+col, +beg, +q, +ts, +T, +vs}:
+      ps.go(p, local.v.job(U32.is_lt(X.tms.len(vs), X.tms.len(ts)), col, beg, q, ts, T, vs), pr)
+
+    case 1n+p X.PjLocalVT{+col, +beg, +q, +ts, +T, +vs}:
+      ps.go(p, X.PjLocalVA{col, beg, q, ts, T, vs}, ps.go(p, X.PjTerm{1}, pr))
+
+    case 1n+p X.PjLocalVA{+col, +beg, +q, +ts, +T, +vs}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjLocalVA{col, beg, q, ts, T, vs}, cj, cv, ks, st)
+        case L.ROk{v, st}:
+          ps.go(p, X.PjLocalV{col, beg, q, ts, T, X.pv.t(v) <> vs}, L.ROk{X.PvU{}, st})
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjLocalVE{+col, +q, +ts, +T, +vs}:
+      match pr:
+        case L.ROk{_, st}:
+          ps.go(p, X.PjLocalVP{col, q, ts, T, vs}, local.v.end.st(st))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjLocalVP{+col, +q, +ts, +T, +vs}:
+      match pr:
+        case L.ROk{X.PvN{n0}, st}:
+          ps.go(p, X.PjLocalVB{col, q, vs, n0}, ps.go(p, X.PjPats{ts, Bool.or(U32.is_gt(X.tms.len(ts), 1), maybe.is(T)), Nil{}}, L.ROk{X.PvU{}, st}))
+        case L.RErr{e}:
+          L.RErr{e}
+        case L.ROk{v, st}:
+          st.bug(v, st)
+
+    case 1n+p X.PjLocalVB{+col, +q, +vs, +n0}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks}, st}:
+          X.ps.wait(X.PjLocalVB{col, q, vs, n0}, cj, cv, ks, st)
+        case L.ROk{kv, st}:
+          ps.go(p, X.PjLocalVF{q, vs, n0, X.pv.ps(kv)}, ps.go(p, X.PjBody{col}, L.ROk{X.PvU{}, st}))
+        case L.RErr{e}:
+          L.RErr{e}
+
+    case 1n+p X.PjLocalVF{+q, +vs, +n0, +ks}:
+      match pr:
+        case L.ROk{X.PvCold{cj, cv, ks2}, st}:
+          X.ps.wait(X.PjLocalVF{q, vs, n0, ks}, cj, cv, ks2, st)
+        case L.ROk{f, st}:
+          L.ROk{X.PvB{C.BLoc{ks, q, List.reverse(&2, C.Tm, vs), X.pv.b(f)}}, st.close(n0, st)}
         case L.RErr{e}:
           L.RErr{e}
 
@@ -2138,17 +2744,12 @@ def ps.run(+fuel: Nat, j: X.PJ, pr: L.R<X.PV>) -> L.R<X.PV>:
         xs : List<&2, C.Tm> <- R.P.fill(d, b <> X.pv.ts(rest), s)
         (s0 => ps.run(p, X.PjOps{C.TAdt{d, xs, Nil{}, s}, beg, lvl}, L.ROk{X.PvU{}, s0}))), pr)
 
-    # parse_terms
-    case 1n+p X.PjTerms{acc}:
+    # PjRowN's: a row's patterns not as many as the match's scrutinees
+    # (`+e : L.Env <- L.P.env()` and rows.count.fail, PjRow's as it was)
+    case 1n+p X.PjRowFail{qs, +n, +qbeg}:
       X.ps.on((do L.P<X.PV>:
-        x : X.PV <- (s0 => ps.run(p, X.PjTerm{1}, L.ROk{X.PvU{}, s0}))
-        L.P.skip()
-        z : Bool <- L.P.take([58])
-        +acc2 : List<&2, C.Tm> = X.pv.t(x) <> acc
-        X.ps.if(z, L.P.pure(X.PV, X.PvTs{List.reverse(&2, C.Tm, acc2)}),
-          st => (do L.P<X.PV>:
-            _ : Bool <- L.P.take([44])
-            (s0 => ps.run(p, X.PjTerms{acc2}, L.ROk{X.PvU{}, s0})))(st))), pr)
+        +e : L.Env <- L.P.env()
+        rows.count.fail(L.env.txt(e), qs, n, qbeg)), pr)
 
     # parse_block
     case 1n+p X.PjBlock{}:
@@ -2158,132 +2759,6 @@ def ps.run(+fuel: Nat, j: X.PJ, pr: L.R<X.PV>) -> L.R<X.PV>:
         b : X.PV <- (s0 => ps.run(p, X.PjBody{(c - 1 : U32)}, L.ROk{X.PvU{}, s0}))
         t : C.Tm <- F.flatten(X.pv.b(b), Nil{})
         return X.PvT{t}), pr)
-
-    # parse_body(p, col)
-    case 1n+p X.PjBody{+col}:
-      X.ps.on((do L.P<X.PV>:
-        +beg : U32 <- L.P.skip_pos()
-        +bcol : U32 <- L.P.col()
-        m : Bool <- L.P.word("match")
-        X.ps.if(m, st => ps.run(p, X.PjMatch{col, beg}, L.ROk{X.PvU{}, st}), st => ps.run(p, X.PjLocal{col, beg, bcol}, L.ROk{X.PvU{}, st}))), pr)
-
-    case 1n+p X.PjMatch{+col, +beg}:
-      X.ps.on((do L.P<X.PV>:
-        es : X.PV <- (s0 => ps.run(p, X.PjTerms{Nil{}}, L.ROk{X.PvU{}, s0}))
-        L.P.skip()
-        c : U32 <- L.P.col()
-        (s0 => ps.run(p, X.PjRows{col, c, X.pv.ts(es), beg, Nil{}}, L.ROk{X.PvU{}, s0}))), pr)
-
-    case 1n+p X.PjRows{+col, +ccol, +es, +beg, +acc}:
-      X.ps.on((do L.P<X.PV>:
-        z : Bool <- rows.cond(col, ccol)
-        X.ps.if(z, st => ps.run(p, X.PjRow{col, ccol, es, beg, acc}, L.ROk{X.PvU{}, st}),
-          st => (do L.P<X.PV>:
-            s : C.Sp <- R.P.span(beg)
-            return X.PvB{C.BMat{es, List.reverse(&2, C.Row, acc), s}})(st))), pr)
-
-    case 1n+p X.PjRow{+col, +ccol, +es, +beg, +acc}:
-      X.ps.on((do L.P<X.PV>:
-        +rcol : U32 <- L.P.col()
-        _ : Bool <- L.P.word("case")
-        +qbeg : U32 <- L.P.skip_pos()
-        qv : X.PV <- (s0 => ps.run(p, X.PjTerms{Nil{}}, L.ROk{X.PvU{}, s0}))
-        +qs : List<&2, C.Tm> = X.pv.ts(qv)
-        +e : L.Env <- L.P.env()
-        X.ps.if(U32.is_eq(X.tms.len(qs), X.tms.len(es)),
-          st => (do L.P<X.PV>:
-            +n0 : U32 <- R.P.depth()
-            pp : X.PV <- (s0 => ps.run(p, X.PjPats{qs, False{}, Nil{}}, L.ROk{X.PvU{}, s0}))
-            f : X.PV <- (s0 => ps.run(p, X.PjBody{rcol}, L.ROk{X.PvU{}, s0}))
-            R.P.close(n0)
-            (s0 => ps.run(p, X.PjRows{col, ccol, es, beg, C.Row{X.pv.ps(pp), X.pv.b(f)} <> acc}, L.ROk{X.PvU{}, s0})))(st),
-          rows.count.fail(L.env.txt(e), qs, X.tms.len(es), qbeg))), pr)
-
-    case 1n+p X.PjLocal{+col, +beg, +bcol}:
-      X.ps.on((do L.P<X.PV>:
-        neg : Bool <- L.P.take([45])
-        X.ps.if(neg,
-          st => (do L.P<X.PV>:
-            k : String <- L.P.name()
-            s : C.Sp <- R.P.span(beg)
-            L.P.skip()
-            (s0 => ps.run(p, X.PjLocalTs{col, beg, bcol, C.QN{}, [C.TVar{k, 0, s}]}, L.ROk{X.PvU{}, s0})))(st),
-          st => (do L.P<X.PV>:
-            t : X.PV <- (s0 => ps.run(p, X.PjTerm{1}, L.ROk{X.PvU{}, s0}))
-            L.P.skip()
-            (s0 => ps.run(p, X.PjLocalTs{col, beg, bcol, C.QL{}, [X.pv.t(t)]}, L.ROk{X.PvU{}, s0})))(st))), pr)
-
-    case 1n+p X.PjLocalTs{+col, +beg, +bcol, +q, +ts}:
-      X.ps.on((do L.P<X.PV>:
-        z : Bool <- local.more(q)
-        X.ps.if(z,
-          st => (do L.P<X.PV>:
-            t : X.PV <- (s0 => ps.run(p, X.PjTerm{1}, L.ROk{X.PvU{}, s0}))
-            L.P.skip()
-            (s0 => ps.run(p, X.PjLocalTs{col, beg, bcol, q, X.pv.t(t) <> ts}, L.ROk{X.PvU{}, s0})))(st),
-          st => ps.run(p, X.PjLocalT{col, beg, bcol, q, List.reverse(&2, C.Tm, ts)}, L.ROk{X.PvU{}, st}))), pr)
-
-    case 1n+p X.PjLocalT{+col, +beg, +bcol, +q, +ts}:
-      X.ps.on((do L.P<X.PV>:
-        +at : U32 <- L.P.pos()
-        +hs : U32 <- R.P.hols()
-        +c0 : L.Cur <- L.P.cur()
-        colon : Bool <- L.P.at([58])
-        seen : Bool <- R.P.ann_has(at)
-        X.ps.if(Bool.and(Bool.and(U32.is_eq(X.tms.len(ts), 1), colon), Bool.not(seen)),
-          st => (do L.P<X.PV>:
-            L.P.bump()
-            T : X.PV <- (s0 => ps.run(p, X.PjTerm{1}, L.ROk{X.PvU{}, s0}))
-            L.P.skip()
-            eq : Bool <- L.P.at([61])
-            X.ps.if(eq,
-              st2 => ps.run(p, X.PjLocalU{col, beg, bcol, q, ts, Some{X.pv.t(T)}}, L.ROk{X.PvU{}, st2}),
-              st2 => (do L.P<X.PV>:
-                R.P.ann_add(at)
-                L.P.set_cur(c0)
-                R.P.set_hols(hs)
-                (s0 => ps.run(p, X.PjLocalU{col, beg, bcol, q, ts, None{}}, L.ROk{X.PvU{}, s0})))(st2)))(st),
-          st => (do L.P<X.PV>:
-            L.P.skip()
-            (s0 => ps.run(p, X.PjLocalU{col, beg, bcol, q, ts, None{}}, L.ROk{X.PvU{}, s0})))(st))), pr)
-
-    case 1n+p X.PjLocalU{+col, +beg, +bcol, +q, +ts, +T}:
-      X.ps.on((do L.P<X.PV>:
-        +eq : Bool <- L.P.at([61])
-        +eqeq : Bool <- L.P.at([61, 61])
-        X.ps.if(Bool.and(Bool.and(Bool.not(maybe.is(T)), C.q.is_lone(q)), Bool.and(U32.is_eq(X.tms.len(ts), 1), Bool.not(Bool.and(eq, Bool.not(eqeq))))),
-          st => (do L.P<X.PV>:
-            +w : Maybe<&2, C.Tm> <- X.P.term_write(tms.first(ts), beg)
-            +t : C.Tm = tms.first(ts)
-            more : Bool <- local.write.more(maybe.is(w), bcol)
-            (s0 => ps.run(p, X.PjLocalW{col, beg, q, t, w, more}, L.ROk{X.PvU{}, s0})))(st),
-          st => (do L.P<X.PV>:
-            e : L.Env <- L.P.env()
-            local.plus(X.plus.first(L.env.txt(e), List.drop(&2, C.Tm, ts, 1n)), Bool.or(Bool.not(eq), eqeq))
-            L.P.eat("=")
-            vs : List<&2, C.Tm> <- local.typed(T, beg, st2 => ps.run(p, X.PjTerm{1}, L.ROk{X.PvU{}, st2}))
-            (s0 => ps.run(p, X.PjLocalV{col, beg, q, ts, T, vs}, L.ROk{X.PvU{}, s0})))(st))), pr)
-
-    case 1n+p X.PjLocalW{+col, +beg, +q, +t, w, more}:
-      match w more:
-        case Some{v} True{}:
-          ps.run(p, X.PjLocalV{col, beg, q, [v], None{}, [t]}, pr)
-        case _ _:
-          X.ps.on((L.P.pure(X.PV, X.PvB{C.BTm{t}})), pr)
-
-    case 1n+p X.PjLocalV{+col, +beg, +q, +ts, +T, +vs}:
-      X.ps.on((X.ps.if(U32.is_lt(X.tms.len(vs), X.tms.len(ts)),
-        st => (do L.P<X.PV>:
-          v : X.PV <- (s0 => ps.run(p, X.PjTerm{1}, L.ROk{X.PvU{}, s0}))
-          (s0 => ps.run(p, X.PjLocalV{col, beg, q, ts, T, X.pv.t(v) <> vs}, L.ROk{X.PvU{}, s0})))(st),
-        st => (do L.P<X.PV>:
-          L.P.skip()
-          _ : Bool <- L.P.take([59])
-          +n0 : U32 <- R.P.depth()
-          ks : X.PV <- (s0 => ps.run(p, X.PjPats{ts, Bool.or(U32.is_gt(X.tms.len(ts), 1), maybe.is(T)), Nil{}}, L.ROk{X.PvU{}, s0}))
-          f : X.PV <- (s0 => ps.run(p, X.PjBody{col}, L.ROk{X.PvU{}, s0}))
-          R.P.close(n0)
-          return X.PvB{C.BLoc{X.pv.ps(ks), q, List.reverse(&2, C.Tm, vs), X.pv.b(f)}})(st))), pr)
 
     # the patterns of a case or a let, in order
     case 1n+p X.PjPats{ts, +names, acc}:

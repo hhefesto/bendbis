@@ -119,12 +119,45 @@ type PJ is Data:
   PjTeleA{close: U32, tk: U32, te: List<&2, Te>, ct: Bool, q: C.Q}
   PjTeleB{close: U32, tk: U32, te: List<&2, Te>, ct: Bool, q: C.Q, k: String, s: C.Sp, bare: Bool}
   PjTeleN{close: U32}
-  # PjBaseC's and PjName's cold classes (ps.run's)
+  # PjTerms', PjBody's, PjMatch's, PjRows' and PjRow's (once cold, now
+  # ps.go's)
+  PjTermsX{acc: List<&2, C.Tm>}
+  PjTermsE{acc: List<&2, C.Tm>}
+  PjBodyH{col: U32}
+  PjMatchE{col: U32, beg: U32}
+  PjRowsC{col: U32, es: List<&2, C.Tm>, beg: U32}
+  PjRowsZ{col: U32, ccol: U32, es: List<&2, C.Tm>, beg: U32, acc: List<&2, C.Row>}
+  PjRowH{col: U32, ccol: U32, es: List<&2, C.Tm>, beg: U32, acc: List<&2, C.Row>}
+  PjRowQ{col: U32, ccol: U32, es: List<&2, C.Tm>, beg: U32, acc: List<&2, C.Row>, rcol: U32, qbeg: U32}
+  PjRowN{col: U32, ccol: U32, es: List<&2, C.Tm>, beg: U32, acc: List<&2, C.Row>, rcol: U32, qbeg: U32}
+  PjRowP{col: U32, ccol: U32, es: List<&2, C.Tm>, beg: U32, acc: List<&2, C.Row>, rcol: U32, n0: U32}
+  PjRowB{col: U32, ccol: U32, es: List<&2, C.Tm>, beg: U32, acc: List<&2, C.Row>, n0: U32, pp: List<&2, C.Pat>}
+  # PjLocal's chain (once cold, now ps.go's)
+  PjLocalN{col: U32, beg: U32, bcol: U32}
+  PjLocalA{col: U32, beg: U32, bcol: U32, q: C.Q, ts: List<&2, C.Tm>}
+  PjLocalTM{col: U32, beg: U32, bcol: U32, q: C.Q, ts: List<&2, C.Tm>}
+  PjLocalTH{col: U32, beg: U32, bcol: U32, q: C.Q, ts: List<&2, C.Tm>}
+  PjLocalTT{col: U32, beg: U32, bcol: U32, q: C.Q, ts: List<&2, C.Tm>, at: U32, hs: U32, c0: L.Cur}
+  PjLocalUM{col: U32, beg: U32, bcol: U32, q: C.Q, ts: List<&2, C.Tm>}
+  PjLocalUZ{col: U32, beg: U32, bcol: U32, q: C.Q, ts: List<&2, C.Tm>, T: Maybe<&2, C.Tm>}
+  PjLocalWZ{col: U32, beg: U32, q: C.Q, t: C.Tm}
+  PjLocalAT{col: U32, beg: U32, q: C.Q, ts: List<&2, C.Tm>, A: C.Tm}
+  PjLocalAV{col: U32, beg: U32, q: C.Q, ts: List<&2, C.Tm>, A: C.Tm}
+  PjLocalVS{col: U32, beg: U32, q: C.Q, ts: List<&2, C.Tm>, A: C.Tm}
+  PjLocalVT{col: U32, beg: U32, q: C.Q, ts: List<&2, C.Tm>, T: Maybe<&2, C.Tm>, vs: List<&2, C.Tm>}
+  PjLocalVA{col: U32, beg: U32, q: C.Q, ts: List<&2, C.Tm>, T: Maybe<&2, C.Tm>, vs: List<&2, C.Tm>}
+  PjLocalVE{col: U32, q: C.Q, ts: List<&2, C.Tm>, T: Maybe<&2, C.Tm>, vs: List<&2, C.Tm>}
+  PjLocalVP{col: U32, q: C.Q, ts: List<&2, C.Tm>, T: Maybe<&2, C.Tm>, vs: List<&2, C.Tm>}
+  PjLocalVB{col: U32, q: C.Q, vs: List<&2, C.Tm>, n0: U32}
+  PjLocalVF{q: C.Q, vs: List<&2, C.Tm>, n0: U32, ks: List<&2, C.Pat>}
+  # PjBaseC's and PjName's classes (ps.run's; PjChr and PjStr ps.go's)
   PjQua{}
   PjMatB{beg: U32}
   PjTupB{beg: U32}
   PjChr{beg: U32}
   PjStr{beg: U32}
+  # PjRowN's: a row's patterns not as many as the match's scrutinees
+  PjRowFail{qs: List<&2, C.Tm>, n: U32, qbeg: U32}
   PjHole{}
   PjParen{}
   # PjCallZ's bang call and PjTplZ's ~ argument (ps.run's)
@@ -153,6 +186,17 @@ type PV is Data:
   # and bareness before its type
   PvCq{ct: Bool, q: C.Q}
   PvCell{k: String, s: C.Sp, bare: Bool}
+  # a body's head (its start, column, and whether a match), a row's (its
+  # column and its patterns' start), and a row's patterns with the depth
+  # its scope closes to
+  PvBh{beg: U32, bcol: U32, m: Bool}
+  PvRh{rcol: U32, qbeg: U32}
+  PvQs{qs: List<&2, C.Tm>, n0: U32}
+  # a let's reads: before its choice (the position, the holes, the cursor
+  # to go back to, whether typed), a type or none, two choices
+  PvLt{at: U32, hs: U32, c0: L.Cur, typed: Bool}
+  PvMt{t: Maybe<&2, C.Tm>}
+  PvZ2{a: Bool, b: Bool}
   # a cold job ps.go handed back unrun (X.ps.esc): the job, the value
   # before it, and the frames that wait on its answer (Parse's ps.run)
   PvCold{j: PJ, v: PV, ks: List<&2, PJ>}
