@@ -11,6 +11,7 @@ import ./Path.bend as Pa
 import ./Lex.bend as L
 import ./Pure.bend as P
 import ./Em5.bend as E5
+import ./Native.bend as Nv
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -382,5 +383,6 @@ def fe.read(fs: List<&2, Fe>, m: Map<&2, Cb.Ef>) -> IO(Map<&2, Cb.Ef>):
 # `bend FILE -o out`: the effect sources read, then emit.ld
 def emit.io(+ld: Ld.Ld, +base: String, +bc: V.Bc, +out: String) -> IO(V.Rn):
   do IO<V.Rn>:
-    ef : Map<&2, Cb.Ef> <- fe.read(fe.frs(List.append(&2, Ld.Fr, V.bc.bf(bc), Ld.ld.files(ld)), Nil{}), Map.new(&2, Cb.Ef))
+    ef0 : Map<&2, Cb.Ef> <- fe.read(fe.frs(List.append(&2, Ld.Fr, V.bc.bf(bc), Ld.ld.files(ld)), Nil{}), Map.new(&2, Cb.Ef))
+    ef : Map<&2, Cb.Ef> <- Nv.natives(Ld.ld.files(ld), ef0)
     return emit.ld(ld, base, bc, out, ef)

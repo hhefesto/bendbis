@@ -207,6 +207,32 @@ def f32.go(s: String, +wb: Bool) -> Bool:
 def SPIN_FAR() -> Nat:
   8192n
 
+# a native's body (src/Native.bend) in place of the def's, where one is
+# known for the def and the spin's parameters are the ones it is for
+def nat.body(n: Maybe<&2, Cb.Ef>, +ps: String, body: List<&2, String>) -> List<&2, String>:
+  match n:
+    case None{}:
+      body
+    case Some{Cb.Ef{p, m, s}}:
+      Bool.pick(List<&2, String>, String.eq(p, ps), String.split(m, Chr{10}), body)
+
+def nat.fits(n: Maybe<&2, Cb.Ef>, +ps: String) -> Bool:
+  match n:
+    case None{}:
+      False{}
+    case Some{Cb.Ef{p, m, s}}:
+      String.eq(p, ps)
+
+# a spin's body: the def's, or none where a native takes its place (a
+# native's def is flat by Ca's flat.go whatever its body: Float32.add's
+# body calls defs that are not, and is never emitted as a spin)
+def spin.body(nat: Bool, +h: H.H, +T: H.H, +vals: List<&2, E.Val>, +dst: Maybe<&2, E.Val>, +sc: E.Sc, +ms: E.EmSt) -> E.EmSt:
+  match nat:
+    case True{}:
+      F.sc.park(sc, ms)
+    case False{}:
+      run.body(h, T, vals, dst, sc, ms)
+
 # a spin's unit: emit_open(k) (its segment native, named name), its body
 # put into o[...], then its text and head; its segment last
 def unit.spin(+name: String, +k: String, +ms: E.EmSt) -> E.EmSt:
@@ -216,17 +242,20 @@ def unit.spin(+name: String, +k: String, +ms: E.EmSt) -> E.EmSt:
   +sc = E.sc.set.seg(sc0, sg0)
   +ret = E.seg.ret(sg0)
   +dst = E.val.new(o.ws(Cb.lay.ks(ret), 0), ret, Nil{}, False{})
-  +T = td.T(Cb.bk.td(Ca.es.bk(E.emst.es(op.ms(o))), k))
-  +ms1 = run.body(op.h(o), T, op.vals(o), Some{dst}, sc, op.ms(o))
+  +es0 = E.emst.es(op.ms(o))
+  +T = td.T(Cb.bk.td(Ca.es.bk(es0), k))
+  +nat = Cb.bk.ef(Ca.es.bk(es0), "native " ++ k)
+  +ms1 = spin.body(nat.fits(nat, spin.params(E.seg.ks(sg0), 0, es0)), op.h(o), T, op.vals(o), Some{dst}, sc, op.ms(o))
   +seg = F.ms.seg.get(ms1, sg0)
   +es = E.emst.es(ms1)
   +ks = E.seg.ks(seg)
   +spin = E.seg.spin(seg)
   +pre = List.append(&2, String, spin.hs(ks, 0, es), List.append(&2, String, E.seg.take(seg), [Bool.pick(String, spin, "WL_SPIN", "for (;;) {")]))
-  +body = List.append(&2, String, E.seg.text(pre, 1), List.append(&2, String, E.seg.text(E.seg.lines(seg), 2), ["  break;", "  }", "  return 1;", "}"]))
+  +ps = spin.params(ks, 0, es)
+  +body = nat.body(nat, ps, List.append(&2, String, E.seg.text(pre, 1), List.append(&2, String, E.seg.text(E.seg.lines(seg), 2), ["  break;", "  }", "  return 1;", "}"])))
   +text = String.join(body, "\n")
   +q = Bool.pick(String, Nat.is_lt(Nat.add(u16.len(text, 0n), 1n), SPIN_FAR()), "INLINE", Bool.pick(String, Bool.and(spin, f32.go(text, True{})), "FAR", "DFAR"))
-  +head = q ++ " Term " ++ name ++ "(Env e, THR Term* o" ++ spin.params(ks, 0, es) ++ ")"
+  +head = q ++ " Term " ++ name ++ "(Env e, THR Term* o" ++ ps ++ ")"
   +sl = E.emst.alloc.slot(ms1)
   E.emst.put.seg(E.um.ms(sl), seg.set.slot(E.seg.fin.spin(seg, head, (head ++ " {") <> body), E.um.u(sl)))
 

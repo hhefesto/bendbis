@@ -985,6 +985,74 @@ fields, key's order on fields, then is_lt and is_eq up to one lemma
 about SPEC's exact arithmetic (finite magnitudes compare as their bit
 patterns), which needs big naturals against Nat.
 
+### Natives: the machine's double where the def is known (2026-12-24)
+
+The user, 12-24: "I want this for bendbis. I also want to keep
+correctness even if we have to use vanilla bend2 for it. Pause work on
+AAS and work on bendbis to get our correct F64. Any improvements already
+in bendbis over vanilla bend2 should be kept (if correctness is kept
+too)." ("this": bendbis turning AASpectra's D.F64, F3 and Sse operations
+into C double and float.) Then, on the plan: "run plan with your
+recommendations to a finish": F64 in bendbis, vanilla bend2 the reference
+to test against; exact answers by default (a margin only where an
+answer is changed on purpose, with its own spec and tests); one NaN
+where the tests have to treat NaNs.
+
+*What changed in the plan, and why.* The plan said AASpectra would move
+from bend-collections' f64 to `import F64`. It does not need to: the
+natives are tied to the library, not to a type of bendbis's own, so
+AASpectra keeps its source and its libraries, and vanilla bend still
+builds it unchanged (the rule: extend the library we have, do not copy
+it). `lib/F64.bend` gets natives too, so `import F64` is native as well.
+And the natives keep every library's NaN rule bit for bit (bend-collections'
+and lib/F64's canonical quiet NaN, Sse's x86 NaNs, Float32's cvtsd2ss),
+so nothing needs "one NaN" or a margin: AASpectra's answers stay the
+same bytes as vanilla's, and as Borland's where they were.
+
+*How* (`src/Native.bend`, about 330 lines; Em4's unit.spin and Ca's
+flat.go, a few lines each; Comp's emit.io one). A def the emitter calls
+with its numbers unboxed is a spin: a C function on words, an F64 its two
+U32s (`spin_X(e, o, r0, r1, r2, r3)`, the answer in o[0], o[1]). For a def
+in the table, the spin's body is a native's few lines of C on a double
+(the words joined into a u64, read as a double, the operation, the
+library's NaN rule, the words out) instead of the def's body, and the
+def counts as flat whatever its body (Float32.add's calls a def with a
+closure; its callers now spin too). Nothing else in the C changes: no
+runtime addition, no other def, no lay.
+
+*Known by its bytes.* A library is its files' bytes: each file a
+fingerprint (FNV-1a and djb2 over the bytes, and the length), the
+library the fingerprints of the files its meaning rests on (f64.bend and
+num, u64, w64, natural, pow2; Sse.bend and those; Float32.bend, Sse.bend
+and those; lib/F64.bend). If one byte differs, the library gets no
+natives and its Bend code runs: an edit can make a build slower, never
+wrong. BENDBIS_NATIVE=off gives the C as before natives (gate: the same
+bytes as before this change, Gate.bend and AASpectra's folder shape);
+BENDBIS_NATIVE=show prints the fingerprints and the libraries matched.
+
+*The squares.* DESIGN's adjunction asks native op(x) == library op(x)
+for each operation. `gate/native/gate.sh` (Gate.bend: 36 natives on a
+pair, as bits): vanilla bend 2.0.39, bendbis with natives off and with
+them on, on the 32 x 32 chosen pairs (zeros, infinities, quiet and
+signaling NaNs of both signs and payloads, the subnormal and normal
+ends, ties of rint and of rounding to binary32, binary32's ends) and 16
+seeds x 100,000 drawn ones (whole exponent range, near 1, tiny, huge and
+NaN, binary32 values and their ties, near whole numbers, x itself and
+near -x): 1,601,024 pairs, the three outputs the same bytes. Nine
+mutants of the natives' C (a NaN answer not canonical; Sse's source NaN
+not quieted; lt as le; rint as round; div as a product by the
+reciprocal; lib/F64's words swapped; Float32.to_bits's last bit lost;
+Float32.add not rounded to binary32; lib/F64's last bit flipped) each
+differ. These are tests, not proofs: the natives trust the machine's
+IEEE arithmetic as the C lane trusts its F32 (NATIVE32.bend's axioms);
+lib/OPEN.bend's laws, once proven, make the Bend side exact, and the
+square stays a gate.
+
+*AASpectra* (wt79 at 6267efa8, shapes 85-107's sweeps: every request of
+each shape's all.txt and crossed.txt): each shape's function built by
+vanilla bend 2.0.39 and by bendbis with the natives, 2,734 requests,
+every output, message and exit code the same bytes.
+
 ## Architecture: bendbis's modules over bend.ts
 
 bend.ts holds terms in two forms: an `LTerm` (first order, de Bruijn-ish

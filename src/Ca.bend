@@ -907,6 +907,7 @@ type FlJ is Data:
   FlDeps{ds: Maybe<&2, List<&2, String>>, k: String}
   FlAll{ds: List<&2, String>, k: String}
   FlChk{r: List<&2, String>, k: String}
+  FlNat{z: Bool, k: String}
 
 def fl.set(e: Es, +k: String, z: Bool) -> Es:
   match e:
@@ -923,6 +924,13 @@ def fl.deps(+e: Es, +k: String) -> Maybe<&2, List<&2, String>>:
     case Es{bk, st, srcs, deps, flats, bangs, sites, effs, fids, ids, taken, locals, facts, fn_cnt, heat, wh, uks, um, tabs, tm, lits, img, img_n, ty_opens, holds_m, err}:
       C.mp.find(List<&2, String>, deps, k)
 
+# a def with a native (src/Native.bend: the emitter's map has "native " ++
+# its key) is flat, its body unread: its spin is the native
+def es.native(+e: Es, +k: String) -> Bool:
+  match e:
+    case Es{bk, st, srcs, deps, flats, bangs, sites, effs, fids, ids, taken, locals, facts, fn_cnt, heat, wh, uks, um, tabs, tm, lits, img, img_n, ty_opens, holds_m, err}:
+      Maybe.is_some(&2, Cb.Ef, Cb.bk.ef(bk, "native " ++ k))
+
 def flat.go(+fuel: Nat, js: List<&2, FlJ>, +ok: Bool, +e: Es) -> BEs:
   match fuel js:
     case 0n _:
@@ -934,6 +942,10 @@ def flat.go(+fuel: Nat, js: List<&2, FlJ>, +ok: Bool, +e: Es) -> BEs:
     case 1n+f Con{FlHit{Some{z}, k}, r}:
       flat.go(f, r, z, e)
     case 1n+f Con{FlHit{None{}, +k}, r}:
+      flat.go(f, FlNat{es.native(e, k), k} <> r, ok, e)
+    case 1n+f Con{FlNat{True{}, +k}, r}:
+      flat.go(f, r, True{}, fl.set(e, k, True{}))
+    case 1n+f Con{FlNat{False{}, +k}, r}:
       +e2 = fl.set(e, k, False{})
       flat.go(f, FlDeps{fl.deps(e2, k), k} <> r, ok, e2)
     case 1n+f Con{FlDeps{None{}, k}, r}:

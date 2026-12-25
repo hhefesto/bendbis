@@ -165,6 +165,30 @@ of `F64.bend` (default `$HOME/src/bendbis/lib`). The gates:
 `lib/tests/run.zsh BEND N OUT` (F64.bend's arithmetic and its decimal
 literals against the machine's double).
 
+### The machine's double, in the C lane
+
+In a program bendbis compiles to C, the floating point operations of
+the libraries in `src/Native.bend`'s table run as the machine's double
+(x86-64's SSE2: `addsd`, `sqrtsd`, `cvtsd2ss`, ...) instead of their
+Bend code: `lib/F64.bend`, and bend-collections' `src/math/f64.bend`,
+bend-libm's `Sse.bend` and `Float32.bend` (the ones AASpectra uses). The
+Bend code stays the definition: the checker reads it, vanilla bend runs
+it, and a native is right only if it answers what the def answers, bit
+for bit, NaNs included. A library is known by the bytes of its files
+(a fingerprint each, its imports too); any edit turns its natives off
+until the gate passes again and the table is updated.
+
+    BENDBIS_NATIVE=off ./bendbis F.bend -o F.c    # no natives: the C as before
+    BENDBIS_NATIVE=show ./bendbis F.bend -o F.c   # natives, and on stderr each
+                                                  # file's fingerprint and the
+                                                  # libraries matched
+
+The gate, `gate/native/gate.sh BENDBIS BEND OUT`: `gate/native/Gate.bend`
+built by vanilla bend, by bendbis with natives off and with them on, on
+the 32 x 32 chosen pairs and 16 x 100,000 drawn ones (each pair through
+all 36 natives): the three outputs the same bytes; and nine mutants of
+the natives' C, each caught. DESIGN.md, "Natives", has the rest.
+
 ## Credits
 
 bendbis exists because of [Bend](https://github.com/bendlang/bend), by
