@@ -133,9 +133,12 @@ def what(+w: String) -> String:
   "  /* bendbis native (src/Native.bend): " ++ w ++ " */"
 
 # IEEE 754's NaN rule of bend-collections' f64 and bendbis's lib/F64.bend:
-# a NaN answer is the canonical quiet NaN, whatever the operands
+# a NaN answer is the canonical quiet NaN, whatever the operands. The test
+# is marked unlikely (here and in sse.pick): unmarked, clang made it a
+# conditional move on the bits, the number out of its float register and
+# back at every operation; marked, a branch never taken where no NaN is
 def CANON() -> String:
-  "  if (z.d != z.d) z.u = 0x7FF8000000000000ull;"
+  "  if (__builtin_expect(z.d != z.d, 0)) z.u = 0x7FF8000000000000ull;"
 
 # z = x OP y
 def c.bin(+l: Lay, w: String, op: String) -> List<&2, String>:
@@ -160,9 +163,9 @@ def c.of_u32(+l: Lay, w: String) -> List<&2, String>:
 # source s): a NaN operand comes out quieted, d's before s's; an invalid
 # operation on numbers gives the real indefinite (0xFFF8...)
 def sse.pick(op: String) -> List<&2, String>:
-  ["  if (x.d != x.d) z.u = x.u | 0x0008000000000000ull;",
-   "  else if (y.d != y.d) z.u = y.u | 0x0008000000000000ull;",
-   "  else { z.d = x.d " ++ op ++ " y.d; if (z.d != z.d) z.u = 0xFFF8000000000000ull; }"]
+  ["  if (__builtin_expect(x.d != x.d, 0)) z.u = x.u | 0x0008000000000000ull;",
+   "  else if (__builtin_expect(y.d != y.d, 0)) z.u = y.u | 0x0008000000000000ull;",
+   "  else { z.d = x.d " ++ op ++ " y.d; if (__builtin_expect(z.d != z.d, 0)) z.u = 0xFFF8000000000000ull; }"]
 
 def c.sse(+l: Lay, w: String, op: String) -> List<&2, String>:
   List.concat(&2, String, [[what(w), DBL(), ld.x(l), ld.y(l)], sse.pick(op), st.z(l)])
