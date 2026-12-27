@@ -72,6 +72,23 @@
           mkdir -p $out/bin
           bend src/Main.bend -o $out/bin/bendbis
         '';
+      # bend-native: a `bend` for native builds (`bend FILE -o BIN`), bendbis's
+      # C lane with the natives on (src/Native.bend: the machine's double for
+      # the float libraries bendbis knows), clang -O3 for the binary. Base is
+      # the pinned commit's (the C lane's oracle). BENDBIS_NATIVE=show (the
+      # default here) says on stderr which libraries matched, so a build can
+      # refuse to go on when one it counts on did not (a library whose bytes
+      # changed gets no natives: slower, never wrong). Everything that is
+      # not a build (--check-only, a run) is bendbis's own lane too; a
+      # program's flake keeps upstream bend for those.
+      bendNativeFor =
+        pkgs:
+        pkgs.writeShellScriptBin "bend-native" ''
+          export BENDBIS_BASE="''${BENDBIS_BASE:-${bend-src}/bend2/base.bend}"
+          export BENDBIS_NATIVE="''${BENDBIS_NATIVE:-show}"
+          export PATH=${pkgs.clang}/bin:$PATH
+          exec ${bendbisFor pkgs}/bin/bendbis "$@"
+        '';
       # bendbis-check, the check lane's binary: the same tree with Io.bend
       # importing ConnOff.bend (no TCP.connect in a run) and Gate2.bend
       # CompOff.bend (no C emission) in Conn.bend's and Comp.bend's places.
@@ -161,6 +178,7 @@
         lean4 = leanFor pkgs;
         bendtt = bendttFor pkgs;
         bendbis = bendbisFor pkgs;
+        bend-native = bendNativeFor pkgs;
         bendbis-check = bendbisCheckFor pkgs;
         ana-pin = anaPinFor pkgs;
         # the ana-fit branch: the pin is the default, so ana takes it with
