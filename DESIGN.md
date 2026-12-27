@@ -1053,6 +1053,68 @@ each shape's all.txt and crossed.txt): each shape's function built by
 vanilla bend 2.0.39 and by bendbis with the natives, 2,734 requests,
 every output, message and exit code the same bytes.
 
+### Huge pages, and a double in one piece (2026-12-27)
+
+The user, 12-27, on AASpectra's speed against its C++ (4 to 10 times
+slower on a fit, one thread): "One-word doubles in bendbis: same
+answers, C-like loops, fewer list nodes".
+
+*Huge pages (done).* With the natives on, the C asks the kernel for
+2 MB pages for the runtime's anonymous mappings (its heap, its stack):
+`madvise(MADV_HUGEPAGE)` in a shim in the runtime's first hole (after its
+includes; `#define mmap bendbis_mmap`), Linux only, off the GPU's
+compilers. The runtime's text stays upstream's and BENDBIS_NATIVE=off
+still gives upstream's C. AASpectra's project 11 (a fit of lists): 383
+million address-cache misses in 19 s; 19.8 s -> 15.6 s with the shim,
+the same bytes, 80 -> 96 MB at most. The natives' gate passes with it.
+
+*What a double is today, measured.* In a def's registers: its two U32
+words (clang joins them). In a cell of a datatype with no type
+parameter: the two words in the cell itself (`DCon{h: F64, t}` is one
+node of three words: upstream's lays do this already). In a cell of
+`List<&2, F64>`: a pointer to a node of its own (`Bits{lo, hi}`), since
+the list's cell is laid out once for every element type; and where the
+list is shared, each of the two nodes has a count cell, so a number is
+four things in memory and a read is four loads, each waiting for the one
+before. In an array: `Array<F64>` is an array of such pointers, so the
+libraries keep two `Array<U32>` (the low words, the high words).
+
+*What cannot be done.* A double inline in a generic cell as one word. A
+term is 64 bits: bit 63 the shared flag, 7 bits of tag, 16 of aux, 40 of
+place; the runtime's walks (drop, keep, seal) leave a word alone only
+when its tag is 0 or 1. That is 57 bits a word may carry untouched, and
+a double has 64 that all matter (every bit pattern is a value of
+`Bits{lo, hi}`). Changing the term is changing upstream's runtime, which
+bendbis does not edit.
+
+*What can: the number in the cell.* A cell of `List<&2, F64>` laid out
+as `[lo, hi, tail]`, as a monomorphic list's is. Measured on
+`ow/Ds.bend` (a + b on lists of 4000 numbers, then summed, 20,000
+rounds, natives on): 0.65 s the generic list, 0.57 s the monomorphic
+one; with the sum list shared (summed twice), 2.44 s against 1.91 s.
+So 1.15 to 1.3 times on list work, one node a number instead of two.
+The work: a datatype's lay taken at its type arguments (a field of a
+parameter's type gets the argument's lay when that is a few words), and
+every def with an erased type parameter compiled once per lay it is
+called at, as a template's copies are; where a value passes into code
+that knows no element type (a closure's argument, a def not
+specialized), the cell's old form, made at the border. Gate: the
+natives' gate, upstream's tests the same bytes with the natives on and
+off, AASpectra's 13 projects.
+
+*Then the array.* A double in an `Array<U32>` as two words side by side
+(2i, 2i + 1) read and written by a library def with a native (one
+8-byte load): one array a vector instead of two, and the loop's C is a
+C loop on doubles. Today's butterfly: 12.7 ns on two arrays of words,
+2.4 ns on Bend's F32, 1.8 ns in C.
+
+*What this does not reach.* A fit on lists runs 7 times the C++'s
+instructions (perf stat, project 11: 104 billion against 15.4, and 81.6
+billion cycles against 6.5; 383 million address-cache misses against
+225 thousand): a number in a list is made, counted and freed a cell at
+a time. The cell with the number in it takes a part of that; C's speed
+takes the fit's inner work on arrays, in AASpectra's code.
+
 ## Architecture: bendbis's modules over bend.ts
 
 bend.ts holds terms in two forms: an `LTerm` (first order, de Bruijn-ish

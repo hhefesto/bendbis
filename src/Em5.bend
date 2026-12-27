@@ -498,6 +498,15 @@ def out.of(m: Maybe<&2, String>, +c: String) -> Out:
     case None{}:
       OutOk{c}
 
+# what bendbis adds after the header, in the runtime's first hole (past
+# its includes): Native.bend's huge pages shim, when the natives are on
+def head.more(n: Maybe<&2, Cb.Ef>) -> String:
+  match n:
+    case None{}:
+      ""
+    case Some{Cb.Ef{p, m, s}}:
+      m
+
 # compile_book(book), past file_book: c_units, the live segments, the
 # header, the spins, the cases, the effects and the runtime
 def compile(+bk: Cb.Bk, +fl: Cb.Fl) -> Out:
@@ -524,4 +533,4 @@ def compile(+bk: Cb.Bk, +fl: Cb.Fl) -> Out:
   +rq = effs.reqs(Ca.es.effs(es1), es1, Nil{})
   +rr = c.ids(T.cps.of(R.RUNTIME_C()), "", sses.es(rq))
   +es2 = Ca.ses.es(rr)
-  out.of(Ca.es.err(es2), holes(str.split0(Ca.ses.s(rr)), [E.sm.s(hr), img, text, String.concat(sses.ss(rq))]))
+  out.of(Ca.es.err(es2), holes(str.split0(Ca.ses.s(rr)), [E.sm.s(hr) ++ head.more(Cb.bk.ef(bk, "bendbis thp")), img, text, String.concat(sses.ss(rq))]))

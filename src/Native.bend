@@ -327,10 +327,48 @@ def mode.of(r: Result<&1, &1, U32 & String, String>) -> String:
     case Fail{e}:
       "on"
 
+# Huge pages
+# ----------
+#
+# The runtime reserves its heap and its stack with mmap and the kernel
+# backs them with 4 KB pages: a program whose values are lists walks a
+# heap of many such pages, and a miss of the address cache (the TLB) at
+# every few nodes was a fifth of a fit's time (AASpectra's project 11:
+# 383 million misses in 19 s; 19.8 s -> 15.6 s with this, the same bytes).
+# So with the natives on, the C asks for 2 MB pages (madvise's
+# MADV_HUGEPAGE: transparent huge pages, where the kernel has them on
+# "madvise" or "always"; elsewhere the call fails and nothing changes).
+# The runtime's text is upstream's, untouched: the shim goes in its first
+# hole, after the includes, and names mmap. Only the anonymous mappings
+# (the heap, the stack), and only on Linux, off the GPU's compilers.
+# BENDBIS_NATIVE=off: no shim, the C as upstream's.
+
+def THP.KEY() -> String:
+  "bendbis thp"
+
+def THP.C() -> String:
+  String.join([
+    "",
+    "// bendbis (src/Native.bend): the heap and the stack on 2 MB pages",
+    "#if !defined(__METAL_VERSION__) && !BEND_RTC && defined(__linux__) && defined(MADV_HUGEPAGE)",
+    "static void* bendbis_mmap(void* at, size_t n, int prot, int flags, int fd, off_t off) {",
+    "  void* p = mmap(at, n, prot, flags, fd, off);",
+    "  if (p != MAP_FAILED && (flags & MAP_ANON) != 0) {",
+    "    madvise(p, n, MADV_HUGEPAGE);",
+    "  }",
+    "  return p;",
+    "}",
+    "#define mmap bendbis_mmap",
+    "#endif",
+    ""], "\n")
+
+def thp.put(m: Map<&2, Cb.Ef>) -> Map<&2, Cb.Ef>:
+  Map.set(&2, Cb.Ef, m, THP.KEY(), Cb.Ef{"", THP.C(), None{}})
+
 def natives.go(+md: String, +fs: List<&2, Fp>, +m: Map<&2, Cb.Ef>) -> IO(Map<&2, Cb.Ef>):
   do IO<Map<&2, Cb.Ef>>:
     u : Unit <- show(String.eq(md, "show"), fs)
-    return Bool.pick(Map<&2, Cb.Ef>, String.eq(md, "off"), m, nls.put(fs, LIBS(), m))
+    return Bool.pick(Map<&2, Cb.Ef>, String.eq(md, "off"), m, thp.put(nls.put(fs, LIBS(), m)))
 
 # the emitter's map with the natives of each library loaded as gated
 def natives(frs: List<&2, Ld.Fr>, m: Map<&2, Cb.Ef>) -> IO(Map<&2, Cb.Ef>):
