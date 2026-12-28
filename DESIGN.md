@@ -1115,6 +1115,61 @@ billion cycles against 6.5; 383 million address-cache misses against
 a time. The cell with the number in it takes a part of that; C's speed
 takes the fit's inner work on arrays, in AASpectra's code.
 
+### The pool on a warm core, and leaves (2026-12-27)
+
+The user's goal: AASpectra's fits as fast as the C++, on all cores. Two
+things in the host's thread pool cost a program that forks now and then
+and runs as one stream in between; both are in the C lane only.
+
+*The pool on a warm core* (`src/Pool.bend`; with the natives on, as the
+huge pages: `BENDBIS_NATIVE=off` is upstream's C byte for byte). The
+runtime's text stays upstream's; Pool.bend is a list of edits by line,
+each line named whole and found exactly once, or the build fails.
+Upstream's pool wakes every thread at each turn and the thread that ends
+a join goes on with what follows it, so the stream moves to another core
+at every fork, one that was asleep at its lowest clock. Measured on
+AASpectra's project 7 (Ryzen 3700X, schedutil): one thread 0.65 s; eight
+threads 1.05 s; eight threads held to one core 0.78 s. The edits: the
+main thread takes a turn's first unit; a worker that ends a join when no
+other thread is in the turn leaves the continuation to the main thread
+(`pool_hand`), which runs it once the turn is over as monk_step would
+have; `+RTS --spin N`, a waiting thread spins N microseconds before it
+yields and sleeps (0 by default: upstream's wait). Eight threads after
+them: 0.77 s. The answers are the same: which thread runs a task is not
+part of them.
+
+*Leaves* (`src/Leaf.bend`, `BENDBIS_LEAF`). The runtime runs a def that
+can reach a fork, or apply a closure when some lambda can, as tasks with
+frames on the heap (so its forks can fork), and the others on the stack.
+That split is by reachability alone and is only a choice of how to run:
+a def run on the stack takes none of the forks under it and answers the
+same. `BENDBIS_LEAF` names defs to run on the stack whatever they reach
+(a def's key, whole or from a "/" on: `Levenberg:lanes.seq`,
+`bend-json/Double:db.if`), separated by commas: a leaf's segments are
+fork-free in FID_T, and reaching a leaf makes no def forking. A name
+that is no def's fails the build; unset, the C is as without it. Two
+uses, both measured on AASpectra:
+
+- A lazy choice given two thunks (`db.if`, `js.if`) applies a closure,
+  and with one lambda in the program that forks (an IO continuation)
+  every def over it was a forking one: 470 defs, the checks, the number
+  texts and the files among them, ran in heap frames between the real
+  forks. With the three such defs leaves: 144. Eight threads now take
+  what one takes on the fits that have nothing to run side by side
+  (project 7: 0.74 -> 0.63 s; 12: 0.27 -> 0.23).
+- A fork's branches that are each long and as many as the threads (a
+  gradient's stretches). Left to the pool, a branch that forks further
+  down is first run up to that fork by the one thread that grows the
+  turn, branch after branch, and then goes on in heap frames, stopping
+  at every turn's end; which branches went that way depended on a
+  millisecond's budget. With the branch a leaf each runs whole on its
+  thread (project 6: 1.13 to 1.66 s -> 0.95; 1: 1.26 to 1.78 -> 1.10).
+
+Gate: the natives' gate (PASS); `gate/native/Gate.bend`'s C the same
+bytes as before with the natives off, and with them on and no leaf the
+same as with Pool.bend alone; AASpectra's 13 projects the same bytes at
+1 and 8 threads.
+
 ## Architecture: bendbis's modules over bend.ts
 
 bend.ts holds terms in two forms: an `LTerm` (first order, de Bruijn-ish

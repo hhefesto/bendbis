@@ -1,6 +1,7 @@
 import Base
 import ./Cb.bend as Cb
 import ./Load.bend as Ld
+import ./Leaf.bend as Lf
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -374,5 +375,6 @@ def natives.go(+md: String, +fs: List<&2, Fp>, +m: Map<&2, Cb.Ef>) -> IO(Map<&2,
 def natives(frs: List<&2, Ld.Fr>, m: Map<&2, Cb.Ef>) -> IO(Map<&2, Cb.Ef>):
   do IO<Map<&2, Cb.Ef>>:
     r : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_NATIVE")
+    l : Result<&1, &1, U32 & String, String> <- IO.get_env("BENDBIS_LEAF")
     fs : List<&2, Fp> <- fps.go(frs, Nil{})
-    natives.go(mode.of(r), fs, m)
+    natives.go(mode.of(r), fs, Lf.put(l, m))

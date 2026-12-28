@@ -8,6 +8,8 @@ import ./Ca.bend as Ca
 import ./Em1.bend as E
 import ./Em4.bend as U
 import ./RuntimeC.bend as R
+import ./Pool.bend as P
+import ./Leaf.bend as Lf
 
 # bendbis: Bend implemented in Bend. Copyright 2026 HigherOrderCO (upstream
 # bendlang/bend) and hhefesto; Apache-2.0, see LICENSE and NOTICE.
@@ -189,13 +191,15 @@ def cids.ffi(ks: List<&2, String>, +es: Ca.Es, +cs: List<&2, Cid>) -> CsEs:
       +n = U32.from_nat(List.length(&2, Cb.Lay, Cb.fn.lays.of(Ca.fnes.f(fr))))
       cids.ffi(r, Ca.fnes.es(fr), cid.put(cs, k, n, 0))
 
-def segs.forky(segs: List<&2, E.Seg>) -> List<&2, String>:
+# the segments with a fork (lf: Leaf.bend's names; a leaf's fork is not
+# one)
+def segs.forky(segs: List<&2, E.Seg>, +lf: List<&2, String>) -> List<&2, String>:
   match segs:
     case Nil{}:
       Nil{}
     case Con{+s, r}:
-      +tl = segs.forky(r)
-      Bool.pick(List<&2, String>, E.seg.fork(s), E.seg.fid.of(s) <> tl, tl)
+      +tl = segs.forky(r, lf)
+      Bool.pick(List<&2, String>, Bool.and(E.seg.fork(s), Bool.not(Lf.among(E.seg.def(s), lf))), E.seg.fid.of(s) <> tl, tl)
 
 def refs.edges(rs: List<&2, String>, +to: String) -> List<&2, Ca.Edge>:
   match rs:
@@ -204,13 +208,38 @@ def refs.edges(rs: List<&2, String>, +to: String) -> List<&2, Ca.Edge>:
     case Con{r, t}:
       Ca.Edge{r, to} <> refs.edges(t, to)
 
-# [r, s.fid] for each segment s and each r it refers to
-def segs.in.edges(segs: List<&2, E.Seg>) -> List<&2, Ca.Edge>:
+# [r, s.fid] for each segment s and each r it refers to (none for a
+# leaf's segment: what it reaches makes it no forking one)
+def segs.in.edges(segs: List<&2, E.Seg>, +lf: List<&2, String>) -> List<&2, Ca.Edge>:
   match segs:
     case Nil{}:
       Nil{}
     case Con{+s, r}:
-      List.append(&2, Ca.Edge, refs.edges(E.seg.refs(s), E.seg.fid.of(s)), segs.in.edges(r))
+      +tl = segs.in.edges(r, lf)
+      Bool.pick(List<&2, Ca.Edge>, Lf.among(E.seg.def(s), lf), tl, List.append(&2, Ca.Edge, refs.edges(E.seg.refs(s), E.seg.fid.of(s)), tl))
+
+# a segment is of the def named n
+def leaf.hit(+n: String, segs: List<&2, E.Seg>) -> Bool:
+  match segs:
+    case Nil{}:
+      False{}
+    case Con{+s, r}:
+      Bool.or(Lf.one(E.seg.def(s), n), leaf.hit(n, r))
+
+# the first name that is no def's with a segment
+def leaf.miss(ns: List<&2, String>, +segs: List<&2, E.Seg>) -> Maybe<&2, String>:
+  match ns:
+    case Nil{}:
+      None{}
+    case Con{+n, r}:
+      Bool.pick(Maybe<&2, String>, leaf.hit(n, segs), leaf.miss(r, segs), Some{n})
+
+def leaf.die(m: Maybe<&2, String>, es: Ca.Es) -> Ca.Es:
+  match m:
+    case None{}:
+      es
+    case Some{n}:
+      Ca.es.die(es, "bendbis leaf: BENDBIS_LEAF names no def with a segment: " ++ n)
 
 # s.frame === null ? 0 : s.params.length - s.frame.at.length
 def fr.n(m: Maybe<&2, E.Frame>, +np: Nat) -> Nat:
@@ -326,7 +355,8 @@ def c.header(+segs: List<&2, E.Seg>, +clos: List<&2, String>, +ms: E.EmSt) -> E.
   +cs = cses.cs(c2)
   +fr = Ca.seg.fid("Clo~apply", cses.es(c2))
   +es1 = Ca.ses.es(fr)
-  +forky = Ca.graph.close(segs.forky(segs), List.append(&2, Ca.Edge, segs.in.edges(segs), refs.edges(clos, Ca.ses.s(fr))))
+  +lf = Lf.names(Cb.bk.ef(Ca.es.bk(es0), Lf.KEY()))
+  +forky = Ca.graph.close(segs.forky(segs, lf), List.append(&2, Ca.Edge, segs.in.edges(segs, lf), refs.edges(clos, Ca.ses.s(fr))))
   +bad = Bool.or(params.wide(entries), cids.wide(cs))
   +mr = cid.macs(cs, es1, Nil{})
   +macs = sses.ss(mr)
@@ -356,7 +386,7 @@ def c.header(+segs: List<&2, E.Seg>, +clos: List<&2, String>, +ms: E.EmSt) -> E.
     "#define BLK_SHR " ++ b2n(Ca.fact(es3, "type", "Array"))]])
   +text = String.join(String.join(defs, "\n") <> tab.rows(Ca.es.tabs(es3), 0), "\n\n")
   +es4 = Bool.pick(Ca.Es, bad, Ca.es.die(es3, "an arity over " ++ U32.show(Cb.WIDE())), Bool.pick(Ca.Es, over, Ca.es.die(es3, "an id over 65535"), es3))
-  E.SM{text, E.emst.set.es(E.segm.ms(s2), es4)}
+  E.SM{text, E.emst.set.es(E.segm.ms(s2), leaf.die(leaf.miss(lf, segs), es4))}
 
 # compile_book
 # ------------
@@ -507,6 +537,29 @@ def head.more(n: Maybe<&2, Cb.Ef>) -> String:
     case Some{Cb.Ef{p, m, s}}:
       m
 
+# the runtime's text: upstream's, and with the natives on Pool.bend's
+# edits made in it (None: a line an edit names is not in the text)
+def rt.text(n: Maybe<&2, Cb.Ef>) -> Maybe<&2, String>:
+  match n:
+    case None{}:
+      Some{R.RUNTIME_C()}
+    case Some{e}:
+      P.patch(R.RUNTIME_C())
+
+def rt.or(m: Maybe<&2, String>) -> String:
+  match m:
+    case Some{s}:
+      s
+    case None{}:
+      R.RUNTIME_C()
+
+def rt.die(m: Maybe<&2, String>, es: Ca.Es) -> Ca.Es:
+  match m:
+    case Some{s}:
+      es
+    case None{}:
+      Ca.es.die(es, "bendbis pool: the runtime's text is not the one src/Pool.bend's edits name")
+
 # compile_book(book), past file_book: c_units, the live segments, the
 # header, the spins, the cases, the effects and the runtime
 def compile(+bk: Cb.Bk, +fl: Cb.Fl) -> Out:
@@ -531,6 +584,7 @@ def compile(+bk: Cb.Bk, +fl: Cb.Fl) -> Out:
   +img = String.join(List.append(&2, String, ["CONSTV u64 STAT_IMG[] = { " ++ Bool.pick(String, String.is_empty(imgs), "0", imgs) ++ " };", String.join(spin.heads(spins), "\n")], spin.texts(spins)), "\n\n")
   +text = String.join(seg.cases(segs, dev), "\n\n")
   +rq = effs.reqs(Ca.es.effs(es1), es1, Nil{})
-  +rr = c.ids(T.cps.of(R.RUNTIME_C()), "", sses.es(rq))
-  +es2 = Ca.ses.es(rr)
+  +rtx = rt.text(Cb.bk.ef(bk, "bendbis thp"))
+  +rr = c.ids(T.cps.of(rt.or(rtx)), "", sses.es(rq))
+  +es2 = rt.die(rtx, Ca.ses.es(rr))
   out.of(Ca.es.err(es2), holes(str.split0(Ca.ses.s(rr)), [E.sm.s(hr) ++ head.more(Cb.bk.ef(bk, "bendbis thp")), img, text, String.concat(sses.ss(rq))]))

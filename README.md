@@ -179,9 +179,22 @@ for bit, NaNs included. A library is known by the bytes of its files
 until the gate passes again and the table is updated.
 
     BENDBIS_NATIVE=off ./bendbis F.bend -o F.c    # no natives: the C as before
+                                                  # (upstream's pool too)
     BENDBIS_NATIVE=show ./bendbis F.bend -o F.c   # natives, and on stderr each
                                                   # file's fingerprint and the
                                                   # libraries matched
+
+With the natives on the host's thread pool also keeps a program's one
+stream of work on the main thread's core between its forks
+(`src/Pool.bend`; `+RTS --spin N` makes a waiting thread spin N
+microseconds before it sleeps), and `BENDBIS_LEAF` names defs to run
+whole on one thread, on the stack, whatever forks they reach
+(`src/Leaf.bend`):
+
+    BENDBIS_LEAF=Levenberg:lanes.seq,bend-json/Double:db.if ./bendbis F.bend -o F.c
+
+DESIGN.md, "The pool on a warm core, and leaves", has what each is for
+and what was measured.
 
 The gate, `gate/native/gate.sh BENDBIS BEND OUT`: `gate/native/Gate.bend`
 built by vanilla bend, by bendbis with natives off and with them on, on
