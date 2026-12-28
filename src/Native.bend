@@ -254,8 +254,78 @@ def LIB.B() -> Nl:
     B.cmp("is_eq", "=="), B.cmp("is_ne", "!="), B.cmp("is_lt", "<"),
     B.cmp("is_le", "<="), B.cmp("is_gt", ">"), B.cmp("is_ge", ">=")]}
 
+# bend-libm's word/f64.bend: a number in one word of 48 bits (a Nat in the
+# term itself: sign, 9 bits of exponent, 38 of fraction), every operation
+# binary64's on the exact operands and rounded to the word. A spin's
+# number is its Term (r0, r1), its answer o[0]; the C is the def's, step
+# for step: the word made a double (w.ld: to_real), the operation as
+# bend-collections' native has it, the double rounded to the word (w.st:
+# of_real; every NaN is the word's one NaN, so no canonical NaN between)
+def PT1() -> String:
+  ", Term r0"
+
+def PT2() -> String:
+  ", Term r0, Term r1"
+
+# V.u = the binary64 of the word T
+def w.ld(v: String, +t: String) -> String:
+  "  { u64 m = " ++ t ++ " & 0x7FFFFFFFFFFFull, E = m >> 38; " ++ v ++ ".u = (" ++ t ++ " >> 47 & 1) << 63 | (E == 0 ? 0ull : E == 511 ? 2047ull : E + 776) << 52 | (m & 0x3FFFFFFFFFull) << 14; }"
+
+# o[0] = the word nearest z (ties to even; below the least normal a zero,
+# past the largest an infinity)
+def w.st() -> List<&2, String>:
+  ["  { u64 f = z.u & 0xFFFFFFFFFFFFFull, s = z.u >> 63 << 47, t = f & 16383, r = (f >> 14) + (u64)(t > 8192 || (t == 8192 && (f >> 14 & 1)));",
+   "    u32 c = (u32)(z.u >> 52) & 2047;",
+   "    if (__builtin_expect(c - 777u < 510u, 1)) o[0] = s + ((u64)(c - 776u) << 38) + r;",
+   "    else if (c == 2047) o[0] = f == 0 ? s + 0x7FC000000000ull : 0x7FE000000000ull;",
+   "    else if (c > 1286) o[0] = s + 0x7FC000000000ull;",
+   "    else if (c == 776) o[0] = r == 1ull << 38 ? s + (1ull << 38) : s;",
+   "    else o[0] = s; }",
+   "  return 1;", "}"]
+
+def W.what(n: String) -> String:
+  what("bend-libm word f64." ++ n)
+
+def W.bin(+n: String, +op: String) -> Nd:
+  Nd{n, PT2(), List.append(&2, String, [W.what(n), DBL(), w.ld("x", "r0"), w.ld("y", "r1"), "  z.d = x.d " ++ op ++ " y.d;"], w.st())}
+
+def W.un(+n: String, +f: String) -> Nd:
+  Nd{n, PT1(), List.append(&2, String, [W.what(n), DBL(), w.ld("x", "r0"), "  z.d = " ++ f ++ "(x.d);"], w.st())}
+
+def W.cmp(+n: String, +op: String) -> Nd:
+  Nd{n, PT2(), [W.what(n), DBL(), w.ld("x", "r0"), w.ld("y", "r1"), "  o[0] = (u32)(x.d " ++ op ++ " y.d);", "  return 1;", "}"]}
+
+# an answer that is one expression of the words
+def W.is(+n: String, +ps: String, +c: String) -> Nd:
+  Nd{n, ps, [W.what(n), "  o[0] = " ++ c ++ ";", "  return 1;", "}"]}
+
+# word/f64.bend (bend-libm), then what it converts through:
+# bend-collections' f64 and its imports (FPS.D)
+def LIB.W() -> Nl:
+  Nl{"bend-libm word f64", "3072009451.2154612375.8829" <> FPS.D(), [
+    W.bin("add", "+"), W.bin("sub", "-"), W.bin("mul", "*"), W.bin("div", "/"),
+    W.un("sqrt", "__builtin_sqrt"), W.un("trunc", "__builtin_trunc"),
+    W.un("floor", "__builtin_floor"), W.un("ceil", "__builtin_ceil"),
+    W.un("round", "__builtin_rint"),
+    W.cmp("lt", "<"), W.cmp("le", "<="), W.cmp("eq", "=="),
+    Nd{"to_real", PT1(), [W.what("to_real"), DBL(), w.ld("z", "r0"), "  o[0] = (u32)z.u;", "  o[1] = (u32)(z.u >> 32);", "  return 1;", "}"]},
+    Nd{"word_hi", PT1(), [W.what("word_hi"), DBL(), w.ld("z", "r0"), "  o[0] = (u32)(z.u >> 32);", "  return 1;", "}"]},
+    Nd{"word_lo", PT1(), [W.what("word_lo"), "  o[0] = (u32)(r0 << 14);", "  return 1;", "}"]},
+    Nd{"of_real", P2(), List.append(&2, String, [W.what("of_real"), DBL(), "  z.u = (u64)r1 << 32 | r0;"], w.st())},
+    Nd{"of_bits", P2(), List.append(&2, String, [W.what("of_bits"), DBL(), "  z.u = (u64)r0 << 32 | r1;"], w.st())},
+    Nd{"of_u32", P1(), List.append(&2, String, [W.what("of_u32"), DBL(), "  z.d = (double)r0;"], w.st())},
+    W.is("signbit", PT1(), "(u32)(r0 >> 47 & 1)"),
+    W.is("mag", PT1(), "r0 & 0x7FFFFFFFFFFFull"),
+    W.is("neg", PT1(), "(r0 & 0xFFFFFFFFFFFFull) ^ 0x800000000000ull"),
+    W.is("abs", PT1(), "r0 & 0x7FFFFFFFFFFFull"),
+    W.is("copysign", PT2(), "(r0 & 0x7FFFFFFFFFFFull) | (r1 & 0x800000000000ull)"),
+    W.is("is_nan", PT1(), "(u32)((r0 & 0x7FFFFFFFFFFFull) > 0x7FC000000000ull)"),
+    W.is("is_inf", PT1(), "(u32)((r0 & 0x7FFFFFFFFFFFull) == 0x7FC000000000ull)"),
+    W.is("is_finite", PT1(), "(u32)((r0 & 0x7FFFFFFFFFFFull) < 0x7FC000000000ull)"),
+    W.is("is_zero", PT1(), "(u32)((r0 & 0x7FFFFFFFFFFFull) == 0)")]}
+
 def LIBS() -> List<&2, Nl>:
-  [LIB.D(), LIB.S(), LIB.F(), LIB.B()]
+  [LIB.D(), LIB.S(), LIB.F(), LIB.B(), LIB.W()]
 
 # The natives, as entries of the emitter's map (Cb.Bk's ef, keyed
 # "native " ++ the def's key: no def's key has a space)
