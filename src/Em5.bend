@@ -226,20 +226,30 @@ def leaf.hit(+n: String, segs: List<&2, E.Seg>) -> Bool:
     case Con{+s, r}:
       Bool.or(Lf.one(E.seg.def(s), n), leaf.hit(n, r))
 
-# the first name that is no def's with a segment
-def leaf.miss(ns: List<&2, String>, +segs: List<&2, E.Seg>) -> Maybe<&2, String>:
+# some key of the book's is the def named n
+def leaf.known(+n: String, ks: List<&2, String>) -> Bool:
+  match ks:
+    case Nil{}:
+      False{}
+    case Con{+k, r}:
+      Bool.or(Lf.one(k, n), leaf.known(n, r))
+
+# the first name that is no def's: neither one with a segment here nor one
+# of the book's (a def this program does not reach is still a def: a
+# name fails the build only when it names nothing, DESIGN.md's leaves)
+def leaf.miss(ns: List<&2, String>, +segs: List<&2, E.Seg>, +ks: List<&2, String>) -> Maybe<&2, String>:
   match ns:
     case Nil{}:
       None{}
     case Con{+n, r}:
-      Bool.pick(Maybe<&2, String>, leaf.hit(n, segs), leaf.miss(r, segs), Some{n})
+      Bool.pick(Maybe<&2, String>, Bool.or(leaf.hit(n, segs), leaf.known(n, ks)), leaf.miss(r, segs, ks), Some{n})
 
 def leaf.die(m: Maybe<&2, String>, es: Ca.Es) -> Ca.Es:
   match m:
     case None{}:
       es
     case Some{n}:
-      Ca.es.die(es, "bendbis leaf: BENDBIS_LEAF names no def with a segment: " ++ n)
+      Ca.es.die(es, "bendbis leaf: BENDBIS_LEAF names no def: " ++ n)
 
 # s.frame === null ? 0 : s.params.length - s.frame.at.length
 def fr.n(m: Maybe<&2, E.Frame>, +np: Nat) -> Nat:
@@ -386,7 +396,7 @@ def c.header(+segs: List<&2, E.Seg>, +clos: List<&2, String>, +ms: E.EmSt) -> E.
     "#define BLK_SHR " ++ b2n(Ca.fact(es3, "type", "Array"))]])
   +text = String.join(String.join(defs, "\n") <> tab.rows(Ca.es.tabs(es3), 0), "\n\n")
   +es4 = Bool.pick(Ca.Es, bad, Ca.es.die(es3, "an arity over " ++ U32.show(Cb.WIDE())), Bool.pick(Ca.Es, over, Ca.es.die(es3, "an id over 65535"), es3))
-  E.SM{text, E.emst.set.es(E.segm.ms(s2), leaf.die(leaf.miss(lf, segs), es4))}
+  E.SM{text, E.emst.set.es(E.segm.ms(s2), leaf.die(leaf.miss(lf, segs, Map.keys(&2, W.Td, Cb.bk.real(Ca.es.bk(es0)))), es4))}
 
 # compile_book
 # ------------
